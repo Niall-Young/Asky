@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import Theme
 
 struct ScreenshotOCRInspector: View {
     let ocr: ScreenshotOCRSession
@@ -9,45 +8,39 @@ struct ScreenshotOCRInspector: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Text(L10n.text("提取文字")).font(.system(size: 13, weight: .semibold))
+                DSLabel(L10n.text("提取文字")).dsTextStyle(.body)
                 Spacer()
                 if boxed {
-                    action(L10n.text("清除框选"), perform: ocr.clearSelection)
+                    DSButton(title: L10n.text("清除框选"), action: ocr.clearSelection)
                 } else {
-                    Button(action: ocr.reRecognize) {
-                        Image(mingCute: "arrow.counterclockwise", size: 14)
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
-                            .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 6))
-                    }
-                    .buttonStyle(.pressScale)
-                    .accessibilityLabel(L10n.text("重新识别"))
-                    .screenshotTooltip(L10n.text("重新识别"))
-                    .disabled(loading)
-                    .opacity(loading ? 0.45 : 1)
+                    DSButton(title: L10n.text("重新识别"), style: .iconOnly,
+                             icon: "arrow.counterclockwise", action: ocr.reRecognize)
+                        .disabled(loading)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            Divider()
+            .padding(.horizontal, DSSpacing.lg)
+            .padding(.vertical, DSSpacing.md)
+            Divider().padding(.horizontal, DSSpacing.lg)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(14)
-            Divider()
-            HStack(spacing: 8) {
-                action(boxed && ocr.textViewSelectedText.isEmpty ? L10n.text("复制框选") : L10n.text("复制选中"),
-                       expands: true, perform: ocr.copySelection)
-                    .disabled(ocr.preferredSelectedCopyText == nil)
-                    .opacity(ocr.preferredSelectedCopyText == nil ? 0.45 : 1)
-                action(L10n.text("复制全部"), expands: true, perform: ocr.copyAll)
-                    .disabled(ocr.fullText.isEmpty)
-                    .opacity(ocr.fullText.isEmpty ? 0.45 : 1)
+                .padding(DSSpacing.lg)
+            Divider().padding(.horizontal, DSSpacing.lg)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DSSpacing.sm) { copyButtons }
+                VStack(alignment: .trailing, spacing: DSSpacing.sm) { copyButtons }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, DSSpacing.lg)
+            .padding(.vertical, DSSpacing.md)
         }
-        .foregroundStyle(ThemeColor.kText)
-        .font(.system(size: 12))
+    }
+
+    @ViewBuilder private var copyButtons: some View {
+        DSButton(title: boxed && ocr.textViewSelectedText.isEmpty ? L10n.text("复制框选") : L10n.text("复制选中"),
+                 action: ocr.copySelection)
+            .disabled(ocr.preferredSelectedCopyText == nil)
+        DSButton(title: L10n.text("复制全部"), action: ocr.copyAll)
+            .disabled(ocr.fullText.isEmpty)
     }
 
     private var loading: Bool {
@@ -60,7 +53,7 @@ struct ScreenshotOCRInspector: View {
         case .idle, .loading:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text(L10n.text("正在识别文字…"))
+                DSLabel(L10n.text("正在识别文字…")).dsTextStyle(.body)
             }
         case .failed:
             retry(L10n.text("文字识别失败"))
@@ -68,38 +61,22 @@ struct ScreenshotOCRInspector: View {
             retry(L10n.text("未识别到文字"))
         case .ready:
             VStack(alignment: .leading, spacing: 10) {
-                Text(boxed ? L10n.format("已框选 %d 处文字", ocr.selectedBlockIndices.count)
+                DSLabel(boxed ? L10n.format("已框选 %d 处文字", ocr.selectedBlockIndices.count)
                            : L10n.text("拖动左侧图片框选，或在下方划选文字"))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .dsTextStyle(.caption, color: DSColor.Text.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 OCRTextScrollView(ocr: ocr, text: ocr.displayedText)
-                    .background(ThemeColor.kInteractionHover.opacity(0.55))
-                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .background(DSColor.Surface.settingsField)
+                    .clipShape(DSRadius.shape(DSRadius.md))
             }
         }
     }
 
     private func retry(_ message: String) -> some View {
         VStack(spacing: 12) {
-            Text(message).foregroundStyle(ThemeColor.kTextSubtle)
-            action(L10n.text("重新识别"), perform: ocr.reRecognize)
+            DSLabel(message).dsTextStyle(.body, color: DSColor.Text.secondary)
+            DSButton(title: L10n.text("重新识别"), action: ocr.reRecognize)
         }
-    }
-
-    private func action(_ title: String, expands: Bool = false, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Text(title)
-                .fontWeight(.medium)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, 8)
-                .frame(maxWidth: expands ? .infinity : nil)
-                .frame(height: expands ? 32 : 28)
-                .background(RoundedRectangle(cornerRadius: 7).fill(ThemeColor.kInteractionHover))
-                .contentShape(Rectangle())
-                .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 7))
-        }
-        .buttonStyle(.pressScale)
     }
 }
 
@@ -134,15 +111,13 @@ private struct OCRTextScrollView: NSViewRepresentable {
         guard let view = scroll.documentView as? OCRExtractedTextView else { return }
         let scheme = context.environment.colorScheme
         view.selectedTextAttributes = ChatTextSelection.attributes(for: scheme)
-        let color = ThemeColor.kText.nsColor(for: scheme)
+        let color = NSColor(DSColor.Text.primary)
         guard view.string != text else {
             if view.textColor != color { view.textColor = color }
             return
         }
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 4
         view.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: 14), .foregroundColor: color, .paragraphStyle: paragraph
+            .font: DSTypography.Token.body.font, .foregroundColor: color, .paragraphStyle: DSTypography.bodyParagraph
         ]))
         view.setSelectedRange(NSRange(location: 0, length: 0))
         view.scrollToBeginningOfDocument(nil)
@@ -193,19 +168,19 @@ struct ScreenshotOCROverlayView: View {
         let blocks = ocr.blocks
         let selected = ocr.selectedBlockIndices
         let marquee = ocr.marqueeNormalizedRect
-        let tint = BrandTheme.shared.color.tint
+        let tint = DSColor.Border.accent
         Canvas { context, size in
             let scale = CGAffineTransform(scaleX: size.width, y: size.height)
             for (index, block) in blocks.enumerated() {
                 let rect = Path(block.topLeftRect.applying(scale))
                 let active = selected.contains(index)
                 context.fill(rect, with: .color(tint.opacity(active ? 0.28 : 0.07)))
-                context.stroke(rect, with: .color(tint.opacity(active ? 0.95 : 0.36)), lineWidth: 1)
+                context.stroke(rect, with: .color(tint.opacity(active ? 0.95 : 0.36)), lineWidth: DSBorderWidth.regular)
             }
             if let marquee {
                 let rect = Path(marquee.applying(scale))
                 context.fill(rect, with: .color(tint.opacity(0.1)))
-                context.stroke(rect, with: .color(tint), lineWidth: 1)
+                context.stroke(rect, with: .color(tint), lineWidth: DSBorderWidth.regular)
             }
         }
         .overlay { OCRMarqueeInput(ocr: ocr) }

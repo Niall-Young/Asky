@@ -247,10 +247,12 @@ private struct DSSegmentBounds: PreferenceKey {
 }
 
 struct DSSegmentedControl<Value: Hashable>: View {
-    enum Style { case text, square }
+    enum Style { case text, square, compact }
     @Binding var selection: Value
     let options: [(Value, String)]
     var style: Style = .text
+    var trackFill = DSColor.Surface.controlFill
+    var selectionFill = DSColor.Surface.segment
     @Environment(\.isEnabled) private var enabled
     @Environment(\.dsInteractionLocked) private var interactionLocked
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -270,6 +272,10 @@ struct DSSegmentedControl<Value: Hashable>: View {
                         if square {
                             DSLabel(title).font(DSTypography.specimen(options.firstIndex { $0.0 == value } ?? 0))
                                 .foregroundStyle(ink)
+                        } else if style == .compact {
+                            DSLabel(title).dsTextStyle(.caption, color: ink).lineLimit(1).fixedSize()
+                                .padding(.horizontal, DSSpacing.xs)
+                                .frame(maxWidth: .infinity)
                         } else {
                             DSLabel(title).dsTextStyle(.control, color: ink).lineLimit(1)
                                 .padding(.horizontal, DSSpacing.md)
@@ -296,14 +302,14 @@ struct DSSegmentedControl<Value: Hashable>: View {
             GeometryReader { proxy in
                 if let anchor {
                     let rect = proxy[anchor].insetBy(dx: inset, dy: inset)
-                    shape.fill(DSColor.Surface.segment).dsElevation(.subtle)
+                    shape.fill(selectionFill).dsElevation(.subtle)
                         .frame(width: rect.width, height: rect.height)
                         .offset(x: rect.minX, y: rect.minY)
                         .animation(reduceMotion ? nil : DSSizing.slide, value: rect)
                 }
             }.allowsHitTesting(false)
         }
-        .background(DSColor.Surface.controlFill, in: DSRadius.shape(DSRadius.md))
+        .background(trackFill, in: DSRadius.shape(DSRadius.md))
         .opacity(enabled || interactionLocked ? 1 : DSColor.Interaction.disabledOpacity)
         .dsMetrics()
     }

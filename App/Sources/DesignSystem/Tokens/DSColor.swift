@@ -69,6 +69,10 @@ enum DSColor {
         static let action = controlFill, tag = tagNeutral
         static let input = pair(0xffffff, 0x2a2a2e), pickerSelection = neutral(0.075, 0.11)
         static let segment = pair(0xffffff, 0x515156)
+        // A translucent lift follows the glass luminance instead of placing an opaque tile on it.
+        static let glassInspectorWash = pair(0xffffff, 0x171719, 0.16, 0.16)
+        static let glassTrack = neutral(0.06, 0.04)
+        static let glassSegment = pair(0xffffff, 0xffffff, 0.56, 0.085)
         static let tagNeutral = neutral(0.055, 0.08)
         static let tagSuccess = pair(0x157347, 0x4bd18b, 0.11, 0.16)
         static let tagWarning = pair(0xad690b, 0xe8ad52, 0.11, 0.16)
@@ -100,6 +104,16 @@ enum DSColor {
             let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             return CGColor(gray: 0, alpha: dark ? 0.52 : 0.36)
         }
+        static let screenshotScrimColor = Color(nsColor: NSColor(name: nil) { appearance in
+            NSColor(cgColor: screenshotScrim(in: appearance))!
+        })
+        // Neutral chrome over arbitrary captured pixels must retain contrast in either appearance.
+        static let screenshotShade = Color.black
+        static var annotationGuide: CGColor { NSColor.systemBlue.withAlphaComponent(0.65).cgColor }
+        static let screenshotGrid = CGColor(gray: 0.46, alpha: 0.27)
+        static let screenshotTarget = CGColor(gray: 0, alpha: 0.85)
+        static let screenshotHandleBorder = CGColor(gray: 0, alpha: 0.45)
+        static let screenshotBacking = CGColor(gray: 0.10, alpha: 1)
         static let screenshotEdge = CGColor(gray: 1, alpha: 1)
         static let screenshotKeyline = CGColor(gray: 0, alpha: 0.60)
 

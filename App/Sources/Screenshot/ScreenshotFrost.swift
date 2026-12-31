@@ -1,5 +1,6 @@
 import Accelerate
 import AppKit
+import SwiftUI
 
 /// One immutable, display-local blur shared by the two readouts on a selection canvas.
 @MainActor
@@ -13,12 +14,29 @@ struct ScreenshotFrost {
             return previous ?? (brightness >= 0.49 ? .dark : .light)
         }
 
-        var ink: CGColor {
-            self == .dark ? CGColor(gray: 1, alpha: 1)
-                : CGColor(srgbRed: 0.067, green: 0.075, blue: 0.094, alpha: 1)
-        }
+        // The frozen desktop determines polarity independently of the system appearance.
+        @MainActor var palette: Palette { self == .dark ? Self.night : Self.day }
+        @MainActor private static let day = Palette(.aqua)
+        @MainActor private static let night = Palette(.darkAqua)
 
-        func ink(_ alpha: CGFloat) -> CGColor { ink.copy(alpha: alpha) ?? ink }
+        struct Palette {
+            let primary, secondary, border, rim, keycap, wash: CGColor
+
+            @MainActor init(_ name: NSAppearance.Name) {
+                let appearance = NSAppearance(named: name) ?? .currentDrawing()
+                func resolve(_ color: Color) -> CGColor {
+                    var result = CGColor.clear
+                    appearance.performAsCurrentDrawingAppearance { result = NSColor(color).cgColor }
+                    return result
+                }
+                primary = resolve(DSColor.Text.primary)
+                secondary = resolve(DSColor.Text.secondary)
+                border = resolve(DSColor.Border.strong)
+                rim = resolve(DSColor.Border.glassRim)
+                keycap = resolve(DSColor.Border.keycap)
+                wash = resolve(DSColor.Surface.controlFill)
+            }
+        }
     }
 
     private let bounds: CGRect
@@ -115,7 +133,7 @@ struct ScreenshotFrost {
             // Cast only the blurred shadow of the surrounding scrim into the patch.
             let offset = padded.width
             patch.setShadow(offset: CGSize(width: offset, height: 0), blur: 4, color: shade)
-            patch.setFillColor(CGColor(gray: 0, alpha: 1))
+            patch.setFillColor(DSColor.Overlay.screenshotBacking)
             patch.addRect(padded.offsetBy(dx: -offset, dy: 0))
             patch.addRect(padded.intersection(selection).offsetBy(dx: -offset, dy: 0))
             patch.fillPath(using: .evenOdd)

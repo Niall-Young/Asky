@@ -541,7 +541,7 @@ final class ScreenshotSelectionOverlaySession {
             onCancel: { [weak self] in self?.finish(.cancel) },
             onCopy: { [weak self] in self?.performAction(.copy) }
         )
-        .windowSurfaceBackground(in: Capsule())
+        .windowSurfaceBackground(in: ScreenshotBarMetrics.toolbar.shape)
 
         let panel: SurfacePanel
         if let existing = toolbarPanel {
@@ -558,13 +558,13 @@ final class ScreenshotSelectionOverlaySession {
         let probe = NSHostingView(rootView: toolbarContent)
         probe.layoutSubtreeIfNeeded()
         let fitting = probe.fittingSize
-        let size = CGSize(width: max(240, ceil(fitting.width)), height: max(46, ceil(fitting.height)))
+        let size = CGSize(width: max(240, ceil(fitting.width)), height: ScreenshotBarMetrics.toolbar.height)
         let origin = ScreenshotCropGeometry.toolbarOrigin(
             for: selectionInScreen,
             toolbarSize: size,
             within: displayFrame.screenFrame
         )
-        panel.setSurface(toolbarContent, size: size, cornerRadius: size.height / 2, circular: true, glass: true)
+        panel.setSurface(toolbarContent, size: size, cornerRadius: ScreenshotBarMetrics.toolbar.radius, glass: true)
         panel.setFrameOrigin(origin)
         panel.orderFrontRegardless()
         inspectorLayout = nil
@@ -596,7 +596,7 @@ final class ScreenshotSelectionOverlaySession {
         if inspectorPanel?.isVisible == true, inspectorLayout == layout { return }
         inspectorLayout = layout
         let view = ScreenshotAnnotationInspector(session: session)
-            .windowSurfaceBackground(in: Capsule())
+            .windowSurfaceBackground(in: ScreenshotBarMetrics.inspector.shape)
         let probe = NSHostingView(rootView: view)
         probe.layoutSubtreeIfNeeded()
         let size = probe.fittingSize
@@ -616,7 +616,7 @@ final class ScreenshotSelectionOverlaySession {
         let placeBelow = below >= screen.minY + 6 && (preferBelow || above + size.height > screen.maxY - 6)
         let x = min(max(screen.minX + 6, bar.minX), screen.maxX - size.width - 6)
         if !panel.isVisible || panel.frame.size != size {
-            panel.setSurface(view, size: size, cornerRadius: size.height / 2, circular: true, glass: true)
+            panel.setSurface(view, size: size, cornerRadius: ScreenshotBarMetrics.inspector.radius, glass: true)
         }
         panel.setFrameOrigin(CGPoint(x: x, y: placeBelow ? below : above))
         panel.orderFrontRegardless()
@@ -1271,10 +1271,10 @@ final class ScreenshotOverlayCanvasView: NSView {
         for handle in ScreenshotResizeHandle.allCases {
             let center = handlePoint(handle, in: rect)
             let dot = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
-            ctx.setFillColor(NSColor.white.cgColor)
+            ctx.setFillColor(DSColor.Overlay.screenshotEdge)
             ctx.fillEllipse(in: dot)
-            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.45).cgColor)
-            ctx.setLineWidth(1.2)
+            ctx.setStrokeColor(DSColor.Overlay.screenshotHandleBorder)
+            ctx.setLineWidth(DSBorderWidth.regular)
             ctx.strokeEllipse(in: dot)
         }
         ctx.restoreGState()
@@ -1414,9 +1414,15 @@ enum ScreenshotOverlayTextRenderer {
     struct Style {
         private let attributes: CFDictionary
 
-        init(size: CGFloat, weight: NSFont.Weight) {
+        private let lineHeight: CGFloat
+        private let capHeight: CGFloat
+
+        init(_ token: DSTypography.Token) {
+            let font = NSFont.monospacedDigitSystemFont(ofSize: token.fontSize, weight: .regular)
+            lineHeight = token.lineHeight
+            capHeight = font.capHeight
             attributes = [
-                kCTFontAttributeName: NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight),
+                kCTFontAttributeName: font,
                 kCTForegroundColorFromContextAttributeName: true
             ] as CFDictionary
         }
@@ -1425,33 +1431,32 @@ enum ScreenshotOverlayTextRenderer {
             guard !text.isEmpty, limit > 0,
                   let string = CFAttributedStringCreate(nil, text as CFString, attributes) else { return .init() }
             let line = CTLineCreateWithAttributedString(string)
-            let measured = MeasuredLine(line)
+            let measured = MeasuredLine(line, lineHeight: lineHeight, capHeight: capHeight)
             guard measured.size.width > limit else { return measured }
             let token = self.line("…")
             guard limit >= token.size.width else { return .init() }
-            return MeasuredLine(CTLineCreateTruncatedLine(line, limit, .end, token.line))
+            return MeasuredLine(CTLineCreateTruncatedLine(line, limit, .middle, token.line),
+                                lineHeight: lineHeight, capHeight: capHeight)
         }
     }
 
     struct MeasuredLine {
         fileprivate let line: CTLine?
         let size: CGSize
-        private let descent: CGFloat
+        private let capHeight: CGFloat
 
-        init(_ line: CTLine? = nil) {
+        init(_ line: CTLine? = nil, lineHeight: CGFloat = 0, capHeight: CGFloat = 0) {
             self.line = line
-            var ascent: CGFloat = 0
-            var descent: CGFloat = 0
-            let width = line.map { CTLineGetTypographicBounds($0, &ascent, &descent, nil) } ?? 0
-            size = CGSize(width: ceil(width), height: ceil(ascent + descent))
-            self.descent = descent
+            self.capHeight = capHeight
+            let width = line.map { CTLineGetTypographicBounds($0, nil, nil, nil) } ?? 0
+            size = CGSize(width: ceil(width), height: lineHeight)
         }
 
         func draw(_ ctx: CGContext, x: CGFloat, midY: CGFloat, color: CGColor) {
             guard let line else { return }
             ctx.setFillColor(color)
             ctx.textMatrix = .identity
-            ctx.textPosition = CGPoint(x: x, y: (midY - size.height / 2 + descent).rounded())
+            ctx.textPosition = CGPoint(x: x, y: (midY - capHeight / 2).rounded())
             CTLineDraw(line, ctx)
         }
     }

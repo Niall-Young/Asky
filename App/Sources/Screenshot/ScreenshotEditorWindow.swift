@@ -4,6 +4,17 @@ import SwiftUI
 
 enum ScreenshotEditorPanelMode: Equatable {
     case none, beautify, ocr
+
+    var inspectorRadius: CGFloat { self == .beautify ? DSRadius.popover : DSRadius.window }
+}
+
+extension View {
+    func screenshotInspectorSurface(_ mode: ScreenshotEditorPanelMode) -> some View {
+        let shape = DSRadius.shape(mode.inspectorRadius)
+        return clipShape(shape)
+            .background(mode == .beautify ? DSColor.Surface.glassInspectorWash : .clear, in: shape)
+            .nativeGlassBackground(in: shape, followsLiquidGlassSetting: true)
+    }
 }
 
 enum ScreenshotEditorReturnSource: Equatable {
@@ -72,16 +83,23 @@ private struct ScreenshotEditorScrim: View {
     let beauty: ScreenshotBeautifySession
 
     var body: some View {
-        Color.black.opacity(beauty.scrimOpacity)
+        DSColor.Overlay.screenshotScrimColor.opacity(beauty.isPresented || beauty.retainsSelectionScrim ? 1 : 0)
     }
 }
 
-// The editor stays at normal level. Only this click-through strip sits above the menu bar.
-final class ScreenshotMenuBarScrim: NSPanel {
-    init(beauty: ScreenshotBeautifySession) {
-        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        level = .init(rawValue: NSWindow.Level.statusBar.rawValue + 1)
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+// The editor draws its own full-frame background. Never put another scrim over its controls.
+final class ScreenshotEditorScrimPanel: NSPanel {
+    static let overlayLevel = NSWindow.Level.screenSaver
+
+    static func companionFrames(displays: [CGRect], editor: CGRect) -> [CGRect] {
+        displays.filter { $0 != editor }
+    }
+
+    init(frame: CGRect, beauty: ScreenshotBeautifySession) {
+        super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        level = Self.overlayLevel
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        isReleasedWhenClosed = false
         ignoresMouseEvents = true
         isOpaque = false
         backgroundColor = .clear
@@ -91,25 +109,12 @@ final class ScreenshotMenuBarScrim: NSPanel {
         host.safeAreaRegions = []
         host.sizingOptions = []
         contentView = host
+        setFrame(frame, display: false)
     }
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
-
-    static func barFrame(screen: CGRect, visible: CGRect) -> CGRect? {
-        guard visible.maxY < screen.maxY else { return nil }
-        return CGRect(x: screen.minX, y: visible.maxY, width: screen.width, height: screen.maxY - visible.maxY)
-    }
-
-    func show(on screen: NSScreen?) {
-        guard let screen, let rect = Self.barFrame(screen: screen.frame, visible: screen.visibleFrame) else {
-            orderOut(nil)
-            return
-        }
-        setFrame(rect, display: false)
-        orderFront(nil)
-    }
 }
 
 @MainActor
@@ -120,7 +125,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     let id = UUID()
     private let canvas: ScreenshotAnnotationCanvasView
     private let beauty: ScreenshotBeautifySession
-    private let menuBarScrim: ScreenshotMenuBarScrim
+    private var companionScrims: [ScreenshotEditorScrimPanel] = []
     private let ocr = ScreenshotOCRSession()
     private var monitor: Any?
     private let onAction: (Action, CGImage, ScreenshotArtwork) -> Void
@@ -149,14 +154,11 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         let viewport = CGRect(x: 0, y: 0, width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         let source = artwork ?? ScreenshotArtwork(image: image, viewport: viewport, document: .init())
         let resolvedReturnSource: ScreenshotEditorReturnSource = onReturnToSelection != nil ? .selection : returnSource
-        let restingScrimOpacity: CGFloat = resolvedReturnSource == .selection
-            ? DSColor.Overlay.screenshotScrim(in: NSApp.effectiveAppearance).alpha : 0
         canvas = ScreenshotAnnotationCanvasView(artwork: source, inOverlay: false)
         beauty = ScreenshotBeautifySession(source: source, initialPanel: initialPanel,
                                            defaultBeautifySettings: defaultBeautifySettings, screen: screen,
-                                           restingScrimOpacity: restingScrimOpacity,
+                                           retainsSelectionScrim: resolvedReturnSource == .selection,
                                            onBeautifySettingsChange: onBeautifySettingsChange)
-        menuBarScrim = ScreenshotMenuBarScrim(beauty: beauty)
         initialAnnotations = source.document.annotations
         returnState = ScreenshotEditorReturnState(
             source: resolvedReturnSource,
@@ -175,7 +177,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         backgroundColor = .clear
         hasShadow = false
         level = .normal
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         acceptsMouseMovedEvents = true
         Self.openEditors.add(self)
         delegate = self
@@ -193,6 +195,12 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         fitScreen(screen)
         NotificationCenter.default.addObserver(self, selector: #selector(screenParametersChanged(_:)),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(suspendOverlay(_:)),
+                                               name: NSApplication.didResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(syncOverlay(_:)),
+                                               name: NSApplication.didBecomeActiveNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(suspendOverlay(_:)),
+                                                         name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         if beauty.panelMode == .ocr { startOCR() }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isKeyWindow, self.attachedSheet == nil, !self.canvas.isEditingText else { return event }
@@ -256,25 +264,25 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         host.rootView.safeInsets = EdgeInsets(top: frame.maxY - visible.maxY, leading: visible.minX - frame.minX,
                                               bottom: visible.minY - frame.minY, trailing: frame.maxX - visible.maxX)
         if self.frame != frame { setFrame(frame, display: false) }
-        if isKeyWindow { menuBarScrim.show(on: screen) }
+        syncOverlay()
     }
 
     func windowWillClose(_ notification: Notification) {
         guard !isClosed else { return }
         isClosed = true
-        menuBarScrim.orderOut(nil)
+        suspendOverlay()
         beauty.close()
         // Unmount before purging. An outstanding SwiftUI update can otherwise warm
         // a new gradient on behalf of a window that has already closed.
         contentView = nil
-        menuBarScrim.contentView = nil
         Self.openEditors.remove(self)
         if Self.openEditors.allObjects.isEmpty {
             ScreenshotBackdropStore.shared.purge()
             PreviewGradients.purge()
         }
         ocr.cancel()
-        NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         ScreenshotTooltipPresenter.shared.hide()
@@ -282,17 +290,39 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
-        if isKeyWindow { menuBarScrim.show(on: screen) }
+        syncOverlay()
         beauty.refreshDesktop(screen: screen)
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        menuBarScrim.show(on: screen)
+        syncOverlay()
         beauty.refreshDesktop(screen: screen)
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        menuBarScrim.orderOut(nil)
+        suspendOverlay()
+    }
+
+    @objc private func syncOverlay(_ notification: Notification? = nil) {
+        guard !isClosed, isKeyWindow, NSApp.isActive, let screen else {
+            suspendOverlay()
+            return
+        }
+        level = ScreenshotEditorScrimPanel.overlayLevel
+        let global = beauty.panelMode == .beautify || beauty.isActive
+        let frames = global ? ScreenshotEditorScrimPanel.companionFrames(
+            displays: NSScreen.screens.map(\.frame), editor: screen.frame
+        ) : []
+        guard companionScrims.map(\.frame) != frames else { return }
+        for panel in companionScrims { panel.orderOut(nil) }
+        companionScrims = frames.map { ScreenshotEditorScrimPanel(frame: $0, beauty: beauty) }
+        for panel in companionScrims { panel.orderFront(nil) }
+    }
+
+    @objc private func suspendOverlay(_ notification: Notification? = nil) {
+        for panel in companionScrims { panel.orderOut(nil) }
+        companionScrims.removeAll()
+        level = .normal
     }
 
     private var currentArtwork: ScreenshotArtwork {
@@ -329,6 +359,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         case .setPanel(let panel):
             ocr.dismiss()
             beauty.setPanel(panel)
+            syncOverlay()
         }
     }
 
@@ -356,6 +387,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
             returnToSource()
         case .setPanel(let panel):
             beauty.setPanel(panel)
+            syncOverlay()
         case .dismissOCR:
             beauty.dismissOCR()
         }
@@ -454,26 +486,22 @@ final class ScreenshotBeautifySession {
     @ObservationIgnored private(set) var wallpaperLoad: Task<Void, Never>?
     private(set) var wallpaper: CGImage?
     private(set) var wallpaperFailed = false
-    static let presentedScrimOpacity: CGFloat = 0.48
-    let restingScrimOpacity: CGFloat
+    let retainsSelectionScrim: Bool
     var isPresented = false
     var isReturning = false
-    var scrimOpacity: CGFloat {
-        isPresented ? Self.presentedScrimOpacity : restingScrimOpacity
-    }
     private(set) var desktopRevision = 0
     let image: CGImage
     let store: ScreenshotBackdropStore
 
     init(source: ScreenshotArtwork, initialPanel: ScreenshotEditorPanelMode,
          defaultBeautifySettings: ScreenshotBeautifySettings = .init(), screen: NSScreen? = nil,
-         restingScrimOpacity: CGFloat = 0,
+         retainsSelectionScrim: Bool = false,
          store: ScreenshotBackdropStore = .shared,
          onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)? = nil) {
         image = source.image
         self.store = store
         self.screen = screen
-        self.restingScrimOpacity = restingScrimOpacity
+        self.retainsSelectionScrim = retainsSelectionScrim
         var initial = source.beautify.isEnabled ? source.beautify : defaultBeautifySettings.preferredStyle
         if initialPanel == .beautify { initial.enableBeautify() }
         panelMode = initialPanel
@@ -581,14 +609,14 @@ private struct ScreenshotEditorContent: View {
                 ViewThatFits(in: .horizontal) {
                     tools
                     AskyScrollView(.horizontal) { tools.fixedSize() }
-                        .frame(height: 44)
+                        .frame(height: ScreenshotBarMetrics.toolbar.height)
                 }
                 .opacity(beauty.isPresented ? 1 : 0)
                 .offset(y: beauty.isPresented ? 0 : -10)
                 BeautifyStage(canvas: canvas, beauty: beauty, ocr: ocr, originScreenRect: originScreenRect, screenFrame: screenFrame)
                 // Reserve the inspector height even for tools with no options.
                 ScreenshotAnnotationInspector(session: canvas.session)
-                    .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
+                    .nativeGlassBackground(in: ScreenshotBarMetrics.inspector.shape, followsLiquidGlassSetting: true)
                     .opacity(beauty.isPresented && beauty.panelMode != .ocr && canvas.session.showsInspector ? 1 : 0)
                     .offset(y: beauty.isPresented ? 0 : 10)
             }
@@ -603,15 +631,17 @@ private struct ScreenshotEditorContent: View {
                 }
                 .frame(width: 312)
                 .frame(maxHeight: .infinity)
-                .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 16), followsLiquidGlassSetting: true)
+                .screenshotInspectorSurface(beauty.panelMode)
                 .offset(x: beauty.isPresented ? 0 : 340)
                 .opacity(beauty.isPresented ? 1 : 0)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.88), value: beauty.panelMode)
-        .padding(16)
+        .padding(DSSpacing.lg)
         .padding(safeInsets)
+        // Keep the full-screen scrim outside the workspace clip, including the menu bar seam.
+        .clipShape(DSRadius.shape(DSRadius.window))
         .background(ScreenshotEditorScrim(beauty: beauty))
         .allowsHitTesting(!beauty.isReturning)
         .onAppear {
@@ -637,7 +667,7 @@ private struct ScreenshotEditorContent: View {
             onCancel: onCancel,
             onCopy: { onExport(.copy) }
         )
-        .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
+        .nativeGlassBackground(in: ScreenshotBarMetrics.toolbar.shape, followsLiquidGlassSetting: true)
     }
 }
 
@@ -695,10 +725,11 @@ struct BeautifyStage: View {
             }
             .overlay {
                 if !settings.isActive {
-                    Rectangle().strokeBorder(.white.opacity(beauty.isPresented ? 0.3 : 0)).allowsHitTesting(false)
+                    Rectangle().strokeBorder(DSColor.Border.glassRim, lineWidth: DSBorderWidth.hairline)
+                        .opacity(beauty.isPresented ? 1 : 0).allowsHitTesting(false)
                 }
             }
-            .shadow(color: .black.opacity(settings.isActive || !beauty.isPresented ? 0 : 0.28), radius: 12, y: 4)
+            .dsElevation(settings.isActive || !beauty.isPresented ? .none : .menu)
             .scaleEffect(beauty.isPresented ? 1 : collapsed.scale, anchor: anchor)
             .offset(beauty.isPresented ? .zero : collapsed.offset)
             .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
@@ -832,7 +863,7 @@ struct BeautifyPreview<Content: View>: View {
             let path = shape.path(in: rect)
             for (y, radius, opacity) in [(ambient, blur, 0.50), (contact, blur * 0.24, 0.29)] {
                 var pass = context
-                pass.addFilter(.shadow(color: .black.opacity(strength * opacity), radius: radius * scale * layout.renderScale * 0.5,
+                pass.addFilter(.shadow(color: DSColor.Overlay.screenshotShade.opacity(strength * opacity), radius: radius * scale * layout.renderScale * 0.5,
                                        y: y * scale * layout.renderScale, options: .shadowOnly))
                 if let image {
                     pass.drawLayer { layer in
@@ -840,7 +871,7 @@ struct BeautifyPreview<Content: View>: View {
                         layer.draw(image, in: rect)
                     }
                 } else {
-                    pass.fill(path, with: .color(.black))
+                    pass.fill(path, with: .color(DSColor.Overlay.screenshotShade))
                 }
             }
         }

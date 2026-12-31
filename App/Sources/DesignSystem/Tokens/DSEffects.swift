@@ -1,6 +1,12 @@
 import SwiftUI
 
 enum DSElevation {
+    // The moving readouts rasterize this shadow once, outside SwiftUI.
+    static func screenshotReadout(in context: CGContext) {
+        context.setShadow(offset: CGSize(width: 0, height: -3), blur: Level.menu.radius,
+                          color: NSColor(DSColor.Overlay.shadow).cgColor)
+    }
+
     enum Level: String, CaseIterable {
         case none, subtle, card, menu, popover, floatingHUD
         fileprivate var radius: CGFloat {
@@ -21,6 +27,14 @@ enum DSBackdropBlur: String, CaseIterable {
 }
 
 extension View {
+    @ViewBuilder func dsLegacyElevation(_ level: DSElevation.Level) -> some View {
+        if level == .none {
+            self
+        } else {
+            legacyFloatingShadow(radius: level.radius, y: level.radius / 3)
+        }
+    }
+
     @ViewBuilder func dsElevation(_ level: DSElevation.Level) -> some View {
         if level == .none {
             self

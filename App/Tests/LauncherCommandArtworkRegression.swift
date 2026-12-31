@@ -127,10 +127,12 @@ enum LauncherCommandArtworkRegression {
                 let tile = LauncherFunctionIcon(kind: .systemAction(SystemActionCatalog.action(for: .darkMode)))
                     .settingsListIcon().padding(2)
                 let bitmap = NSBitmapImageRep(data: pixels(tile, scheme, scale))!
-                precondition(bitmap.pixelsWide == 24 * scale && bitmap.pixelsHigh == 24 * scale)
+                let iconWidth = Int(DSSizing.cellIconSize)
+                let paddedWidth = (iconWidth + 4) * scale
+                precondition(bitmap.pixelsWide == paddedWidth && bitmap.pixelsHigh == paddedWidth)
                 for x in 0..<bitmap.pixelsWide {
                     let visible = bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)!.alphaComponent > 0.5
-                    precondition(visible == (2 * scale..<22 * scale).contains(x), "Expected a 20 pt settings icon")
+                    precondition(visible == (2 * scale..<(2 + iconWidth) * scale).contains(x), "Expected a \(iconWidth) pt settings icon")
                 }
                 let link = Quicklink(name: "Docs", template: "~/Documents", iconSymbol: "book")
                 let expectedIcon = LauncherFunctionIcon(kind: .quicklinkIcon("book"))
@@ -272,7 +274,7 @@ enum LauncherCommandArtworkRegression {
 
     private static func verifyCommandModules() {
         let groups: [SettingsTab: [String]] = [
-            .agent: ["ai", "newChat"], .apps: ["applications"], .commands: ["menuItems"],
+            .agent: ["ai", "newChat"], .apps: ["applications", "menuItems"],
             .search: ["files"], .chrome: ["tabs", "bookmark", "browserHistory", "link"],
             .clipboard: ["clipboard"], .windows: ["windows", "windowManagement", "windowPreviousDisplay", "windowNextDisplay"],
             .systemActions: ["systemActions"], .systemSettings: ["systemSettings"], .extensions: ["plugins"],
@@ -285,7 +287,16 @@ enum LauncherCommandArtworkRegression {
         precondition(Set(groups.values.joined()) == Set(AppModel.searchCommands.map { $0.0 }))
         for (tab, ids) in groups {
             precondition(SettingsTab.allCases.contains(tab) && !tab.title.isEmpty)
-            for id in ids { precondition(ResultRow.commandModule(id) == tab, id) }
+            for id in ids {
+                let module = ResultRow.commandModule(id)
+                if id == "menuItems" {
+                    // SettingsDetailHost redirects the legacy Commands route to the command's owner.
+                    precondition(module == .commands && !SettingsTab.commands.title.isEmpty)
+                    precondition(CommandsAndAliasesExtensionDescriptor.owner(id) == tab)
+                } else {
+                    precondition(module == tab, id)
+                }
+            }
         }
         for site in KeywordCommand.builtIn {
             for kind in ["url", "keyword-match"] {
@@ -664,7 +675,7 @@ enum LauncherCommandArtworkRegression {
                          "Expected an 18 pt tag with 5 pt padding on each side")
         }
         for permission in [MCPToolPermission.readOnly, .write, .destructive] {
-            let reference = SettingsStatusBadge(title: permission.title, font: LauncherTypography.rowTag)
+            let reference = DSTag(title: permission.title, tone: .neutral)
             precondition(pixels(permission.tag, scheme, 2) == pixels(reference, scheme, 2),
                          "All MCP permissions must use the neutral Settings tag style")
         }

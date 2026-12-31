@@ -2,7 +2,6 @@ import AppKit
 import CoreGraphics
 import ScreenshotCore
 import SwiftUI
-import Theme
 
 struct ScreenshotPreviewItem: Identifiable {
     let id = UUID()
@@ -244,25 +243,24 @@ private struct ScreenshotPreviewCardView: View {
                 }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(DSRadius.shape(DSRadius.xxl))
 
             // Top-left size badge & top-right close button
             VStack {
                 HStack {
-                    Text("\(item.pixelWidth) × \(item.pixelHeight)")
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(ThemeColor.kText)
+                    DSLabel("\(item.pixelWidth) × \(item.pixelHeight)")
+                        .dsTextStyle(.caption).monospacedDigit()
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .nativeGlassBackground(
-                            in: Capsule(),
+                            in: DSRadius.shape(DSRadius.md),
                             followsLiquidGlassSetting: true,
                             matchesActiveAppearance: true
                         )
 
                     Spacer()
 
-                    PreviewCardCircleButton(symbol: "xmark", tooltip: L10n.text("关闭"), action: onClose)
+                    PreviewCardCloseButton(symbol: "xmark", tooltip: L10n.text("关闭"), action: onClose)
                         .opacity(hovered ? 1 : 0.85)
                 }
                 .padding(8)
@@ -271,33 +269,32 @@ private struct ScreenshotPreviewCardView: View {
 
             // Bottom quick action strip
             HStack(spacing: 3) {
-                PreviewCardActionButton(symbol: "line-squiggle", tooltip: L10n.text("编辑标注")) { onEdit(false) }
-                PreviewCardActionButton(symbol: "magic-3", tooltip: L10n.text("美化")) { onEdit(true) }
-                PreviewCardActionButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
-                PreviewCardActionButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
-                PreviewCardActionButton(symbol: "pin", tooltip: L10n.text("贴图"), action: onPin)
-                PreviewCardActionButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), action: onOCR)
-                PreviewCardActionButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
+                ScreenshotToolbarIconButton(metrics: .hoverBar, symbol: "line-squiggle", tooltip: L10n.text("编辑标注")) { onEdit(false) }
+                ScreenshotToolbarIconButton(metrics: .hoverBar, symbol: "magic-3", tooltip: L10n.text("美化")) { onEdit(true) }
+                ScreenshotToolbarIconButton(metrics: .hoverBar, symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
+                ScreenshotToolbarIconButton(metrics: .hoverBar, symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
+                ScreenshotToolbarIconButton(metrics: .hoverBar, symbol: "pin", tooltip: L10n.text("贴图"), action: onPin)
+                ScreenshotToolbarIconButton(metrics: .hoverBar, symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), action: onOCR)
+                ScreenshotToolbarIconButton(metrics: .hoverBar, symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
+            .padding(ScreenshotBarMetrics.hoverBar.inset)
             .interactiveGlassSurface(
-                in: Capsule(),
+                in: ScreenshotBarMetrics.hoverBar.shape,
                 followsLiquidGlassSetting: true,
                 matchesActiveAppearance: true,
                 illumination: false
             )
-            .legacyFloatingShadow(radius: 10, y: 3)
+            .dsLegacyElevation(.menu)
             .padding(.bottom, 8)
             .opacity(hovered ? 1 : 0.94)
         }
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(ThemeColor.kBackground)
+            DSRadius.shape(DSRadius.xxl)
+                .fill(DSColor.Background.elevated)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(ThemeColor.kBorder, lineWidth: 0.75)
+            DSRadius.shape(DSRadius.xxl)
+                .strokeBorder(DSColor.Border.default, lineWidth: DSBorderWidth.thin)
         )
         .opacity(isDragging ? 0.55 : 1)
         .onHover { isOver in
@@ -308,36 +305,18 @@ private struct ScreenshotPreviewCardView: View {
     }
 }
 
-private struct PreviewCardActionButton: View {
+private struct PreviewCardCloseButton: View {
     let symbol: String
     let tooltip: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(mingCute: symbol, size: 16.5)
-                .foregroundStyle(ThemeColor.kText)
-                .frame(width: 27, height: 28)
-                .contentShape(Capsule())
-                .glassHoverFeedback(in: Capsule(), legacyOnly: true, followsLiquidGlassSetting: true)
-        }
-        .buttonStyle(.pressScale)
-        .screenshotTooltip(tooltip)
-    }
-}
-
-private struct PreviewCardCircleButton: View {
-    let symbol: String
-    let tooltip: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(mingCute: symbol, size: 12)
-                .foregroundStyle(ThemeColor.kText)
+            Image(mingCute: symbol, size: DSSizing.glyph)
+                .foregroundStyle(DSColor.Icon.primary)
                 .frame(width: 24, height: 24)
                 .interactiveGlassSurface(
-                    in: Circle(),
+                    in: DSRadius.shape(DSRadius.md),
                     followsLiquidGlassSetting: true,
                     matchesActiveAppearance: true
                 )

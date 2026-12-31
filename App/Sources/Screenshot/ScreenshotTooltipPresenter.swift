@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import Theme
 
 /// Presents an instant, above-overlay `TooltipBubble` for non-activating screenshot panels
 /// (where AppKit's native `.help()` tooltip window sits below `.screenSaver` or fails to appear).
@@ -116,18 +115,16 @@ private struct ScreenshotTooltipSurfaceView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(verbatim: text)
-                .font(.system(size: 12))
-                .foregroundStyle(ThemeColor.kText)
+            DSLabel(text).dsTextStyle(.caption)
             if let shortcut, !shortcut.isEmpty {
-                ShortcutKeyCapSequence(value: shortcut)
+                DSKeycaps(shortcut: shortcut)
             }
         }
         .fixedSize()
         .padding(.leading, TooltipBubble.leadingPadding)
         .padding(.trailing, hasShortcut ? TooltipBubble.trailingPaddingWithShortcut : TooltipBubble.trailingPaddingWithoutShortcut)
         .padding(.vertical, TooltipBubble.verticalPadding)
-        .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .windowSurfaceBackground(in: DSRadius.shape(cornerRadius))
     }
 }
 
