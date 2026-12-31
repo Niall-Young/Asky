@@ -87,7 +87,10 @@ public struct WindowAccessibilitySnapshot: Sendable, Equatable, Codable {
         localizedName: String? = nil,
         limits: Limits = .standard
     ) async -> WindowAccessibilitySnapshot? {
-        guard pid > 0 else { return nil }
+        // Never read this process's own accessibility tree from the background snapshot queue:
+        // HIServices answers same-process requests in-process on the calling thread and can
+        // re-enter `@MainActor` SwiftUI, tripping the Swift Concurrency isolation assertion.
+        guard pid > 0, pid != getpid() else { return nil }
         let appInfo = resolveApplicationMetadata(
             pid: pid,
             bundleIdentifier: bundleIdentifier,

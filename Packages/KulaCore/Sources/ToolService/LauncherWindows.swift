@@ -72,6 +72,50 @@ enum AXWindowHelper {
         return app
     }
 
+    /// On-screen window listing straight from the window server, front to back. Thread-safe and
+    /// Accessibility-free, so a background queue can consult it before issuing any AX call.
+    static func onScreenWindowListing() -> [[String: Any]]? {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        return CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]
+    }
+
+    /// Owner PID of the frontmost on-screen window containing `point`, in the global
+    /// top-left-origin space shared by `CGEvent` locations, `CGWindowList` bounds and
+    /// `AXUIElementCopyElementAtPosition`. `nil` when no listed window covers the point.
+    static func topmostWindowOwnerPID(at point: CGPoint, listing: [[String: Any]]) -> pid_t? {
+        for info in listing {
+            guard let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds),
+                  rect.contains(point),
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t else { continue }
+            return pid
+        }
+        return nil
+    }
+
+    /// Hard defence for background AX hit-tests. HIServices answers same-process requests
+    /// in-process on the calling thread, so `AXUIElementCopyElementAtPosition` can re-enter
+    /// `NSApplication.accessibilityHitTest(_:)` and any `@MainActor` SwiftUI body, tripping the
+    /// Swift Concurrency isolation assertion (SIGTRAP). Fails closed when the window server
+    /// listing is unavailable.
+    static func blocksBackgroundHitTest(at point: CGPoint, ownPID: pid_t = getpid(),
+                                        listing: [[String: Any]]? = onScreenWindowListing()) -> Bool {
+        guard let listing else { return true }
+        return topmostWindowOwnerPID(at: point, listing: listing) == ownPID
+    }
+
+    /// System-wide AX hit-test. Only call from a path that already proved the point is not over
+    /// this process — see `blocksBackgroundHitTest(at:ownPID:listing:)`.
+    static func systemWideHitTest(at point: CGPoint) -> AXUIElement? {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.1)
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success else {
+            return nil
+        }
+        return hit
+    }
+
     static func windows(in application: AXUIElement) -> [AXUIElement] {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value) == .success,

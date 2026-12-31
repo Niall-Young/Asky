@@ -543,31 +543,43 @@ public struct WindowDragTarget: Sendable {
     public static func capture(at point: CGPoint) async -> Self? {
         guard AXIsProcessTrusted() else { return nil }
         let hit = await WindowAXHandle.run { () -> (WindowAXHandle, pid_t, CGRect)? in
-            let system = AXUIElementCreateSystemWide()
-            AXUIElementSetMessagingTimeout(system, 0.1)
-            var hit: AXUIElement?
-            guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
-                  let hit else { return nil }
-            var pid: pid_t = 0
-            guard AXUIElementGetPid(hit, &pid) == .success, pid > 0, pid != getpid() else { return nil }
-            AXUIElementSetMessagingTimeout(hit, 0.1)
-            guard let window = AXWindowHelper.element(hit, kAXWindowAttribute)
-                    ?? (AXWindowHelper.string(hit, kAXRoleAttribute) == kAXWindowRole ? hit : nil),
-                  AXUIElementSetMessagingTimeout(window, 0.1) == .success,
-                  let frame = snapshot(window), frame.contains(point), settable(window) else { return nil }
-            // Sheets and popovers can point at their parent via AXWindow.
-            if let top = AXWindowHelper.element(hit, kAXTopLevelUIElementAttribute), !CFEqual(top, window) {
-                return nil
-            }
-            var owner: pid_t = 0
-            guard AXUIElementGetPid(window, &owner) == .success, owner == pid else { return nil }
-            let handle = WindowAXHandle(application: AXWindowHelper.application(for: pid, timeout: 0.1), window: window)
-            return (handle, pid, frame)
+            Self.resolveDragHit(at: point)
         }
         guard !Task.isCancelled, let (handle, pid, frame) = hit,
               let app = NSRunningApplication(processIdentifier: pid),
               app.activationPolicy == .regular, !app.isTerminated else { return nil }
         return WindowTilingController.shared.dragTarget(handle, pid: pid, frame: frame)
+    }
+
+    /// The background-queue body of `capture(at:)`. `listing` and `hitTest` are injectable so the
+    /// self-process defence can be exercised without Accessibility permission; production always
+    /// reads the window server and issues the real system-wide hit-test.
+    static func resolveDragHit(
+        at point: CGPoint,
+        listing: [[String: Any]]? = AXWindowHelper.onScreenWindowListing(),
+        hitTest: (CGPoint) -> AXUIElement? = { AXWindowHelper.systemWideHitTest(at: $0) }
+    ) -> (WindowAXHandle, pid_t, CGRect)? {
+        // HIServices answers same-process requests in-process on this background queue, so an AX
+        // hit-test over one of our own windows re-enters `NSApplication.accessibilityHitTest` and
+        // any `@MainActor` SwiftUI body, tripping the Swift Concurrency isolation assertion
+        // (SIGTRAP). Asky's own windows never take part in drag tiling: skip before any AX call.
+        guard !AXWindowHelper.blocksBackgroundHitTest(at: point, listing: listing) else { return nil }
+        guard let hit = hitTest(point) else { return nil }
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(hit, &pid) == .success, pid > 0, pid != getpid() else { return nil }
+        AXUIElementSetMessagingTimeout(hit, 0.1)
+        guard let window = AXWindowHelper.element(hit, kAXWindowAttribute)
+                ?? (AXWindowHelper.string(hit, kAXRoleAttribute) == kAXWindowRole ? hit : nil),
+              AXUIElementSetMessagingTimeout(window, 0.1) == .success,
+              let frame = snapshot(window), frame.contains(point), settable(window) else { return nil }
+        // Sheets and popovers can point at their parent via AXWindow.
+        if let top = AXWindowHelper.element(hit, kAXTopLevelUIElementAttribute), !CFEqual(top, window) {
+            return nil
+        }
+        var owner: pid_t = 0
+        guard AXUIElementGetPid(window, &owner) == .success, owner == pid else { return nil }
+        let handle = WindowAXHandle(application: AXWindowHelper.application(for: pid, timeout: 0.1), window: window)
+        return (handle, pid, frame)
     }
 
     // Read position and size in one round trip, so a resize cannot be
