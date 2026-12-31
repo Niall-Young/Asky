@@ -80,9 +80,9 @@ enum UserMessageCollapseRegression {
             return find(host)
         }
 
-        func press(_ id: String, _ title: String) async throws {
+        func expand(_ id: String) async throws {
             guard let control = element("user-message-disclosure-" + id) else { fatalError("Missing disclosure " + id) }
-            precondition(control.accessibilityLabel?() == L10n.text(title))
+            precondition(control.accessibilityLabel?() == L10n.text("展开全部"))
             precondition(control.accessibilityPerformPress?() == true)
             try await settle()
         }
@@ -119,21 +119,48 @@ enum UserMessageCollapseRegression {
                     let file = URL(filePath: directory).appending(path: "collapse-\(scheme).png")
                     try bitmap.representation(using: .png, properties: [:])!.write(to: file)
                 }
+                guard let screen = element("user-message-disclosure-" + item.id)?.accessibilityFrame?()
+                else { fatalError("Missing expansion capsule") }
+                let pill = host.convert(window.convertFromScreen(screen), from: nil)
+                precondition(abs(pill.midX - collapsed.midX) <= 1 && abs(pill.maxY - collapsed.maxY) <= 1)
+                precondition((26...28).contains(pill.height) && pill.width > 2 * pill.height)
+                let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+                func brightness(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+                    bitmap.colorAt(x: Int((pill.minX + x) * scale), y: Int((pill.minY + y) * scale))!
+                        .brightnessComponent
+                }
+                let surface = brightness(6, pill.height / 2)
+                // Read the cached RGB channels directly, before display-profile conversion.
+                let expected: CGFloat = scheme == .light ? 1 : 0x56 / 255
+                precondition(abs(surface - expected) < 0.025, "Unexpected capsule fill in \(scheme)")
+                // A small-radius rectangle would fill these corners. A capsule leaves them clear.
+                for x in [CGFloat(3), pill.width - 3] {
+                    precondition(brightness(x, 3) < surface - 0.04)
+                    precondition(brightness(x, pill.height - 3) < surface - 0.04)
+                    precondition(abs(brightness(x, pill.height / 2) - surface) < 0.02)
+                }
             }
-            try await press(item.id, "展开全部")
+            try await expand(item.id)
+            precondition(element("user-message-disclosure-" + item.id) == nil)
             let expanded = frame(item.id)
-            precondition(expanded.height > collapsed.height && abs(expanded.minY - collapsed.minY) <= 1, "expanded=\(expanded), IDs=\(viewport.userMessageExpansion.expandedIDs)")
+            precondition(expanded.height > collapsed.height && abs(expanded.minY - collapsed.minY) <= 1)
+            func textFrames(_ view: NSView) -> [CGRect] {
+                if view is ChatSelectableTextView { return [view.convert(view.bounds, to: host)] }
+                return view.subviews.flatMap { textFrames($0) }
+            }
+            let bottom = textFrames(host).map(\.maxY).max()!
+            precondition(abs(expanded.maxY - bottom) <= 1, "Expanded bubble must end at the last text view")
             if item.id == brief.id {
                 for chunk in ["收到", "收到，我会整理邮件"] {
                     host.rootView = turn([item, samples[1]], stream: chunk)
                     try await settle()
                     precondition(frame(item.id) == expanded && frame(samples[1].id).height == collapsed.height)
                     precondition(viewport.userMessageExpansion.expandedIDs == [item.id])
+                    precondition(element("user-message-disclosure-" + item.id) == nil)
+                    precondition(element("user-message-disclosure-" + samples[1].id) != nil)
                 }
             }
-            try await press(item.id, "收起")
-            precondition(frame(item.id) == collapsed)
-            print("\(scheme) \(item.id) \(collapsed.height) -> \(expanded.height) -> \(frame(item.id).height)")
+            print("\(scheme) \(item.id) \(collapsed.height) -> \(expanded.height)")
         }
         let assistant = ChatItem(id: "assistant", kind: .assistant, text: brief.text)
         host.rootView = turn([assistant])
