@@ -2662,7 +2662,7 @@ enum SettingsRegression {
             let pages = [
                 ("general", AnyView(GeneralSettingsView(app: app).toggleStyle(.settingsSwitch)), 1),
                 ("terminal", AnyView(TerminalExtensionSettingsView(app: app)), 1),
-                ("rooms", AnyView(WindowRoomsSubpage(app: app, onBack: {})), 3)
+                ("rooms", AnyView(WindowRoomsSection(app: app).padding(.horizontal, SettingsMetrics.contentHorizontalPadding)), 3)
             ]
             for (name, page, count) in pages {
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
@@ -2700,7 +2700,7 @@ enum SettingsRegression {
                         }
                         let room = app.preferences.windowRooms.first { ($0.hotKey?.label ?? "") == recorder.label }!
                         let action = room.isEnabled ? L10n.text("停用", table: .launcher) : L10n.text("启用")
-                        precondition(menu?.itemTitles == [L10n.text("恢复"), L10n.text("编辑"), action, L10n.text("删除")])
+                        precondition(menu?.itemTitles == [L10n.text("恢复"), L10n.text("编辑"), L10n.text("复制"), action, L10n.text("删除")])
                     } else if name == "general" {
                         precondition(abs(frame.width - DSShortcutValue.cardWidth(app.preferences.hotKeyLabel)) <= 1, "Standalone recorder must hug the card: \(frame)")
                         precondition(frame.maxX + 6 + DSSizing.shortcutHeight == trailingEdge)
@@ -2761,6 +2761,7 @@ enum SettingsRegression {
             for (tab, keywords) in pages {
                 let height: CGFloat = switch tab {
                 case .chrome: 950
+                case .windows: 1460 // Include both command groups and the inline rooms card.
                 case .shortcuts, .systemActions: 1000
                 default: 680
                 }
@@ -5473,18 +5474,7 @@ enum SettingsRegression {
             navigation.navigate(to: .extensionModule(feature.module))
             precondition(navigation.selectedTab == feature.module.sidebarTab && navigation.extensionPath.isEmpty)
         }
-        precondition(SettingsExtensionRegistry.routeTitle(for: .windowRooms) == L10n.text("多窗口场景"))
-        let room = WindowRoom(name: "Writing")
-        model.preferences.upsertWindowRoom(room)
-        let windowItems = WindowManagementExtensionDescriptor().searchItems(app: model, hubBreadcrumb: "")
-        precondition(windowItems.contains {
-            $0.id == "windows-rooms" && $0.destination == .extensionPath([.module(.windows), .windowRooms])
-        })
-        let roomItem = windowItems.first { $0.id == "win-room-\(room.id.uuidString)" }!
-        navigation.navigate(to: roomItem.destination)
-        precondition(navigation.selectedTab == .windows && navigation.extensionPath == [.windowRooms])
-        precondition(navigation.highlightTargetID == "window-room-\(room.id.uuidString)")
-        model.preferences.removeWindowRoom(id: room.id)
+        assertInlineWindowRoomRoutes(model)
         navigation.navigate(to: .extensionPath([.module(.windows), .windowTilingCommands]))
         precondition(navigation.selectedTab == .windows && navigation.extensionPath == [.windowTilingCommands])
         navigation.selectTab(.backup)
@@ -5761,18 +5751,12 @@ enum SettingsRegression {
                     }
                 }
             }
-            for (route, id, prompt) in [
-                (SettingsExtensionRoute.windowRooms, "window-rooms-search", "搜索场景或应用"),
-                (.windowTilingCommands, "window-command-search", "搜索分屏指令或名称")
-            ] {
-                router.navigate(to: .extensionPath([.module(.windows), route]))
-                try await Task.sleep(for: .milliseconds(300))
-                try await checkSearch(id, prompt: L10n.text(prompt, table: .windowManagement))
-                router.selectTab(.windows)
-                try await waitForSearch("leaving \(route)") {
-                    field(L10n.text(prompt, table: .windowManagement)) == nil
-                }
-            }
+            router.navigate(to: .extensionPath([.module(.windows), .windowTilingCommands]))
+            try await Task.sleep(for: .milliseconds(300))
+            let commandPrompt = L10n.text("搜索分屏指令或名称", table: .windowManagement)
+            try await checkSearch("window-command-search", prompt: commandPrompt)
+            router.selectTab(.windows)
+            try await waitForSearch("leaving window commands") { field(commandPrompt) == nil }
             for ext in SettingsExtensionID.allCases {
                 router.navigate(to: .extensionModule(ext))
                 try await Task.sleep(for: .milliseconds(100))
@@ -6247,11 +6231,37 @@ private struct SettingsCheckbox: View {
 }
 
 extension SettingsRegression {
+    private static func assertInlineWindowRoomRoutes(_ model: AppModel) {
+        let room = WindowRoom(name: "Writing")
+        model.preferences.upsertWindowRoom(room)
+        defer { model.preferences.removeWindowRoom(id: room.id) }
+        let navigation = SettingsRouter()
+        let items = WindowManagementExtensionDescriptor().searchItems(app: model, hubBreadcrumb: "")
+        let rowID = "window-room-\(room.id.uuidString)"
+        for (id, target) in [("windows-rooms", "windows-rooms"), ("win-room-\(room.id.uuidString)", rowID)] {
+            guard let item = items.first(where: { $0.id == id }) else { preconditionFailure(id) }
+            precondition(item.destination == .extensionModule(.windows, highlightID: target))
+            navigation.navigate(to: item.destination)
+            precondition(navigation.selectedTab == .windows && navigation.extensionPath.isEmpty)
+            precondition(navigation.highlightTargetID == target)
+        }
+        for highlight in [nil, rowID] {
+            navigation.navigate(to: .extensionPath([.module(.windows), .windowTilingCommands]))
+            navigation.navigate(to: .extensionPath([.module(.windows), .windowRooms], highlightID: highlight))
+            precondition(navigation.selectedTab == .windows && navigation.extensionPath.isEmpty)
+            precondition(navigation.highlightTargetID == (highlight ?? "windows-rooms"))
+        }
+        navigation.selectTab(.general)
+        navigation.navigate(legacyTabID: "windowRooms")
+        precondition(navigation.selectedTab == .windows && navigation.extensionPath.isEmpty)
+    }
+
     private static func assertApplicationAndWindowShortcuts() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated && NSApp.activationPolicy() == .prohibited)
+        assertInlineWindowRoomRoutes(app)
         let path = "/Volumes/External/Editor.app"
         let terminal = "/System/Applications/Utilities/Terminal.app"
         let installed = [LauncherCatalogItem(kind: .app, target: terminal, title: "终端")]
@@ -6278,7 +6288,7 @@ extension SettingsRegression {
         precondition(AppHotKeyDraft(target: "", shortcut: nil).originalTarget == nil)
         precondition(app.preferences.windowDragSnapEnabled)
         let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
-        precondition(legacy.windowDragSnapEnabled && !legacy.windowManagementEnabled)
+        precondition(legacy.windowDragSnapEnabled && !legacy.windowManagementEnabled && legacy.windowShortcutPreset == nil)
         app.preferences.windowDragSnapEnabled = false
         let roundTrip = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
         precondition(!roundTrip.windowDragSnapEnabled)
@@ -6290,12 +6300,24 @@ extension SettingsRegression {
         let coordinator = app.shortcutCoordinator
         let plan = coordinator.windowPresetPlan(.spectacle)
         precondition(plan.skipped.isEmpty && coordinator.applyWindowPreset(.spectacle, confirming: plan))
-        precondition(app.preferences.windowCycleMode == .largerFirst)
+        precondition(app.preferences.windowCycleMode == .largerFirst && app.preferences.windowShortcutPreset == .spectacle)
+        let applied = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
+        precondition(applied.windowShortcutPreset == .spectacle)
+        for id in WindowShortcutPreset.spectacle.bindings.keys {
+            var edited = applied
+            edited.windowCommandHotKeys[id.rawValue]?.label = "Localized"
+            precondition(edited.windowShortcutPreset == .spectacle)
+            edited.windowCommandHotKeys[id.rawValue]?.code += 1
+            precondition(edited.windowShortcutPreset == nil)
+            var cleared = applied
+            cleared.windowCommandHotKeys.removeValue(forKey: id.rawValue)
+            precondition(cleared.windowShortcutPreset == nil)
+        }
         app.preferences.windowCycleMode = .sizes
         app.onWindowCommandHotKeyChange = { id, _, _ in id != .leftHalf }
         let partial = coordinator.windowPresetPlan(.rectangle)
         precondition(partial.unavailable == [.leftHalf] && coordinator.applyWindowPreset(.rectangle, confirming: partial))
-        precondition(app.preferences.windowCycleMode == .sizes)
+        precondition(app.preferences.windowCycleMode == .sizes && app.preferences.windowShortcutPreset == nil)
         precondition(app.preferences.applicationHotKey(forPath: path) == key)
     }
 }

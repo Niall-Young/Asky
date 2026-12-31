@@ -20,6 +20,7 @@ final class WindowDragSnapMonitor {
     private var monitor: Any?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var gap: CGFloat = 0
+    private var screenGap: CGFloat = 0
     private var drag: Drag?
     private var capture: Task<Void, Never>?
     private var pending: [(CGPoint, TimeInterval)] = []
@@ -29,6 +30,7 @@ final class WindowDragSnapMonitor {
         stop()
         guard preferences.windowManagementEnabled && preferences.windowDragSnapEnabled else { return }
         gap = CGFloat(preferences.windowGap)
+        screenGap = CGFloat(preferences.windowScreenGap)
         let workspace = NSWorkspace.shared.notificationCenter
         observe(workspace, NSWorkspace.didActivateApplicationNotification) { $0.refreshPermission() }
         observe(workspace, NSWorkspace.activeSpaceDidChangeNotification) { $0.cancel() }
@@ -101,7 +103,7 @@ final class WindowDragSnapMonitor {
                 capture = nil
                 defer { pending.removeAll() }
                 guard let target else { return }
-                let session = Drag(target: target, start: point, gap: gap)
+                let session = Drag(target: target, start: point, gap: gap, screenGap: screenGap)
                 drag = session
                 session.onCancel = { [weak self] in self?.cancel() }
                 for (point, time) in pending { session.track(point, at: time) }
@@ -123,7 +125,7 @@ final class WindowDragSnapMonitor {
     @MainActor
     final class Drag {
         let target: any WindowDragSnapWindow
-        let gap: CGFloat
+        let screenGap: CGFloat
         var onCancel: (() -> Void)?
         private var state: WindowDragSnap
         private var preview: WindowDragSnapPreviewController?
@@ -133,16 +135,16 @@ final class WindowDragSnapMonitor {
         private var dirty = false
         private var point: CGPoint
 
-        init(target: any WindowDragSnapWindow, start: CGPoint, gap: CGFloat,
+        init(target: any WindowDragSnapWindow, start: CGPoint, gap: CGFloat, screenGap: CGFloat? = nil,
              preview: WindowDragSnapPreviewController? = nil,
              mouseDown: @escaping () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }) {
             self.preview = preview
             self.mouseDown = mouseDown
             self.target = target
-            self.gap = gap
+            self.screenGap = screenGap ?? gap
             point = start
             state = WindowDragSnap(start: start, initialFrame: target.initialFrame, preSnapSize: target.preSnapFrame?.size,
-                                   screens: target.screens, gap: gap)
+                                   screens: target.screens, gap: gap, screenGap: screenGap)
         }
 
         func cancel() {
@@ -215,8 +217,8 @@ final class WindowDragSnapMonitor {
             defer { cancel() }
             guard let placement = state.release(at: point, time: time), preview?.displayed == placement else { return nil }
             let expected = state.expectedSize
-            return Task { [target, gap] in
-                await target.commit(placement, expected: expected, gap: gap)
+            return Task { [target, screenGap] in
+                await target.commit(placement, expected: expected, gap: screenGap)
             }
         }
     }

@@ -8,6 +8,10 @@ final class SettingsListMenu {
         let id: String
         let title: String
         var icon: LauncherFunctionIcon.Kind?
+        var group: String?
+        var detail: String?
+        var artwork: (() -> AnyView)?
+        var insert: (() -> Void)?
     }
 
     let anchor = SettingsChoiceAnchorBox()
@@ -15,6 +19,8 @@ final class SettingsListMenu {
     private(set) var items: [Item] = []
     private(set) var selected: Set<String>?
     private var apply: ((String?) -> Void)?
+    private var loading: Task<Void, Never>?
+    var isLoading: Bool { loading != nil }
     var query = "" {
         didSet { highlighted = matches.first?.id; revision &+= 1 }
     }
@@ -26,20 +32,39 @@ final class SettingsListMenu {
     var searchable: Bool { selected == nil }
     var matches: [Item] {
         let search = SettingsCommandSearch(query)
-        return items.filter { search.matchesTitle($0.title) }
+        return items.filter { search.matchesTitle($0.title) || ($0.detail.map(search.matchesTitle) ?? false) }
     }
 
-    func open(_ options: [Item], selected: Set<String>? = nil, apply: @escaping (String?) -> Void) {
-        guard let placement = anchor.view?.resolveSettingsMenuWindowPlacement(), !options.isEmpty else { return }
+    static func activeOverlay(in window: NSWindow) -> NSView? {
+        window.contentView?.choiceOverlayContainer.subviews.last { $0 is SettingsListMenuHost }
+    }
+
+    func openGrouped(load: @escaping @MainActor () async -> [Item]) {
+        open([], load: load) { _ in }
+    }
+
+    func open(_ options: [Item], selected: Set<String>? = nil,
+              load: (@MainActor () async -> [Item])? = nil, apply: @escaping (String?) -> Void) {
+        guard let placement = anchor.view?.resolveSettingsMenuWindowPlacement(), load != nil || !options.isEmpty else { return }
         sessions.teardownImmediately()
         self.items = options
         self.selected = selected
         self.apply = apply
         closing = false
         query = ""
+        if let load {
+            loading = Task {
+                let rows = await load()
+                guard !Task.isCancelled else { return }
+                items = rows
+                highlighted = matches.first?.id
+                loading = nil
+            }
+        }
         let trigger = placement.rect
-        let width = min(SettingsChoiceLayout.maxMenuWidth, max(SettingsChoiceLayout.searchableMinMenuWidth, AgentMenuLayout.width))
-        let height = min(SettingsChoiceLayout.maxMenuHeight,
+        let baseWidth = max(SettingsChoiceLayout.searchableMinMenuWidth, AgentMenuLayout.width)
+        let width = load != nil ? SettingsChoiceLayout.maxMenuWidth : min(SettingsChoiceLayout.maxMenuWidth, baseWidth)
+        let height = load != nil ? SettingsChoiceLayout.maxMenuHeight : min(SettingsChoiceLayout.maxMenuHeight,
             CGFloat(options.count) * SettingsChoiceLayout.rowHeight + 2 * SettingsChoiceLayout.menuPadding
                 + (searchable ? SettingsChoiceLayout.searchHeaderTotalHeight : SettingsChoiceLayout.dividerHeight))
         let bounds = placement.contentView.bounds
@@ -61,7 +86,12 @@ final class SettingsListMenu {
                 if space && self.searchable { return false }
                 if let id = self.highlighted { self.choose(id) }
                 return true
-            }, onDismissed: { self.apply = nil })
+            }, onDismissed: {
+                self.loading?.cancel()
+                self.loading = nil
+                self.apply = nil
+                if load != nil { self.items = [] }
+            })
         session.returnFocus = anchor.view
         sessions.mount(session: session, in: placement.contentView.choiceOverlayContainer) { _ in }
     }
@@ -76,8 +106,9 @@ final class SettingsListMenu {
     }
 
     func choose(_ id: String) {
-        guard !closing, matches.contains(where: { $0.id == id }) else { return }
+        guard !closing, let item = matches.first(where: { $0.id == id }) else { return }
         if searchable {
+            item.insert?()
             apply?(id)
             sessions.dismiss(animated: true)
         } else if id == "reset" {
@@ -126,12 +157,23 @@ private struct SettingsListOptions: View {
                 }
                 ScrollViewReader { proxy in
                     AskyScrollView {
-                        VStack(spacing: DSSpacing.none) {
-                            ForEach(menu.matches) { item in
+                        let rows = menu.matches
+                        LazyVStack(spacing: DSSpacing.none) {
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
+                                if let group = item.group, index == 0 || rows[index - 1].group != group {
+                                    if index > 0 { SettingsChoiceMenuDivider().padding(.horizontal, DSSpacing.sm) }
+                                    DSLabel(group).dsTextStyle(.caption, color: DSColor.Text.tertiary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
+                                        .padding(.vertical, DSSpacing.xs)
+                                }
                                 if item.id == "reset" { SettingsChoiceMenuDivider().padding(.horizontal, DSSpacing.sm) }
                                 option(item).id(item.id)
                             }
-                            if menu.matches.isEmpty { SettingsCommandSearch.emptyMessage }
+                            if menu.isLoading {
+                                DSLoadingIndicator(ink: DSColor.Text.tertiary)
+                                    .frame(width: DSSizing.glyph, height: DSSizing.glyph).padding(DSSpacing.md)
+                            } else if rows.isEmpty { SettingsCommandSearch.emptyMessage }
                         }.padding(SettingsChoiceLayout.menuPadding)
                     }
                     .dsGeometrySample("listResults")
@@ -149,8 +191,13 @@ private struct SettingsListOptions: View {
         let checked = menu.selected?.contains(item.id) == true
         return Button { menu.choose(item.id) } label: {
             HStack(spacing: DSSpacing.sm) {
+                if let artwork = item.artwork { artwork() }
                 if let icon = item.icon { LauncherFunctionIcon(kind: icon).dsRowIcon() }
                 DSLabel(item.title).dsTextStyle(.body).lineLimit(1)
+                if let detail = item.detail {
+                    DSLabel(detail).dsTextStyle(.body, color: DSColor.Text.tertiary)
+                        .lineLimit(1).truncationMode(.middle).layoutPriority(-1)
+                }
                 Spacer(minLength: DSSpacing.sm)
                 if !menu.searchable && item.id != "reset" {
                     DSCheckboxGlyph(value: checked ? .on : .off, size: DSSizing.checkbox,

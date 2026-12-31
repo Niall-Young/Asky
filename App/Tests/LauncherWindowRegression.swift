@@ -7,6 +7,7 @@ import Carbon.HIToolbox
 import Contracts
 import Scheduler
 import Search
+import Router
 import LocalStore
 @testable import Adapters
 import ToolService
@@ -69,7 +70,7 @@ enum LauncherWindowRegression {
                 for appearance in appearances {
                     application.appearance = NSAppearance(named: appearance)
                     if tiling {
-                        try checkWindowLayouts()
+                        try await checkWindowLayouts()
                     } else if lifecycleOnly {
                         try checkShortcutKeyCaps()
                         try await checkLifecycle()
@@ -4559,11 +4560,21 @@ enum LauncherWindowRegression {
 }
 
 extension LauncherWindowRegression {
-    private static func checkWindowLayouts() throws {
+    private static func checkWindowLayouts() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
-        try require(app.keychain.isIsolated && NSApp.activationPolicy() == .prohibited, "Offscreen isolation")
+        try require(app.keychain.isIsolated && NSApp.activationPolicy() == .prohibited &&
+                    !NSApp.isActive && Keychain.systemOperationCount == 0, "Offscreen isolation")
+        let activation = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                                                object: NSApp, queue: .main) { _ in
+            preconditionFailure("Window regression activated the test host")
+        }
+        DSDialogActionView.isProbing = true
+        defer {
+            NotificationCenter.default.removeObserver(activation)
+            DSDialogActionView.isProbing = false
+        }
         app.preferences.windowManagementEnabled = true
         let model = LauncherModel(app: app, searchProviders: [])
         let window = SearchResult(source: .app, target: TargetRef(kind: "application-window", identifier: "test"),
@@ -4580,8 +4591,463 @@ extension LauncherWindowRegression {
             let matches = model.matchWindowCommandsAndRooms(for: query, pinyinQuery: PinyinMatcher.normalizeQuery(query))
             try require(!matches.isEmpty, "Missing tiling query " + query)
         }
+        let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data(#"{"windowGap":12}"#.utf8))
+        try require(legacy.windowScreenGap == 12, "preserve legacy margins")
+        app.preferences.windowGap = 8
+        app.preferences.windowScreenGap = 18
+        let restored = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
+        try require(restored.windowGap == 8 && restored.windowScreenGap == 18, "independent margins must persist")
+
+        let room = WindowRoom(name: "Design", items: [
+            WindowRoomItem(bundleIdentifier: "com.apple.Safari", applicationName: "Safari", placement: .preset(.leftHalf)),
+            WindowRoomItem(bundleIdentifier: "com.apple.TextEdit", applicationName: "TextEdit", placement: .preset(.rightHalf))
+        ], keyword: "desk")
+        var hidden = WindowRoom(name: "Hidden", items: room.items)
+        hidden.isEnabled = false
+        app.preferences.windowRooms = [room, hidden]
+        try checkRoomIconSurface()
+        let manual = WindowRoomCaptureForm(app: app, captureOnOpen: false)
+        try await renderWindowScene(WindowRoomEditorDialog(app: app, form: manual, onSave: { _ in }, close: {}),
+                                    size: CGSize(width: 800, height: 580), name: "settings-empty")
+        try require(!manual.canSave && manual.room.items.isEmpty, "manual creation starts empty")
+        let captured = WindowRoomCaptureForm(app: app, direct: false) {
+            [false, true].map { full in
+                WindowRoomCapturedWindow(id: String(full), bundleIdentifier: "com.apple.Safari", applicationName: "Safari",
+                    applicationPath: "", windowTitle: "Docs", frame: .zero, display: .primary, displayName: "Screen",
+                    normalizedRect: .leftHalf, isFullScreen: full, appRank: 0)
+            }
+        }
+        await captured.start()
+        await captured.start()
+        try require(captured.canSave && captured.room.items.count == 1, "capture once, exclude full-screen windows")
+        app.preferences.windowCommandHotKeys = [:]
+        app.preferences.windowRooms = []
+        try await renderWindowScene(WindowManagementSettingsView(app: app), size: CGSize(width: 568, height: 1460),
+                                    name: "window-empty")
+        app.preferences.windowRooms = [room, hidden]
+        try await renderWindowScene(WindowManagementSettingsView(app: app), size: CGSize(width: 568, height: 1460),
+                                    name: "window-settings", settings: app)
+        let sample = VStack(spacing: DSSpacing.sectionGap) {
+            WindowRoomsSection(app: app)
+            DSSectionCard { WindowCommandRows(app: app, commands: Array(WindowTilingCatalog.all.prefix(2))) }
+        }
+        try await renderWindowScene(sample, size: CGSize(width: 520, height: 370), name: "room-rows")
+        try checkRoomDuplication(app, room: room)
+        model.setFilter(.windowManagement, query: "")
+        try require(model.usesSplitResultLayout && model.selectedSplitResult?.target.identifier == room.id.uuidString,
+                    "window management opens in split view with the first enabled room")
+        try require(!model.results.contains { $0.target.identifier == hidden.id.uuidString }, "disabled room leaked")
+        guard let source = model.results.first else { throw CocoaError(.coderValueNotFound) }
+        var copied: URL?
+        model.onCopyCommandLink = { copied = $0 }
+        let copy = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.shift, .command], timestamp: 0,
+                                   windowNumber: 0, context: nil, characters: "C", charactersIgnoringModifiers: "C",
+                                   isARepeat: false, keyCode: UInt16(kVK_ANSI_C))!
+        for (index, row) in model.results.enumerated() {
+            model.selection = index
+            copied = nil
+            try require(model.handleActionKey(copy) && copied != nil && copied == model.commandLinkURL(for: row),
+                        "missing Shift-Command-C for " + row.title)
+            if let url = copied, case .success(.command(let link)) = AskyURLRoute.parse(url) {
+                try require(link.requiresConsent, "window actions require consent")
+            } else { throw CocoaError(.coderInvalidValue) }
+        }
+        model.selection = 0
+        model.setFilter(.windowManagement, query: "TextEdit")
+        try require(model.selectedSplitResult?.target.identifier == room.id.uuidString, "find a scene by app name")
+        model.setFilter(.windowManagement, query: "desk")
+        guard let edit = model.secondaryActions.first(where: { $0.kind == .editWindowRoom(room.id) }) else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        model.performLauncherAction(edit)
+        guard case .capture(let draft) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        draft.room.name = "Working"
+        draft.usesGap = false
+        try require(!draft.room.items.contains(where: \.usesPreferredGap), "scene gap switch")
+        try await renderWindowScene(WindowRoomCaptureView(model: model, form: draft), size: CGSize(width: 750, height: 480),
+                                    name: "launcher-editor")
+        model.closeForm()
+        try require(app.preferences.windowRooms.first == room, "cancel must discard the draft")
+        model.performLauncherAction(edit)
+        guard case .capture(let saved) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        saved.room.name = "  Focus  "
+        saved.room.hideOtherWindows = true
+        let submit = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                     windowNumber: 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                                     isARepeat: false, keyCode: UInt16(kVK_Return))!
+        try require(model.activeForm?.handle(submit, model: model) == true && model.activeForm == nil, "submit edit")
+        guard let updated = app.preferences.enabledWindowRoom(id: room.id) else { throw CocoaError(.coderValueNotFound) }
+        try require(updated.name == "Focus" && updated.keyword == "desk" && updated.hideOtherWindows &&
+                    app.preferences.windowRooms.count == 2, "save in place and retain alias")
+        WindowRoomHUD.shared.dismiss()
+        let editorPath = "/System/Applications/TextEdit.app"
+        app.launcherApps = AppsProvider(roots: [], extraApps: [URL(filePath: editorPath)])
+        let settingsDraft = WindowRoomCaptureForm(app: app, initial: updated) {
+            [false, true].map { full in
+                WindowRoomCapturedWindow(id: String(full), bundleIdentifier: "com.apple.Safari", applicationName: "Safari",
+                    applicationPath: "", windowTitle: "Atlas Notes", frame: .zero, display: .primary, displayName: "Screen",
+                    normalizedRect: .leftHalf, isFullScreen: full, appRank: 0)
+            }
+        }
+        try await renderWindowScene(WindowRoomEditorDialog(app: app, form: settingsDraft, onSave: {
+            app.preferences.upsertWindowRoom($0)
+        }, close: { preconditionFailure("Menu Escape closed the room dialog") }),
+            size: CGSize(width: 800, height: 720), name: "settings-editor", draft: settingsDraft)
+        let reopened = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
+        try require(reopened.windowRoom(id: room.id)?.items.map(\.placement) == [.preset(.topLeftQuarter), .preset(.rightHalf)],
+                    "settings submit must persist only the changed tile, got \(String(describing: reopened.windowRoom(id: room.id)?.items.map(\.placement)))")
+        let retiring = settingsDraft.binding(for: settingsDraft.room.items[0])
+        settingsDraft.room.items.removeFirst()
+        retiring.wrappedValue.placement = .preset(.maximize)
+        try require(settingsDraft.room.items == [updated.items[1]], "retired editor overwrote another window")
+        model.setFilter(.windowManagement, query: "")
+        try await renderWindowScene(LauncherResultListView(model: model, maxHeight: 416),
+                                    size: CGSize(width: 750, height: 416), name: "window-browser")
+        var restoredID: UUID?
+        model.onHide = {}
+        app.onRestoreWindowRoom = { restoredID = $0.id }
+        model.executeWindowRoom(source)
+        try require(restoredID == room.id, "route restore through the host")
+        restoredID = nil
+        app.preferences.windowRooms[0].isEnabled = false
+        model.executeWindowRoom(source)
+        model.performLauncherAction(edit)
+        try require(restoredID == nil && model.activeForm == nil && model.commandLinkURL(for: source) == nil,
+                    "stale result must not restore, edit or copy a disabled room")
+        print("PASS window rooms: margins, search, edit, cancel, save, deep links and restore gating, isActive=false")
         app.preferences.windowManagementEnabled = false
         let disabled = domain.secondaryActions(for: window, in: model) ?? []
         try require(!disabled.contains { if case .tileWindow = $0.kind { return true }; return false }, "Disabled window actions")
+    }
+
+    private static func checkRoomIconSurface() throws {
+        let previous = SurfaceCompatibility.state.liquidGlassEnabled
+        defer { SurfaceCompatibility.state.liquidGlassEnabled = previous }
+        let icons = DSLauncherIconPicker(symbols: WindowRoomIconCatalog.curatedSymbols, selected: WindowRoom.defaultIconSymbol,
+                                         inset: SettingsChoiceLayout.menuPadding) { _ in }
+        let controller = FormPickerOverlayController()
+        for glass in [false, true] {
+            SurfaceCompatibility.state.liquidGlassEnabled = glass
+            let (surface, host) = controller.pickerSurface(scheme: NSApp.appearance?.name == .darkAqua ? .dark : .light,
+                glassOverride: nil, preferredSize: CGSize(width: 0, height: 82), radius: DSRadius.popover, content: icons)
+            try require(host.frame.size == CGSize(width: 234, height: 82) && surface.window == nil, "anchored icon menu size")
+            if #available(macOS 26, *), WindowSurface.usesNativeGlass {
+                try require((surface as? NSGlassEffectView)?.cornerRadius == DSRadius.popover, "icon menu glass radius")
+            } else {
+                try require((surface as? LegacySurfaceContainerView)?.effectView.blendingMode == .behindWindow,
+                            "icon menu must keep a background without glass")
+            }
+        }
+    }
+
+    private static func checkRoomDuplication(_ app: AppModel, room: WindowRoom) throws {
+        let original = app.preferences.windowRooms
+        defer {
+            app.preferences.windowRooms = original
+            app.settingsRouter.triggerHighlight(nil)
+        }
+        let row = WindowRoomSettingsRow(app: app, room: room, enabled: true,
+            shortcutWidth: app.preferences.windowCommandColumnWidth, onRestore: {}, onEdit: {}, onDelete: {})
+        app.preferences.windowRooms[0].hotKey = .init(code: 18, modifiers: 256, label: "⌘ 1")
+        guard case let .action(_, _, _, _, false, duplicate) = row.menuItems[2] else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        duplicate()
+        duplicate()
+        let rooms = app.preferences.windowRooms
+        try require(rooms.count == 4 && Set(rooms.map(\.name)).count == 4 && Set(rooms.map(\.id)).count == 4,
+                    "duplicates need distinct names and IDs")
+        var itemIDs = Set(room.items.map(\.id))
+        for copy in rooms.suffix(2) {
+            try require(copy.keyword == nil && copy.hotKey == nil && itemIDs.isDisjoint(with: copy.items.map(\.id)),
+                        "duplicates must not share bindings or item IDs")
+            itemIDs.formUnion(copy.items.map(\.id))
+            try require(copy.items.map(\.placement) == room.items.map(\.placement), "duplicate lost window geometry")
+        }
+        try require(rooms[0].hotKey != nil && rooms[0].keyword == room.keyword, "duplicate mutated original")
+    }
+
+    private static func renderWindowScene(_ view: some View, size: CGSize, name: String,
+                                          settings: AppModel? = nil, draft: WindowRoomCaptureForm? = nil) async throws {
+        let probe = DSActionProbe()
+        func tree(_ node: NSView) -> [NSView] { [node] + node.subviews.flatMap { tree($0) } }
+        let panel = LauncherPanel()
+        panel.setContentSize(size)
+        let dark = NSApp.appearance?.name == .darkAqua
+        var measurements: [String: [CGRect]] = [:]
+        DSSettingsMeasurement.record = { measurements[$0, default: []].append($1) }
+        defer { DSSettingsMeasurement.record = nil }
+        let host = NSHostingView(rootView: view.environment(\.dsActionProbe, probe).frame(width: size.width, height: size.height)
+            .background(DSColor.Background.canvas).environment(\.colorScheme, dark ? .dark : .light))
+        host.sizingOptions = []
+        panel.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        host.layoutSubtreeIfNeeded()
+        try require(!panel.isVisible && !NSApp.isActive && Keychain.systemOperationCount == 0, "offscreen scene isolation")
+        guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw CocoaError(.fileWriteUnknown) }
+        host.cacheDisplay(in: host.bounds, to: image)
+        try require(host.bounds.size == size && image.pixelsWide >= Int(size.width), "scene host size")
+        let choices = tree(host).compactMap { $0 as? SettingsChoiceAnchorView }
+        if name == "window-empty" || name == "window-settings" {
+            let count = name == "window-empty" ? 0 : 2
+            guard let first = probe.frames[L10n.text("新建窗口场景")],
+                  let second = probe.frames[L10n.text("从当前窗口创建", table: .windowManagement)] else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            let cards = measurements["card"] ?? []
+            try require(first.height == 46 && second.height == 46 && second.minY == first.maxY &&
+                        cards.contains { $0.minY == first.minY && $0.height == CGFloat(2 + count) * 46 },
+                        "inline room card should only contain creation actions and rooms: \(first) \(second) \(cards)")
+            let menus = tree(host).compactMap { $0 as? SettingsMoreMenuAnchorView }
+                .filter { $0.itemTitles.first == L10n.text("恢复") }
+                .sorted { $0.convert($0.bounds, to: host).midY < $1.convert($1.bounds, to: host).midY }
+            try require(menus.count == count, "unexpected inline room menus")
+            for (index, menu) in menus.enumerated() {
+                let toggle = index == 0 ? L10n.text("停用", table: .launcher) : L10n.text("启用")
+                try require(menu.itemTitles == [L10n.text("恢复"), L10n.text("编辑"), L10n.text("复制"), toggle, L10n.text("删除")],
+                            "inline room menu: \(menu.itemTitles)")
+            }
+            print("PASS inline rooms=\(count) dark=\(dark) active=\(NSApp.isActive) keychain=\(Keychain.systemOperationCount)")
+        }
+        if let settings {
+            let slots = tree(host).compactMap { $0 as? HotKeyRecorderField }
+            try require(measurements["resetEnabled"] == nil && measurements["resetDisabled"] == nil,
+                        "command table contains a factory reset")
+            let label = settings.preferences.windowSearchHotKey.label
+            guard !label.isEmpty, let search = slots.first(where: { $0.label == label }) else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            search.onHover?(true)
+            try await Task.sleep(for: .milliseconds(60))
+            try require(search.destination?.showsClear == true, "window search must expose hover clear")
+            search.onHover?(false)
+            let titles = [L10n.text("自定义", table: .windowManagement), "Rectangle / Magnet", "Spectacle"]
+            guard let preset = choices.first(where: { $0.itemTitles == titles }) else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            func checkSelection(_ index: Int, _ expected: WindowShortcutPreset?) async throws {
+                try await Task.sleep(for: .milliseconds(80))
+                host.layoutSubtreeIfNeeded()
+                try require(!panel.isVisible && !NSApp.isActive && Keychain.systemOperationCount == 0, "preset isolation")
+                try require(preset.window === panel && preset.selectedIndex == index &&
+                            settings.preferences.windowShortcutPreset == expected,
+                            "expected \(titles[index]), got index \(preset.selectedIndex)")
+                if let expected {
+                    try require(settings.preferences.windowShortcutSpecs == expected.bindings,
+                                "preset selection must apply all bindings")
+                }
+            }
+            try await checkSelection(0, nil)
+            preset.selectItem(at: 1)
+            try await checkSelection(1, .rectangle)
+            let rectangleKeys = settings.preferences.windowCommandHotKeys
+            preset.selectItem(at: 0)
+            try await checkSelection(0, nil)
+            let custom = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(settings.preferences))
+            try require(custom.windowShortcutPreset == nil && custom.windowCommandHotKeys == rectangleKeys,
+                        "explicit Custom must retain all shortcuts after reopening")
+            preset.selectItem(at: 1)
+            try await checkSelection(1, .rectangle)
+            let coordinator = settings.shortcutCoordinator
+            coordinator.clearWindowCommand(.leftHalf)
+            try await checkSelection(0, nil)
+            preset.selectItem(at: 1)
+            try await checkSelection(1, .rectangle)
+            let recorded = coordinator.applyWindowCommand(.rightHalf, code: UInt32(kVK_ANSI_9),
+                                                           modifiers: UInt32(controlKey | optionKey | shiftKey), label: "⌃⌥⇧ 9")
+            try require(recorded == .accepted, "manual window shortcut recording")
+            try await checkSelection(0, nil)
+            coordinator.clearAllWindowHotKeys()
+            preset.selectItem(at: 2)
+            try await checkSelection(2, .spectacle)
+            try require(coordinator.applyWindowCommand(.topLeftSixth, code: UInt32(kVK_ANSI_9),
+                                                        modifiers: UInt32(controlKey | optionKey | shiftKey), label: "⌃⌥⇧ 9") == .accepted,
+                        "add a binding outside the preset")
+            try await checkSelection(0, nil)
+            print("PASS window presets: default, apply, Custom retains keys, clear, edit and add")
+        }
+        if name == "launcher-editor" {
+            guard let inspector = measurements["roomInspector"]?.last, let footer = measurements["roomFooter"]?.last else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            try require(inspector.width == 300 && footer.width == size.width && footer.height == 56 &&
+                        abs(footer.midX - size.width / 2) < 0.5, "launcher inspector and footer")
+        }
+        if name.hasPrefix("settings-") {
+            let actions = tree(host).compactMap { $0 as? DSDialogActionView }
+            guard let inspector = measurements["roomInspector"]?.last, let dialog = measurements["dialog"]?.last,
+                  let cancel = actions.first(where: { !$0.submit }), let submit = actions.first(where: \.submit) else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            let left = cancel.convert(cancel.bounds, to: host)
+            let right = submit.convert(submit.bounds, to: host)
+            try require(measurements["roomFooter"] == nil && inspector.width == 300 &&
+                        dialog.width == 752 && dialog.height <= size.height - 2 * DSSpacing.xxl + 0.5 &&
+                        left.minX > dialog.midX && left.height == 32 && right.height == 32 &&
+                        abs(left.midY - right.midY) < 0.5 && abs(right.minX - left.maxX - 8) < 0.5,
+                        "settings action geometry \(dialog) \(left) \(right)")
+            try require((submit.action != nil) == (draft != nil), "empty room submit gating")
+            if let draft {
+                let id = draft.room.items[0].id
+                let key = "sceneWindow-" + id.uuidString
+                let other = draft.room.items[1]
+                func settle() async throws {
+                    try await Task.sleep(for: .milliseconds(80))
+                    host.layoutSubtreeIfNeeded()
+                    try require(!NSApp.isActive && !panel.isVisible && Keychain.systemOperationCount == 0, "inactive editor")
+                }
+                func press(_ action: String) async throws -> CGRect {
+                    guard let perform = probe.actions[action] else {
+                        throw NSError(domain: "Missing tile " + action, code: 1)
+                    }
+                    perform()
+                    try await settle()
+                    guard let frame = measurements[key]?.last else { throw CocoaError(.coderValueNotFound) }
+                    try require(draft.room.items[1] == other, "changing one tile changed its neighbor")
+                    return frame
+                }
+                try require(measurements["positionGrid"]?.last?.size == CGSize(width: 84, height: 84),
+                            "shared screenshot position picker geometry")
+                let commands: [WindowTilingCommandID] = [.topLeftQuarter, .topHalf, .topRightQuarter,
+                    .leftHalf, .maximize, .rightHalf, .bottomLeftQuarter, .bottomHalf, .bottomRightQuarter]
+                var previews: [CGRect] = []
+                for (index, command) in commands.enumerated() {
+                    let frame = try await press("room-tile-" + command.rawValue)
+                    try require(draft.room.items[0].placement == .preset(command) && !previews.contains(frame),
+                                "distinct position preview and placement for " + command.rawValue)
+                    previews.append(frame)
+                    let values = tree(host).compactMap { $0 as? NSTextField }.filter(\.isEditable).compactMap { field -> (CGRect, Int)? in
+                        guard let value = Int(field.stringValue) else { return nil }
+                        return (field.convert(field.bounds, to: host), value)
+                    }.sorted { a, b in a.0.minY == b.0.minY ? a.0.minX < b.0.minX : a.0.minY < b.0.minY }
+                    let column = index % 3, row = index / 3
+                    let expected = [column == 1 ? 100 : 50, row == 1 ? 100 : 50, column == 2 ? 50 : 0, row == 2 ? 50 : 0]
+                    try require(values.map { $0.1 } == expected, "live W/H/X/Y for \(command): \(values)")
+                }
+                let maximum = previews[4], half = previews[3], rightHalf = previews[5]
+                try require(half.width < maximum.width && rightHalf.minX > half.minX && rightHalf.height == half.height,
+                            "half tile did not update preview \(maximum) \(half) \(rightHalf)")
+                let grid = L10n.text("九宫格", table: .windowManagement)
+                guard let placement = choices.first(where: { $0.itemTitles.contains(grid) }),
+                      let index = placement.itemTitles.firstIndex(of: grid) else { throw CocoaError(.coderValueNotFound) }
+                placement.selectItem(at: index)
+                try await settle()
+                var positions: [CGRect] = []
+                for index in 0..<9 {
+                    let frame = try await press("room-ninth-" + String(index))
+                    try require(frame.width < half.width && frame.height < half.height / 2, "ninth size")
+                    if !positions.contains(frame) { positions.append(frame) }
+                }
+                try require(positions.count == 9, "nine positions must be distinct")
+                placement.selectItem(at: 0)
+                try await settle()
+                let fields = tree(host).compactMap { $0 as? NSTextField }.filter { $0.isEditable && $0.stringValue == "33" }
+                guard let width = fields.min(by: { $0.convert($0.bounds, to: host).minX < $1.convert($1.bounds, to: host).minX }),
+                      panel.makeFirstResponder(width), let editor = width.currentEditor() as? NSTextView else {
+                    throw NSError(domain: "Missing percentage editor", code: 2)
+                }
+                editor.insertText("25", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+                try await settle()
+                guard case .relative(let rect) = draft.room.items[0].placement, let resized = measurements[key]?.last else {
+                    throw CocoaError(.coderValueNotFound)
+                }
+                try require(rect.width == 0.25 && resized.width < positions[8].width, "live percentage binding")
+                panel.makeFirstResponder(nil)
+                let quarter = try await press("room-tile-" + WindowTilingCommandID.topLeftQuarter.rawValue)
+                try require(quarter.height < half.height && abs(quarter.width - half.width) < 1, "quarter geometry")
+                let menu = draft.addMenu
+                let original = draft.room
+                try require(original.items[0].placement == .preset(.topLeftQuarter), "quarter before menu \(original.items[0].placement)")
+                func menuKey(_ code: UInt16) {
+                    precondition(!panel.isVisible && !NSApp.isActive)
+                    NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 1,
+                        windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                        isARepeat: false, keyCode: code)!)
+                }
+                func openMenu(line: Int = #line) async throws {
+                    // Selection reveals the newly inserted window. Scroll the trigger back into view before reopening.
+                    if let anchor = menu.anchor.view {
+                        anchor.scrollToVisible(anchor.bounds)
+                    }
+                    try await settle()
+                    guard let add = probe.actions[L10n.text("添加")] else {
+                        throw NSError(domain: "Missing Add at \(line)", code: 4)
+                    }
+                    add()
+                    try await settle()
+                    for _ in 0..<20 where menu.isLoading { try await settle() }
+                    try await settle()
+                    try require(menu.expanded && menu.items.count == 3 && menu.items[1].detail == "Atlas Notes" &&
+                                menu.items[1].group != menu.items[2].group && menu.items[1].artwork != nil &&
+                                menu.items[2].artwork != nil && measurements["listSearch"]?.last?.height ==
+                                SettingsChoiceLayout.searchHeaderTotalHeight,
+                                "window and app groups at \(line), expanded=\(menu.expanded), rows=\(menu.items.count)")
+                }
+                try await openMenu()
+                if let output = ProcessInfo.processInfo.environment["ASKY_WINDOW_SCENE_PREVIEWS"],
+                   let overlay = SettingsListMenu.activeOverlay(in: panel),
+                   let rendered = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds) {
+                    overlay.cacheDisplay(in: overlay.bounds, to: rendered)
+                    let file = dark ? "room-menu-dark.png" : "room-menu-light.png"
+                    try rendered.representation(using: .png, properties: [:])?.write(to: URL(filePath: output).appending(path: file))
+                }
+                menuKey(125)
+                try require(menu.highlighted == menu.items[1].id, "Down must skip group headers")
+                menuKey(126)
+                try require(menu.highlighted == menu.items[0].id, "Up must return to capture")
+                menuKey(53)
+                try await settle()
+                try require(!menu.expanded && draft.room == original, "Esc must dismiss only the insertion menu")
+                menu.dismiss()
+                try await openMenu()
+                guard let search = panel.firstResponder as? NSTextView else {
+                    throw NSError(domain: "Window insertion search focus", code: 3)
+                }
+                search.insertText("atlas", replacementRange: NSRange(location: 0, length: 0))
+                try await settle()
+                try require(menu.matches.count == 1 && menu.matches.first?.title == "Safari", "search by window title")
+                menuKey(36)
+                try await settle()
+                try require(draft.room.items.count == 3 && draft.room.items.last?.placement == .relative(.leftHalf) &&
+                            draft.room.items.last?.windowTitleHint == "Atlas Notes", "capture selected window coordinates")
+                menu.dismiss()
+                try await Task.sleep(for: .milliseconds(320))
+                draft.room = original
+                draft.selectedID = id
+                try await settle()
+                try await openMenu()
+                menu.query = menu.items[2].title
+                try require(menu.matches.count == 1, "search installed application by name")
+                menuKey(36)
+                try await settle()
+                try require(draft.room.items.count == 3 && draft.room.items.last?.bundleIdentifier == "com.apple.TextEdit",
+                            "insert installed app")
+                menu.dismiss()
+                try await Task.sleep(for: .milliseconds(320))
+                draft.room = original
+                draft.selectedID = id
+                try await settle()
+                try require(draft.room == original && draft.canSave && submit.action != nil, "scene changed during menu close")
+                submit.action?()
+                print("PASS editor surfaces, position grid, live W/H/X/Y, grouped window/app search, arrow keys, Return, Esc and submit")
+            }
+        }
+        if name == "room-rows" {
+            let aliases = measurements["windowAlias"] ?? []
+            let artwork = measurements["artwork"] ?? []
+            let cells = measurements["cell"] ?? []
+            let fields = tree(host).compactMap { $0 as? HotKeyRecorderField }
+            let slots = fields.map { $0.convert($0.bounds, to: host) }
+            try require(aliases.count >= 4 && Set(aliases.map(\.minX)).count == 1, "unaligned aliases")
+            try require(slots.count == 4 && Set(slots.map(\.minX)).count == 1, "unaligned shortcuts")
+            try require(artwork.count >= 4 && artwork.allSatisfy { $0.size == CGSize(width: 16, height: 16) }, "row icon size")
+            try require(cells.count >= 2 && cells.allSatisfy { $0.height == 46 }, "scene row height")
+        }
+        if let output = ProcessInfo.processInfo.environment["ASKY_WINDOW_SCENE_PREVIEWS"] {
+            let file = name + (dark ? "-dark.png" : "-light.png")
+            try image.representation(using: .png, properties: [:])?.write(to: URL(filePath: output).appending(path: file))
+        }
+        panel.contentView = nil
     }
 }

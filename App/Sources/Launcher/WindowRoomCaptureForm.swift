@@ -1,184 +1,195 @@
 import AppKit
 import Contracts
 import SwiftUI
-import Theme
 import ToolService
 
+/// Both hosts edit a private snapshot. Only explicit submission publishes it.
 @MainActor @Observable
 final class WindowRoomCaptureForm {
     let direct: Bool
-    private let capture: @MainActor () async throws -> [WindowRoomCapturedWindow]
-    var name: String
-    var candidates: [WindowRoomCapturedWindow] = []
-    var selectedIDs: Set<String> = []
-    var autoLaunchMissingApps = true
-    var hideOtherWindows = false
+    let initial: WindowRoom?
+    var room: WindowRoom
+    var selectedID: UUID?
+    var capturing = false
     var needsAccessibility = false
     var captureError: String?
+    private var captureOnOpen: Bool
+    private let capture: @MainActor () async throws -> [WindowRoomCapturedWindow]
+    private var defaultGap = true
 
-    init(app: AppModel, direct: Bool = true,
+    init(app: AppModel, direct: Bool = true, initial: WindowRoom? = nil, captureOnOpen: Bool = true,
          capture: @escaping @MainActor () async throws -> [WindowRoomCapturedWindow] = { try await ToolService.captureWindowRoomCandidates() }) {
-        self.capture = capture
         self.direct = direct
-        name = String(format: NSLocalizedString("场景 %d", comment: ""), app.preferences.windowRooms.count + 1)
+        self.initial = initial
+        self.capture = capture
+        self.captureOnOpen = initial == nil && captureOnOpen
+        room = initial ?? WindowRoom(name: captureOnOpen ? L10n.format("场景 %d", app.preferences.windowRooms.count + 1) : "")
+        defaultGap = room.items.first?.usesPreferredGap ?? true
+        selectedID = room.items.first?.id
+    }
+
+    // A menu can outlive the view transaction that opened it. Resolve its item against
+    // the current draft on every read/write, even after other windows were removed.
+    func binding(for item: WindowRoomItem) -> Binding<WindowRoomItem> {
+        Binding(get: { self.room.items.first { $0.id == item.id } ?? item }, set: { updated in
+            guard let index = self.room.items.firstIndex(where: { $0.id == item.id }) else { return }
+            self.room.items[index] = updated
+        })
     }
 
     var canSave: Bool {
-        !needsAccessibility && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !selectedIDs.isEmpty
+        !capturing && !room.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !room.items.isEmpty
     }
 
-    @ObservationIgnored private var reload: Task<Void, Never>?
-
-    func reloadCandidates() {
-        guard reload == nil else { return }
-        reload = Task { [weak self, capture] in
-            let result: Result<[WindowRoomCapturedWindow], Error>
-            do { result = .success(try await capture()) }
-            catch { result = .failure(error) }
-            self?.apply(result)
+    var usesGap: Bool {
+        get { room.items.isEmpty ? defaultGap : room.items.allSatisfy(\.usesPreferredGap) }
+        set {
+            defaultGap = newValue
+            for index in room.items.indices { room.items[index].usesPreferredGap = newValue }
         }
     }
 
-    private func apply(_ result: Result<[WindowRoomCapturedWindow], Error>) {
-        reload = nil
+    func start() async {
+        guard captureOnOpen else { return }
+        captureOnOpen = false
+        await appendCapturedWindows()
+    }
+
+    func appendCapturedWindows() async {
+        guard !capturing, ToolAccess.denial(for: .windowManagement) == nil else { return }
+        capturing = true
+        defer { capturing = false }
+        needsAccessibility = false
+        captureError = nil
         do {
-            let captured = try result.get()
-            needsAccessibility = false
-            captureError = nil
-            candidates = captured
-            selectedIDs = Set(captured.filter { !$0.isFullScreen }.map(\.id))
+            let windows = try await capture().filter { !$0.isFullScreen }
+            guard !Task.isCancelled else { return }
+            guard !windows.isEmpty else {
+                captureError = L10n.text("未检测到可捕获的可见应用窗口")
+                return
+            }
+            append(WindowRoomEngine.buildItems(from: windows))
         } catch WindowSearchError.accessibility {
             needsAccessibility = true
-            candidates = []
-            selectedIDs = []
         } catch {
-            needsAccessibility = false
-            candidates = []
-            selectedIDs = []
-            captureError = NSLocalizedString("无法读取当前桌面窗口，请稍后重试", comment: "")
+            captureError = L10n.text("无法读取当前桌面窗口，请稍后重试")
         }
+    }
+
+    let addMenu = SettingsListMenu()
+
+    func openAddMenu(app: AppModel) {
+        let provider = app.launcherApps
+        addMenu.openGrouped { [weak self] in
+            guard let self else { return [] }
+            let catalog = Task.detached(priority: .userInitiated) {
+                provider.applicationCatalog().compactMap { entry -> WindowRoomApplicationPick? in
+                    guard let id = Bundle(path: entry.path)?.bundleIdentifier, !id.isEmpty else { return nil }
+                    return WindowRoomApplicationPick(bundleIdentifier: id, name: entry.name, path: entry.path)
+                }
+            }
+            var windows: [WindowRoomCapturedWindow] = []
+            if ToolAccess.denial(for: .windowManagement) == nil {
+                windows = (try? await capture().filter { !$0.isFullScreen }) ?? []
+            }
+            return await insertionRows(windows: windows, apps: catalog.value)
+        }
+    }
+
+    func insertionRows(windows: [WindowRoomCapturedWindow], apps: [WindowRoomApplicationPick]) -> [SettingsListMenu.Item] {
+        let current = L10n.text("已打开的窗口", table: .windowManagement)
+        let all = L10n.text("全部应用", table: .windowManagement)
+        var rows = [SettingsListMenu.Item(id: "capture", title: L10n.text("追加当前窗口"), icon: .windowManagement,
+                                          group: current, insert: { [weak self] in
+            guard !windows.isEmpty else {
+                Task { await self?.appendCapturedWindows() }
+                return
+            }
+            self?.append(WindowRoomEngine.buildItems(from: windows))
+        })]
+        for window in windows {
+            let detail = window.windowTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            rows.append(.init(id: "window-" + window.id, title: window.applicationName, group: current,
+                              detail: detail.isEmpty || detail == window.applicationName ? nil : detail, artwork: {
+                AnyView(WindowRoomAppIcon(bundleID: window.bundleIdentifier, path: window.applicationPath))
+            }, insert: { [weak self] in
+                self?.append(WindowRoomEngine.buildItems(from: [window]))
+            }))
+        }
+        for app in apps {
+            rows.append(.init(id: "app-" + app.path, title: app.name, group: all, artwork: {
+                AnyView(WindowRoomAppIcon(bundleID: app.bundleIdentifier, path: app.path))
+            }, insert: { [weak self] in
+                guard let self else { return }
+                let preset: WindowTilingCommandID = room.items.count.isMultiple(of: 2) ? .leftHalf : .rightHalf
+                append([WindowRoomItem(bundleIdentifier: app.bundleIdentifier, applicationName: app.name,
+                                       applicationPath: app.path, placement: .preset(preset))])
+            }))
+        }
+        return rows
+    }
+
+    private func append(_ items: [WindowRoomItem]) {
+        captureError = nil
+        needsAccessibility = false
+        let gap = usesGap
+        for var item in items {
+            item.usesPreferredGap = gap
+            room.items.append(item)
+        }
+        selectedID = items.first?.id
+    }
+
+    func validatedRoom(in app: AppModel) -> WindowRoom? {
+        guard canSave, app.preferences.windowManagementEnabled else { return nil }
+        var saved = room
+        if let initial {
+            guard let current = app.preferences.windowRooms.first(where: { $0.id == initial.id }) else { return nil }
+            saved.keyword = current.keyword
+            saved.isEnabled = current.isEnabled
+            if saved.hotKey == initial.hotKey { saved.hotKey = current.hotKey }
+        }
+        if saved.isEnabled, let key = saved.hotKey, key != initial?.hotKey,
+           case .rejected(let message) = app.shortcutCoordinator.validateWindowRoomDraftHotKey(
+            saved.id, code: key.code, modifiers: key.modifiers) {
+            captureError = message
+            return nil
+        }
+        saved.name = saved.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var counts: [String: Int] = [:]
+        for index in saved.items.indices {
+            let bundle = saved.items[index].bundleIdentifier
+            saved.items[index].windowIndex = counts[bundle, default: 0]
+            counts[bundle, default: 0] += 1
+        }
+        return saved
     }
 
     func submit(_ model: LauncherModel) {
         guard case .capture(let current) = model.activeForm, current === self,
-              model.app.preferences.windowManagementEnabled, canSave else { return }
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let picked = candidates.filter { selectedIDs.contains($0.id) }
-        guard !trimmedName.isEmpty, !picked.isEmpty else { return }
-        let items = WindowRoomEngine.buildItems(from: picked)
-        let room = WindowRoom(
-            name: trimmedName,
-            iconSymbol: WindowRoom.defaultIconSymbol,
-            items: items,
-            autoLaunchMissingApps: autoLaunchMissingApps,
-            hideOtherWindows: hideOtherWindows
-        )
-        model.app.preferences.upsertWindowRoom(room)
+              initial.map({ model.app.preferences.enabledWindowRoom(id: $0.id) != nil }) ?? true,
+              let saved = validatedRoom(in: model.app) else { return }
+        model.app.preferences.upsertWindowRoom(saved)
         model.closeForm()
-        if !direct { model.update() }
+        let message = L10n.format("已保存场景「%@」", saved.name)
+        if direct {
+            WindowRoomHUD.shared.show(message)
+        } else {
+            model.update()
+            if let index = model.results.firstIndex(where: { $0.target.identifier == saved.id.uuidString }) {
+                model.selection = index
+            }
+            model.showToast(message, kind: .success)
+        }
     }
 }
 
 struct WindowRoomCaptureView: View {
     let model: LauncherModel
-    @Bindable var form: WindowRoomCaptureForm
-    @Environment(\.colorScheme) private var scheme
-    @FocusState private var focus: String?
+    let form: WindowRoomCaptureForm
 
     var body: some View {
-        LauncherFormLayout(canSubmit: form.canSave, error: form.captureError,
-                           cancel: model.closeForm, submit: { form.submit(model) }) {
-            LauncherSingleColumn {
-                if form.needsAccessibility {
-                    DSLauncherPermissionRow(title: L10n.text("需要辅助功能权限"),
-                                            actionTitle: L10n.text("去授权"), prominent: true) {
-                        PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
-                    }
-                } else {
-                    VStack(spacing: 10) {
-                        LauncherField(L10n.text("场景名称")) {
-                            LauncherFieldInput(title: L10n.text("场景名称"), prompt: L10n.text("例如：Coding、写作"),
-                                               text: $form.name, focus: $focus, index: "name")
-                        }
-                        LauncherField {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Toggle(L10n.text("恢复时自动启动未运行的应用"), isOn: $form.autoLaunchMissingApps)
-                                Toggle(L10n.text("隐藏场景外的其他应用窗口"), isOn: $form.hideOtherWindows)
-                            }
-                        }
-                    }
-                    Divider().padding(.horizontal, 16)
-                    HStack {
-                        Text(String(format: L10n.text("选择要纳入场景的窗口（已选 %d / %d）"),
-                                    form.selectedIDs.count, form.candidates.count))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                        Spacer(minLength: 8)
-                        SettingsButton(L10n.text("刷新窗口列表")) { form.reloadCandidates() }
-                    }
-                    .padding(.horizontal, 16)
-                    if form.candidates.isEmpty && form.captureError == nil {
-                        Text(L10n.text("暂无可见窗口")).foregroundStyle(ThemeColor.kTextSubtle)
-                    }
-                    VStack(spacing: 12) {
-                        ForEach(form.candidates) { candidate in
-                            captureCandidateRow(candidate)
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-            }
-        }
-        .onAppear {
-            form.reloadCandidates()
-            focus = "name"
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if form.needsAccessibility { form.reloadCandidates() }
-        }
-    }
-
-    private func captureCandidateRow(_ candidate: WindowRoomCapturedWindow) -> some View {
-        Toggle(isOn: Binding(
-            get: { form.selectedIDs.contains(candidate.id) },
-            set: { checked in
-                if checked { form.selectedIDs.insert(candidate.id) }
-                else { form.selectedIDs.remove(candidate.id) }
-            }
-        )) {
-            HStack(spacing: 10) {
-                WindowRoomAppIcon(bundleID: candidate.bundleIdentifier, path: candidate.applicationPath)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(candidate.applicationName)
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        if !candidate.windowTitle.isEmpty, candidate.windowTitle != candidate.applicationName {
-                            Text(candidate.windowTitle)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        if candidate.isFullScreen {
-                            InlineStatusPill(title: NSLocalizedString("全屏", comment: ""), warning: true)
-                        }
-                    }
-                    HStack(spacing: 10) {
-                        Text(candidate.displayName).foregroundStyle(ThemeColor.kTextSubtlest)
-                            .truncationMode(.middle)
-                        Spacer(minLength: 0)
-                        Text(candidate.normalizedRect.percentSummary).foregroundStyle(ThemeColor.kText)
-                            .monospacedDigit()
-                    }
-                    .font(.system(size: 12))
-                    .lineLimit(1)
-                }
-
-                Spacer(minLength: 0)
-            }
-        }
+        WindowRoomEditor(app: model.app, form: form, launcher: true, close: model.closeForm,
+                         submit: { form.submit(model) })
     }
 }

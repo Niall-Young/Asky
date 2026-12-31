@@ -281,6 +281,12 @@ struct ResultRow: View {
                         .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
                         .foregroundStyle(ThemeColor.kText)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if result.target.kind == "window-room" || result.target.kind == "window-command" {
+                        if let keyword, !keyword.isEmpty {
+                            DSLauncherAlias(text: keyword, emphasized: selected)
+                                .frame(maxWidth: 68, alignment: .trailing).lineLimit(1)
+                        }
+                    }
                     if result.contact?.isMyCard == true {
                         Text(typeLabel)
                             .padding(.leading, DSLauncherSizing.accessoryInset)

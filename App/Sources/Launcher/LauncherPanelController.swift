@@ -16,7 +16,7 @@ final class LauncherPanel: NSPanel {
     private(set) var selectingPath = false
 
     /// Cover the gap before AppKit attaches a file sheet and while it detaches.
-    func selectPath(_ present: () async -> URL?) async -> URL? {
+    func selectPath<Selection: Sendable>(_ present: @MainActor () async -> Selection?) async -> Selection? {
         guard !selectingPath, attachedSheet == nil else { return nil }
         selectingPath = true
         defer { selectingPath = false }

@@ -125,7 +125,7 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
             r'^App/Sources/AskyApp\.swift$',
             r'^App/Sources/HotKey\.swift$',
             r'^App/Sources/Settings/Pages/Extensions/WindowManagementSettingsView\.swift$',
-            r'^App/Sources/Settings/Pages/Extensions/(?:WindowRoomsSubpage|WindowRoomCaptureDialog|WindowRoomEditorDialog)\.swift$',
+            r'^App/Sources/Settings/Pages/Extensions/(?:WindowRoomsSection|WindowRoomCaptureDialog|WindowRoomEditorDialog)\.swift$',
             r'^Packages/KulaCore/Sources/ToolService/WindowTilingCommand\.swift$',
         ),
         history='8e60e942, 98c8fc15, d8af9f25, 4900c83b, 07ca271a',

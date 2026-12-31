@@ -59,6 +59,7 @@ public enum WindowTilingEngine {
         public var windowFrame: CGRect
         public var screens: [Screen]
         public var gap: CGFloat
+        public var screenGap: CGFloat
         public var step: Int
         public var cycle: WindowCycleMode
         public var originScreenID: Int?
@@ -73,6 +74,7 @@ public enum WindowTilingEngine {
             windowFrame: CGRect,
             screens: [Screen],
             gap: CGFloat = 0,
+            screenGap: CGFloat? = nil,
             step: Int = 0,
             cycle: WindowCycleMode = .off,
             originScreenID: Int? = nil,
@@ -86,6 +88,7 @@ public enum WindowTilingEngine {
             self.windowFrame = windowFrame
             self.screens = screens
             self.gap = gap
+            self.screenGap = screenGap ?? gap
             self.step = step
             self.cycle = cycle
             self.originScreenID = originScreenID
@@ -184,11 +187,11 @@ public enum WindowTilingEngine {
         // Static fractional grid tiles (quarters, fourths, thirds, centerHalf, centerTwoThirds)
         if let spec = tileSpec(for: command) {
             let safeGap = sanitizedGap(input.gap, in: host.visibleFrame)
-            let rect = tile(host.visibleFrame, x0: spec.x0, x1: spec.x1, y0: spec.y0, y1: spec.y1, gap: safeGap)
+            let rect = tile(host.visibleFrame, x0: spec.x0, x1: spec.x1, y0: spec.y0, y1: spec.y1, gap: safeGap, screenGap: input.screenGap)
             return Placement(frame: rect, screenID: host.id, anchor: spec.anchor, resizes: true, tile: command)
         }
 
-        let safeGap = sanitizedGap(input.gap, in: host.visibleFrame)
+        let safeGap = sanitizedGap(input.screenGap, in: host.visibleFrame)
         let box = canvas(host.visibleFrame, gap: safeGap)
         guard box.width > 0, box.height > 0 else { return nil }
 
@@ -264,7 +267,7 @@ public enum WindowTilingEngine {
         case .off:
             guard let spec = tileSpec(for: command) else { return nil }
             let safeGap = sanitizedGap(input.gap, in: host.visibleFrame)
-            let rect = tile(host.visibleFrame, x0: spec.x0, x1: spec.x1, y0: spec.y0, y1: spec.y1, gap: safeGap)
+            let rect = tile(host.visibleFrame, x0: spec.x0, x1: spec.x1, y0: spec.y0, y1: spec.y1, gap: safeGap, screenGap: input.screenGap)
             return Placement(frame: rect, screenID: host.id, anchor: spec.anchor, resizes: true, tile: command)
 
         case .largerFirst, .sizes:
@@ -303,7 +306,7 @@ public enum WindowTilingEngine {
             default:
                 return nil
             }
-            let rect = tile(host.visibleFrame, x0: spec.x0, x1: spec.x1, y0: spec.y0, y1: spec.y1, gap: safeGap)
+            let rect = tile(host.visibleFrame, x0: spec.x0, x1: spec.x1, y0: spec.y0, y1: spec.y1, gap: safeGap, screenGap: input.screenGap)
             return Placement(frame: rect, screenID: host.id, anchor: spec.anchor, resizes: true, tile: resultingTile)
 
         case .displays:
@@ -345,7 +348,7 @@ public enum WindowTilingEngine {
             let (targetScreen, slotCommand) = availableStrip[slotIndex]
             let spec = tileSpec(for: slotCommand)!
             let safeGap = sanitizedGap(input.gap, in: targetScreen.visibleFrame)
-            let rect = tile(targetScreen.visibleFrame, x0: spec.x0, x1: spec.x1, y0: spec.y0, y1: spec.y1, gap: safeGap)
+            let rect = tile(targetScreen.visibleFrame, x0: spec.x0, x1: spec.x1, y0: spec.y0, y1: spec.y1, gap: safeGap, screenGap: input.screenGap)
             return Placement(frame: rect, screenID: targetScreen.id, anchor: spec.anchor, resizes: true, tile: slotCommand)
         }
     }
@@ -375,7 +378,7 @@ public enum WindowTilingEngine {
         }()
 
         guard let destination = targetScreen else { return nil }
-        let destGap = sanitizedGap(input.gap, in: destination.visibleFrame)
+        let destGap = sanitizedGap(input.screenGap, in: destination.visibleFrame)
         let destCanvas = canvas(destination.visibleFrame, gap: destGap)
 
         // Re-derive the last fractional tile cleanly on the destination display when keeping proportions.
@@ -384,13 +387,14 @@ public enum WindowTilingEngine {
                 return Placement(frame: destCanvas, screenID: destination.id, anchor: .centered, resizes: true, tile: .maximize)
             }
             if let spec = tileSpec(for: lastTile) {
-                let rect = tile(destination.visibleFrame, x0: spec.x0, x1: spec.x1, y0: spec.y0, y1: spec.y1, gap: destGap)
+                let rect = tile(destination.visibleFrame, x0: spec.x0, x1: spec.x1, y0: spec.y0, y1: spec.y1,
+                                gap: sanitizedGap(input.gap, in: destination.visibleFrame), screenGap: destGap)
                 return Placement(frame: rect, screenID: destination.id, anchor: spec.anchor, resizes: true, tile: lastTile)
             }
         }
 
         if input.keepsProportions {
-            let sourceGap = sanitizedGap(input.gap, in: host.visibleFrame)
+            let sourceGap = sanitizedGap(input.screenGap, in: host.visibleFrame)
             let sourceCanvas = canvas(host.visibleFrame, gap: sourceGap)
             let mapped = LauncherWindowDisplayLayout.proportionalFrame(
                 for: input.windowFrame,
@@ -508,12 +512,13 @@ public enum WindowTilingEngine {
         _ visible: CGRect,
         x0: CGFloat, x1: CGFloat,
         y0: CGFloat, y1: CGFloat,
-        gap: CGFloat
+        gap: CGFloat, screenGap: CGFloat? = nil
     ) -> CGRect {
-        let left = visible.minX + x0 * visible.width + (x0 == 0 ? gap : gap / 2)
-        let right = visible.minX + x1 * visible.width - (x1 == 1 ? gap : gap / 2)
-        let top = visible.minY + y0 * visible.height + (y0 == 0 ? gap : gap / 2)
-        let bottom = visible.minY + y1 * visible.height - (y1 == 1 ? gap : gap / 2)
+        let edge = sanitizedGap(screenGap ?? gap, in: visible)
+        let left = visible.minX + x0 * visible.width + (x0 == 0 ? edge : gap / 2)
+        let right = visible.minX + x1 * visible.width - (x1 == 1 ? edge : gap / 2)
+        let top = visible.minY + y0 * visible.height + (y0 == 0 ? edge : gap / 2)
+        let bottom = visible.minY + y1 * visible.height - (y1 == 1 ? edge : gap / 2)
         return rounded(CGRect(x: left, y: top, width: max(1, right - left), height: max(1, bottom - top)))
     }
 

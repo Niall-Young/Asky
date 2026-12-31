@@ -125,6 +125,10 @@ struct LauncherResultListView: View {
                     DSLauncherCommandList {
                         if let header { DSLauncherSectionHeader(title: header) }
                         ForEach(Array(results.enumerated()), id: \.element.id) { i, r in
+                            if model.filter == .windowManagement,
+                               let title = windowSection(r, after: i > 0 ? results[i - 1] : nil) {
+                                DSLauncherSectionHeader(title: title, isFirst: i == 0)
+                            }
                             if let initial = r.contact?.browseSection,
                                i == 0 || results[i - 1].contact?.browseSection != initial {
                                 DSLauncherSectionHeader(title: initial, isFirst: i == 0 && header == nil)
@@ -202,6 +206,15 @@ struct LauncherResultListView: View {
             LauncherActionBar(model: model)
         }
         .frame(height: max(0, maxHeight))
+    }
+
+    private func windowSection(_ result: SearchResult, after previous: SearchResult?) -> String? {
+        guard model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        if let command = WindowTilingCatalog.command(rawValue: result.target.identifier) {
+            if let previous, WindowTilingCatalog.command(rawValue: previous.target.identifier)?.group == command.group { return nil }
+            return L10n.text(command.group.titleKey, table: .windowManagement)
+        }
+        return previous == nil ? L10n.text("多窗口场景") : nil
     }
 
     private var rowCategory: ResultRow.Category {

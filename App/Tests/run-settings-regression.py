@@ -38,6 +38,11 @@ def check_storybook_structure():
     typography = (source / "Tokens/DSTypography.swift").read_text()
     popover = (source / "Components/DSHotkeyRecorderPopover.swift").read_text()
     fields = (source / "Components/DSFields.swift").read_text()
+    def field_body(name):
+        return fields.partition("struct " + name)[2].partition("\n}")[0]
+
+    inputs = [field_body(name) for name in ("DSInput:", "DSPathField:", "DSMultilineField:", "DSSelect<")]
+    field_button = field_body("DSFieldButton:")
     checks = {
         "compact rows reveal only minus": "DSRemoveButton(" in compact and 'Image(systemName: "minus")' in remove
             and "DSColor.Surface.action" in remove and "DSColor.Interaction.actionHover" in remove
@@ -52,8 +57,10 @@ def check_storybook_structure():
             and 'DSLabel(L10n.text("关闭"))' in popover and "Button(action: cancel)" in popover,
         "hotkey hover and clear": 'Image(systemName: "xmark")' in recorder and "if reveal" in recorder
             and "Button(action: clear)" in recorder and 'placeholder: "Add Hotkey"' in recorder,
-        "field variants": fields.count("var variant: DSFieldVariant = .settings") == 4
-            and fields.count(".fieldChrome(variant, focused:") == 4 and "variant: .launcher" in gallery,
+        "field variants": all("var variant: DSFieldVariant = .settings" in body
+            and ".fieldChrome(variant, focused: focused," in body for body in inputs) and "variant: .launcher" in gallery,
+        "field button variant": "let variant: DSFieldVariant" in field_button
+            and ".fieldChrome(variant, focused: false," in field_button and ".dsControlFocus(" in field_button,
         "popover material": ".nativeGlassBackground(" in popover and "windowBackdrop: true" in popover
             and "accessibilityReduceTransparency" in popover and "dsGlassOverride" in popover,
         "one outlined keycap style": ".strokeBorder(DSColor.Border.keycap, lineWidth: DSBorderWidth.regular)" in recorder

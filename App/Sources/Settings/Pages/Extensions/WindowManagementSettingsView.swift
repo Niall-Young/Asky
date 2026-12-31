@@ -18,63 +18,54 @@ struct WindowManagementSettingsView: View {
                 FeaturePermissionRow(permission: .accessibility, toast: app.settingsToast, model: app.permissionSettings)
             }
             if preparation != .firstRows {
-                DSFormCardBlock(heading: L10n.text("指令与快捷键"), inset: DSSpacing.cardRowHorizontalPadding) {
+                DSFormCardBlock(heading: L10n.text("选项")) {
+                    WindowGapRow(title: L10n.text("窗口间距", table: .windowManagement),
+                                 value: $app.preferences.windowGap)
+                        .settingsHighlightTarget("windows-options", router: app.settingsRouter)
+                    WindowGapRow(title: L10n.text("屏幕边距", table: .windowManagement),
+                                 value: $app.preferences.windowScreenGap)
+                        .settingsHighlightTarget("window-screen-gap", router: app.settingsRouter)
+                    WindowRepeatRow(app: app)
+                    WindowShortcutPresetRow(app: app)
+                        .settingsHighlightTarget("window-management-commands-entry", router: app.settingsRouter)
+                }.disabled(!enabled)
+
+                DSCommandTableBlock.Module(title: L10n.text("指令与快捷键")) {
                     PanelShortcutRow(app: app, panel: .windowManagement).disabled(!enabled)
                     LauncherSearchCommandRow(app: app, commandID: "windows")
-                    // Display commands have their own launcher keywords and global shortcuts.
+                }.environment(\.isShortcutsSettingsPage, true)
+
+                DSFormCardBlock(heading: L10n.text("多显示器", table: .windowManagement)) {
+                    FeatureSwitchRow(title: L10n.text("切换显示器时首尾环绕", table: .windowManagement),
+                                     isOn: $app.preferences.windowWrapsDisplays).disabled(!enabled)
+                    FeatureSwitchRow(title: L10n.text("跨屏保持比例", table: .windowManagement),
+                                     isOn: $app.preferences.windowKeepsProportions).disabled(!enabled)
                     LauncherSearchCommandRow(app: app, commandID: "windowPreviousDisplay")
                     LauncherSearchCommandRow(app: app, commandID: "windowNextDisplay")
-                }
-                .environment(\.isShortcutsSettingsPage, true)
+                }.environment(\.isShortcutsSettingsPage, true)
             }
             if preparation == .complete || preparation == .visible {
-                options.disabled(!enabled)
+                WindowRoomsSection(app: app)
+                ForEach(WindowTilingCatalog.grouped(), id: \.group) { section in
+                    DSCommandTableBlock.Module(title: L10n.text(section.group.titleKey, table: .windowManagement)) {
+                        WindowCommandRows(app: app, commands: section.commands)
+                    }
+                }.disabled(!enabled)
             }
         }
     }
+}
 
-    @ViewBuilder private var options: some View {
-        DSFormCardBlock {
-            DSNavigationCell(title: L10n.text("多窗口场景"), detail: L10n.format("%d 项", app.preferences.windowRooms.count)) {
-                app.settingsRouter.extensionPath.append(.windowRooms)
-            }
-            .accessibilityIdentifier("window-management-rooms-entry")
-        }
+private struct WindowGapRow: View {
+    let title: String
+    @Binding var value: Int
 
-        DSFormCardBlock(heading: L10n.text("分屏指令与快捷键", table: .windowManagement)) {
-            WindowShortcutPresetRow(app: app)
-                .settingsHighlightTarget("window-management-commands-entry", router: app.settingsRouter)
-        }
-
-        ForEach(WindowTilingCatalog.grouped(), id: \.group) { section in
-            DSCommandTableBlock.Module(title: L10n.text(section.group.titleKey, table: .windowManagement)) {
-                WindowCommandRows(app: app, commands: section.commands)
-            }
-        }
-
-        DSFormCardBlock(heading: L10n.text("选项")) {
-            WindowRepeatRow(app: app)
-            DSCell(title: L10n.text("窗口间距", table: .windowManagement)) {
-                let range = WindowTilingEngine.gapRange
-                DSStepper(value: Binding(
-                    get: { app.preferences.windowGap },
-                    set: { value in
-                        // Keep the original two-point increment for both directions.
-                        let gap = app.preferences.windowGap
-                        let next = gap + (value - gap) * 2
-                        app.preferences.windowGap = min(range.upperBound, max(range.lowerBound, next))
-                    }
-                ), range: range, unit: " pt")
-                .accessibilityLabel(L10n.text("窗口间距", table: .windowManagement))
-                if app.preferences.windowGap != 0 {
-                    DSResetButton { app.preferences.windowGap = 0 }
-                }
-            }
-            .settingsHighlightTarget("windows-options", router: app.settingsRouter)
-            FeatureSwitchRow(title: L10n.text("切换显示器时首尾环绕", table: .windowManagement),
-                             isOn: $app.preferences.windowWrapsDisplays)
-            FeatureSwitchRow(title: L10n.text("跨屏保持比例", table: .windowManagement),
-                             isOn: $app.preferences.windowKeepsProportions)
+    var body: some View {
+        DSCell(title: title) {
+            let range = WindowTilingEngine.gapRange
+            DSStepper(value: Binding(get: { value }, set: { next in
+                value = min(range.upperBound, max(range.lowerBound, value + (next - value) * 2))
+            }), range: range, unit: " pt").accessibilityLabel(title)
         }
     }
 }
@@ -119,42 +110,35 @@ private struct WindowRepeatRow: View {
     }
 }
 
-private struct WindowShortcutPresetRow: View {
+struct WindowShortcutPresetRow: View {
     @Bindable var app: AppModel
-    @State private var chosenPreset = ""
+    @State private var applying = false
 
-    private var matchingPreset: WindowShortcutPreset? {
-        WindowShortcutPreset.matching(app.preferences.windowShortcutSpecs)
+    private var options: [(WindowShortcutPreset?, String)] {
+        [(nil, L10n.text("自定义", table: .windowManagement))]
+            + WindowShortcutPreset.allCases.map { ($0, $0.title) }
     }
 
     var body: some View {
         DSCell(title: L10n.text("快捷键预设", table: .windowManagement)) {
-            HStack(spacing: 8) {
-                DSSelect(
-                    selection: $chosenPreset,
-                    options: [("", L10n.text("选择预设…", table: .windowManagement))]
-                        + WindowShortcutPreset.allCases.map { ($0.rawValue, $0.title) }
-                )
-                DSButton(title: L10n.text("套用", table: .windowManagement)) {
-                    guard let preset = WindowShortcutPreset(rawValue: chosenPreset) else { return }
-                    Task { await applyPreset(preset) }
-                }
-                .disabled(
-                    chosenPreset.isEmpty
-                        || (WindowShortcutPreset(rawValue: chosenPreset) == matchingPreset
-                        && app.preferences.windowCycleMode != .off && app.windowCommandHotKeyErrors.isEmpty)
-                )
-                if !app.preferences.windowCommandHotKeys.isEmpty {
-                    DSButton(title: L10n.text("清空")) {
-                        Task { await confirmClearAllShortcuts() }
-                    }
-                }
-            }
+            DSSelect(selection: Binding(get: { app.preferences.windowShortcutPreset }, set: select), options: options)
+                .disabled(applying)
         }
         .accessibilityIdentifier("window-shortcut-preset")
-        .onAppear { chosenPreset = matchingPreset?.rawValue ?? "" }
-        .onChange(of: matchingPreset) { _, current in
-            if let current { chosenPreset = current.rawValue }
+    }
+
+    private func select(_ preset: WindowShortcutPreset?) {
+        guard !applying else { return }
+        guard let preset else {
+            app.preferences.windowShortcutPreset = nil
+            return
+        }
+        guard preset != app.preferences.windowShortcutPreset || app.preferences.windowCycleMode == .off
+                || !app.windowCommandHotKeyErrors.isEmpty else { return }
+        applying = true
+        Task { @MainActor in
+            defer { applying = false }
+            await applyPreset(preset)
         }
     }
 
@@ -189,18 +173,6 @@ private struct WindowShortcutPresetRow: View {
         } else {
             app.settingsToast.showSuccess(message)
         }
-    }
-
-    private func confirmClearAllShortcuts() async {
-        let alert = AppDialog.make()
-        alert.messageText = L10n.text("清空全部分屏快捷键？", table: .windowManagement)
-        alert.informativeText = L10n.text("清空后仍可在启动器中搜索并执行分屏指令", table: .windowManagement)
-        alert.addDeliberateButton(L10n.text("清空"), risk: .destructive)
-        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
-        guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
-        app.shortcutCoordinator.clearAllWindowHotKeys()
-        chosenPreset = ""
-        app.settingsToast.showSuccess(L10n.text("已清空全部分屏快捷键", table: .windowManagement))
     }
 }
 
@@ -406,12 +378,17 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
                 destination: .extensionModule(.windows, highlightID: "windows-options")
             ),
             SettingsSearchItem(
+                id: "window-screen-gap", title: L10n.text("屏幕边距", table: .windowManagement),
+                breadcrumb: crumb, iconAsset: iconAsset, keywords: ["screen gap", "margin", "边距"],
+                destination: .extensionModule(.windows, highlightID: "window-screen-gap")
+            ),
+            SettingsSearchItem(
                 id: "windows-rooms",
                 title: L10n.text("多窗口场景"),
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
                 keywords: ["场景", "工作区", "布局", "多窗口", "room", "rooms", "workspace", "layout", "scene"],
-                destination: .extensionPath([.module(.windows), .windowRooms])
+                destination: .extensionModule(.windows, highlightID: "windows-rooms")
             ),
             SettingsSearchItem(
                 id: "windows-commands",
@@ -443,7 +420,7 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
                 breadcrumb: "\(crumb) › \(L10n.text("多窗口场景"))",
                 iconAsset: iconAsset,
                 keywords: ([shortcut, room.keyword ?? "", "room", "场景", "工作区"] + room.uniqueApplicationNames).filter { !$0.isEmpty },
-                destination: .extensionPath([.module(.windows), .windowRooms], highlightID: "window-room-\(room.id.uuidString)")
+                destination: .extensionModule(.windows, highlightID: "window-room-\(room.id.uuidString)")
             ))
         }
         return items
@@ -451,7 +428,6 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
 
     func makeSubpageView(for route: SettingsExtensionRoute, app: AppModel, onBack: @escaping () -> Void) -> AnyView? {
         switch route {
-        case .windowRooms: AnyView(WindowRoomsSubpage(app: app, onBack: onBack))
         case .windowTilingCommands: AnyView(WindowTilingCommandsSubpage(app: app, onBack: onBack))
         default: nil
         }
@@ -459,7 +435,6 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
 
     func subpageTitle(for route: SettingsExtensionRoute) -> String? {
         switch route {
-        case .windowRooms: L10n.text("多窗口场景")
         case .windowTilingCommands: L10n.text("分屏指令与快捷键", table: .windowManagement)
         default: nil
         }

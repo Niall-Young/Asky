@@ -351,6 +351,7 @@ final class WindowTilingController {
                 windowFrame: currentFrame,
                 screens: displays.screens,
                 gap: CGFloat(options.gap),
+                screenGap: CGFloat(options.screenGap),
                 step: decision.step,
                 cycle: options.cycle,
                 originScreenID: decision.originScreenID,
@@ -431,6 +432,7 @@ final class WindowTilingController {
             windowFrame: currentFrame,
             screens: displays.screens,
             gap: CGFloat(options.gap),
+            screenGap: CGFloat(options.screenGap),
             step: decision.step,
             cycle: options.cycle,
             originScreenID: decision.originScreenID,
@@ -458,7 +460,7 @@ final class WindowTilingController {
         }
 
         let destinationScreen = displays.screens.first { $0.id == placement.screenID } ?? hostScreen
-        let safeGap = WindowTilingEngine.sanitizedGap(CGFloat(options.gap), in: destinationScreen.visibleFrame)
+        let safeGap = WindowTilingEngine.sanitizedGap(CGFloat(options.screenGap), in: destinationScreen.visibleFrame)
         let destinationBounds = command == .restore
             ? destinationScreen.visibleFrame
             : WindowTilingEngine.canvas(destinationScreen.visibleFrame, gap: safeGap)

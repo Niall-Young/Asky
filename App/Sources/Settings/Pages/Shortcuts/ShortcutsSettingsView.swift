@@ -419,21 +419,16 @@ struct PanelShortcutRow: View {
     }
 }
 
-/// Command shortcuts with factory bindings can be restored after clearing.
+/// Command rows always use optional keycaps. Only standalone global slots offer factory resets.
 @MainActor
 struct CommandShortcut {
     let label: String
     let status: String
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
     let clear: () -> Void
-    private(set) var restore: (() -> HotKeyApplyResult)?
-    private(set) var isDefault = false
 
     var columnWidth: CGFloat {
-        if restore != nil {
-            return DSShortcutValue.cardWidth(label) + DSSpacing.accessoryGap + DSSizing.shortcutHeight
-        }
-        return DSKeycaps.width(for: label) + DSSizing.shortcutAccessory
+        DSKeycaps.width(for: label) + DSSizing.shortcutAccessory
     }
 
     init(app: AppModel, panel: PanelCommand) {
@@ -442,11 +437,6 @@ struct CommandShortcut {
         status = coordinator.status(for: panel)
         apply = { coordinator.applyPanelHotKey(panel, code: $0, modifiers: $1, label: $2) }
         clear = { coordinator.clearPanelHotKey(panel) }
-        if panel == .notepad {
-            isDefault = app.preferences.notepadHotKey?.hasSameKeys(as: .defaultNotepad) == true
-            let value = LauncherActionShortcut.defaultNotepad
-            restore = { coordinator.applyPanelHotKey(panel, code: value.code, modifiers: value.modifiers, label: value.label) }
-        }
     }
 
     var error: String? { status.isEmpty || status == L10n.text("已注册") ? nil : status }
@@ -466,8 +456,6 @@ struct CommandShortcut {
             status = coordinator.status(for: slot)
             apply = { coordinator.applyGlobal(slot, code: $0, modifiers: $1, label: $2) }
             clear = { coordinator.clearGlobal(slot) }
-            isDefault = slot.shortcut(in: app.preferences).hasSameKeys(as: slot.defaultShortcut)
-            restore = { coordinator.resetGlobal(slot) }
             return
         }
 
@@ -601,8 +589,7 @@ struct LauncherSearchCommandRow: View {
     private func shortcutEditor(_ shortcut: CommandShortcut) -> some View {
         ShortcutBindingEditor(app: app, title: displayTitle, label: shortcut.label,
                               icon: .searchCommand(commandID), status: shortcut.status,
-                              clear: shortcut.clear, apply: shortcut.apply,
-                              reset: shortcut.restore, isDefault: shortcut.isDefault)
+                              clear: shortcut.clear, apply: shortcut.apply)
             .frame(width: tableWidth ?? max(DSSizing.shortcutColumn, shortcut.columnWidth), alignment: .leading)
     }
 

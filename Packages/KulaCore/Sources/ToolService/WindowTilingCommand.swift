@@ -283,8 +283,8 @@ public enum WindowCycleMode: String, CaseIterable, Codable, Identifiable, Hashab
     public var titleKey: String {
         switch self {
         case .off: "关闭"
-        case .largerFirst: "循环 ½ → ⅔ → ⅓"
-        case .sizes: "循环 ½ → ⅓ → ⅔"
+        case .largerFirst: "循环 ½、⅔、⅓"
+        case .sizes: "循环 ½、⅓、⅔"
         case .displays: "同键跨屏轮转"
         }
     }
@@ -294,7 +294,7 @@ public enum WindowCycleMode: String, CaseIterable, Codable, Identifiable, Hashab
     public var detailKey: String {
         switch self {
         case .off: "重复触发半屏命令时保持原位置与尺寸"
-        case .largerFirst: "循环 ½ → ⅔ → ⅓"
+        case .largerFirst: "循环 ½、⅔、⅓"
         case .sizes: "重复触发同一半屏时依次切换 ½、⅓、⅔"
         case .displays: "重复触发同一半屏时沿所有屏幕依次移动"
         }
@@ -304,17 +304,20 @@ public enum WindowCycleMode: String, CaseIterable, Codable, Identifiable, Hashab
 /// Runtime options passed from preferences into the window tiling service.
 public struct WindowTilingOptions: Equatable, Sendable {
     public var gap: Int
+    public var screenGap: Int
     public var cycle: WindowCycleMode
     public var wrapsDisplays: Bool
     public var keepsProportions: Bool
 
     public init(
         gap: Int = 0,
+        screenGap: Int? = nil,
         cycle: WindowCycleMode = .off,
         wrapsDisplays: Bool = true,
         keepsProportions: Bool = true
     ) {
         self.gap = min(max(gap, WindowTilingEngine.gapRange.lowerBound), WindowTilingEngine.gapRange.upperBound)
+        self.screenGap = min(max(screenGap ?? gap, 0), WindowTilingEngine.gapRange.upperBound)
         self.cycle = cycle
         self.wrapsDisplays = wrapsDisplays
         self.keepsProportions = keepsProportions

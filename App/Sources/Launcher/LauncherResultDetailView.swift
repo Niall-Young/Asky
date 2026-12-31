@@ -29,7 +29,9 @@ struct LauncherResultDetailView: View {
     }
 
     var body: some View {
-        if let contact = result.contact {
+        if model.filter == .windowManagement {
+            WindowManagementDetail(model: model, result: result)
+        } else if let contact = result.contact {
             ContactPreview(title: result.title, contact: contact)
         } else {
             standardPreview

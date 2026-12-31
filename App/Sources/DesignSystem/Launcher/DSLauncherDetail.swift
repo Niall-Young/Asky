@@ -32,6 +32,7 @@ struct DSLauncherGrid<Content: View>: View {
 struct DSLauncherIconPicker: View {
     let symbols: [String]
     let selected: String
+    var inset = DSSpacing.md
     let select: (String) -> Void
 
     var body: some View {
@@ -55,6 +56,38 @@ struct DSLauncherIconPicker: View {
         }
         .foregroundStyle(DSColor.Text.primary)
         .frame(width: CGFloat(count) * (cell + gap) - gap)
-        .padding(DSSpacing.md)
+        .padding(inset)
+    }
+}
+
+/// Reuse the form panel’s glass/fallback hosting and dismissal with the anchored menu metrics.
+struct DSAnchoredMenu: View {
+    let title: String
+    let symbols: [String]
+    @Binding var selection: String
+    var variant: DSFieldVariant = .settings
+    @State private var anchor = ChatBubbleAnchorBox()
+    @Environment(\.formPickerOverlay) private var picker
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dsGlassOverride) private var glassOverride
+
+    var body: some View {
+        let symbol = MingCute.resolvedSymbol(selection, fallback: symbols.first ?? "rectangle")
+        DSFieldButton(title: title, icon: symbol, variant: variant) {
+            guard let view = anchor.view, let picker else { return }
+            let inset = SettingsChoiceLayout.menuPadding
+            let rows = ceil(CGFloat(symbols.count) / CGFloat(DSLauncherSizing.pickerColumns))
+            let height = rows * (DSLauncherSizing.pickerCell + DSLauncherSizing.pickerGap)
+                - DSLauncherSizing.pickerGap + 2 * inset
+            let binding = $selection
+            picker.togglePicker(id: title, anchor: view, scheme: scheme, glassOverride: glassOverride,
+                                preferredSize: CGSize(width: 0, height: height),
+                                cornerRadius: DSRadius.popover,
+                                content: DSLauncherIconPicker(symbols: symbols, selected: symbol, inset: inset) { [weak picker] value in
+                binding.wrappedValue = value
+                picker?.dismiss()
+            })
+        }
+        .background(ChatBubbleAnchorReader(box: anchor).allowsHitTesting(false))
     }
 }

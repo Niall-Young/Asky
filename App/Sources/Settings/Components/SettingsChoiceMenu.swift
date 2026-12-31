@@ -92,6 +92,7 @@ struct SettingsChoice<Value: Hashable>: View {
     private let destination: Destination
     private let presentation: ChoicePresentation
     private let fullWidth: Bool
+    private var allowsNoSelection = false
     @Environment(\.formPickerOverlay) private var formPicker
     private var triggerLabel: AnyView?
     private var customTrigger: ((Bool, Bool) -> AnyView)?
@@ -123,8 +124,9 @@ struct SettingsChoice<Value: Hashable>: View {
          searchKeywords: [Value: String] = [:], triggerLabel: AnyView? = nil,
          triggerSize: SettingsChoiceTriggerSize = .regular,
          menuRows: MenuRowMetrics? = nil, presentation: ChoicePresentation = .anchoredSelect,
-         fullWidth: Bool = false, customTrigger: ((Bool, Bool) -> AnyView)? = nil,
+         fullWidth: Bool = false, allowsNoSelection: Bool = false, customTrigger: ((Bool, Bool) -> AnyView)? = nil,
          onOpenChanged: ((Bool) -> Void)? = nil) {
+        self.allowsNoSelection = allowsNoSelection
         self.customTrigger = customTrigger
         destination = .selection(selection)
         self.presentation = presentation
@@ -165,7 +167,7 @@ struct SettingsChoice<Value: Hashable>: View {
 
     private var selectedIndex: Int {
         guard case let .selection(selection) = destination else { return -1 }
-        return options.firstIndex(where: { $0.0 == selection.wrappedValue }) ?? (fullWidth || options.isEmpty ? -1 : 0)
+        return options.firstIndex(where: { $0.0 == selection.wrappedValue }) ?? (allowsNoSelection || fullWidth || options.isEmpty ? -1 : 0)
     }
 
     private var selectedOption: (Value, String)? {

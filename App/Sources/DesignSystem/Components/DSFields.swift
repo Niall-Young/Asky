@@ -57,6 +57,7 @@ struct DSInput: View {
     var icon: String?
     var showsClear = false
     var submit: () -> Void = {}
+    var focusChanged: ((Bool) -> Void)?
     @FocusState private var focused: Bool
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
@@ -75,6 +76,7 @@ struct DSInput: View {
         .frame(height: size == .regular && !inline ? DSSizing.formInputHeight : DSSizing.inlineInputHeight)
         .fieldChrome(variant, focused: focused, hovered: hovered && enabled)
         .dsGeometrySample("field")
+        .onChange(of: focused) { _, value in focusChanged?(value) }
         .onHover { hovered = $0 }.opacity(enabled ? 1 : DSColor.Interaction.disabledOpacity)
     }
 }
@@ -149,12 +151,13 @@ struct DSSelect<Value: Hashable>: View {
     let options: [(Value, String)]
     var style: Style = .inline
     var variant: DSFieldVariant = .settings
+    var placeholder: String?
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         SettingsChoice(selection: $selection, options: options, triggerSize: .compact,
-                       presentation: .anchoredSelect, customTrigger: { expanded, focused in
+                       presentation: .anchoredSelect, allowsNoSelection: placeholder != nil, customTrigger: { expanded, focused in
             AnyView(trigger(expanded: expanded, focused: focused))
         })
         .onHover { hovered = $0 }
@@ -163,8 +166,9 @@ struct DSSelect<Value: Hashable>: View {
     }
 
     @ViewBuilder private func trigger(expanded: Bool, focused: Bool) -> some View {
+        let value = options.first { $0.0 == selection }?.1 ?? placeholder ?? ""
         let label = HStack(spacing: DSSpacing.xs) {
-            DSLabel(options.first { $0.0 == selection }?.1 ?? "").dsTextStyle(.control).lineLimit(1)
+            DSLabel(value).dsTextStyle(.control).lineLimit(1)
             if style == .field { Spacer(minLength: DSSpacing.sm) }
             SelectChevron(expanded: expanded, size: DSSizing.glyph, slot: DSSizing.compactIcon)
                 .foregroundStyle(DSColor.Icon.secondary)
@@ -180,5 +184,34 @@ struct DSSelect<Value: Hashable>: View {
                     if focused { shape.strokeBorder(DSColor.Border.focus, lineWidth: DSBorderWidth.regular) }
                 }.dsMetrics()
         }
+    }
+}
+
+/// An icon picker or insertion action aligned with adjacent form fields.
+struct DSFieldButton: View {
+    let title: String
+    let icon: String
+    let variant: DSFieldVariant
+    var showsTitle = false
+    let action: () -> Void
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: DSSpacing.buttonGap) {
+                Image(mingCute: icon, size: showsTitle ? DSSizing.glyph : DSSizing.compactIcon)
+                if showsTitle { DSLabel(title).dsTextStyle(.button) }
+            }
+            .foregroundStyle(DSColor.Text.primary)
+            .padding(.horizontal, showsTitle ? DSSpacing.md : DSSpacing.none)
+            .frame(width: showsTitle ? nil : DSSizing.formInputHeight, height: DSSizing.formInputHeight)
+            .fieldChrome(variant, focused: false, hovered: hovered && enabled)
+            .contentShape(DSRadius.shape(DSRadius.md))
+        }
+        .buttonStyle(.pressScale).dsControlFocus(in: DSRadius.shape(DSRadius.md))
+        .onHover { hovered = $0 }
+        .accessibilityLabel(title).help(title)
+        .dsActionProbe(title, action: action)
     }
 }

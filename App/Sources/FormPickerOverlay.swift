@@ -77,10 +77,19 @@ final class FormPickerOverlayController {
     }
 
     func togglePicker(id: String, anchor: NSView, scheme: ColorScheme, glassOverride: Bool?,
-                      preferredSize: CGSize, content: some View) {
+                      preferredSize: CGSize, cornerRadius: CGFloat = FormPickerOverlayMetrics.cornerRadius, content: some View) {
         guard !isOpen(id) else { dismiss(animated: false); return }
         let panel = beginPanel(id: id, anchor: anchor, scheme: scheme)
-        let radius = FormPickerOverlayMetrics.cornerRadius
+        let (surface, host) = pickerSurface(scheme: scheme, glassOverride: glassOverride,
+                                            preferredSize: preferredSize, radius: cornerRadius, content: content)
+        panel.resize(to: host.frame.size)
+        panel.contentView = surface
+        panelView = host
+        panel.attach()
+    }
+
+    func pickerSurface(scheme: ColorScheme, glassOverride: Bool?, preferredSize: CGSize,
+                       radius: CGFloat, content: some View) -> (surface: NSView, host: NSView) {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let host = FirstMouseHostingView(rootView: content.fixedSize()
             .background(ChatFormControlMarker(id: "form-picker-overlay"))
@@ -93,16 +102,12 @@ final class FormPickerOverlayController {
         let size = CGSize(width: max(measured.width, preferredSize.width), height: max(measured.height, preferredSize.height))
         host.sizingOptions = []
         host.frame = CGRect(origin: .zero, size: size)
-        panel.resize(to: size)
         if glassOverride == false {
             let fallback = LegacySurfaceContainerView(frame: host.frame)
             fallback.install(host, cornerRadius: radius)
-            panel.contentView = fallback
-        } else {
-            panel.contentView = WindowSurface.glassContentView(host, cornerRadius: radius)
+            return (fallback, host)
         }
-        panelView = host
-        panel.attach()
+        return (WindowSurface.glassContentView(host, cornerRadius: radius), host)
     }
 
     func showSelect(id: String, scheme: ColorScheme, glassOverride: Bool?, anchor: NSView, height: CGFloat, minimum: CGFloat,

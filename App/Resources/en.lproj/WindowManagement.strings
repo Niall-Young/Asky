@@ -3,8 +3,7 @@
 "关闭" = "Close";
 "放大窗口" = "Expand Window";
 "搜索分屏指令或名称" = "Search tiling commands or names";
-"搜索场景或应用" = "Search rooms or apps";
-"暂无场景" = "No rooms yet";
+"%@ 的副本" = "%@ copy";
 "从当前窗口创建" = "From Open Windows";
 "手动创建" = "Create Manually";
 "启用窗口分屏" = "Enable window tiling";
@@ -16,13 +15,10 @@
 "窗口间距" = "Window gap";
 "跨屏保持比例" = "Keep aspect ratio across displays";
 "快捷键预设" = "Shortcut preset";
-"选择预设…" = "Choose preset";
+"自定义" = "Custom";
 "套用" = "Apply";
 "套用「%@」快捷键预设？" = "Apply \"%@\" shortcut preset?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "This will replace %d existing window shortcuts. Commands outside the preset stay unchanged";
-"清空全部分屏快捷键？" = "Clear all window shortcuts?";
-"清空后仍可在启动器中搜索并执行分屏指令" = "You can still run window tiling commands from the launcher";
-"已清空全部分屏快捷键" = "Cleared all window shortcuts";
 "在启动器中显示此指令" = "Show this command in launcher";
 "清除快捷键" = "Clear shortcut";
 "二分屏" = "Halves";
@@ -76,8 +72,8 @@
 "同键跨屏轮转" = "Cycle Displays on Repeat";
 "切换显示器时首尾环绕" = "Wrap Between First and Last Displays";
 "已绑定 %d 项，内部冲突 %d 项，系统或其他应用占用 %d 项" = "%d bound, %d Asky conflicts, %d in use by macOS or other apps";
-"循环 ½ → ⅔ → ⅓" = "Cycle ½ → ⅔ → ⅓";
-"循环 ½ → ⅓ → ⅔" = "Cycle ½ → ⅓ → ⅔";
+"循环 ½、⅔、⅓" = "Cycle ½, ⅔, ⅓";
+"循环 ½、⅓、⅔" = "Cycle ½, ⅓, ⅔";
 "左上六分之一" = "Top Left Sixth";
 "中上六分之一" = "Top Center Sixth";
 "右上六分之一" = "Top Right Sixth";
@@ -90,3 +86,16 @@
 "第三列 ¼" = "Third Column ¼";
 "第四列 ¼" = "Fourth Column ¼";
 "快捷键已更改，请重新套用预设" = "Shortcuts changed. Apply the preset again.";
+
+"屏幕边距" = "Screen gap";
+"多显示器" = "Multiple Displays";
+"其他窗口" = "Other windows";
+"不处理" = "No action";
+"隐藏其他应用" = "Hide other apps";
+"自动启动应用" = "Launch missing apps";
+"使用首选间距" = "Use preferred gaps";
+"正在恢复「%@」" = "Restoring “%@”";
+"、" = ", ";
+"九宫格" = "3 × 3 grid";
+"已打开的窗口" = "Open Windows";
+"全部应用" = "All Apps";

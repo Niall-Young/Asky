@@ -313,57 +313,11 @@ extension ScreenshotBeautifyPosition {
 
 private struct BeautifyPositionPicker: View {
     @Binding var selection: ScreenshotBeautifyPosition
-    @State private var hovered: ScreenshotBeautifyPosition?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private let cell = DSSizing.iconButtonSize
-    private let gap = DSSpacing.xxs
-    private let inset = DSSpacing.xs
-
     var body: some View {
-        let plate = DSRadius.shape(DSRadius.lg)
-        let tile = DSRadius.shape(DSRadius.concentric(outer: DSRadius.lg, inset: inset))
-        let columns = Array(repeating: GridItem(.fixed(cell), spacing: gap), count: 3)
-        HStack(alignment: .top) {
-            DSLabel(L10n.text("位置")).dsTextStyle(.body)
-                .padding(.top, DSSpacing.xxs)
-            Spacer()
-            LazyVGrid(columns: columns, spacing: gap) {
-                ForEach(ScreenshotBeautifyPosition.allCases, id: \.self) { position in
-                    let selected = selection == position
-                    let diameter: CGFloat = selected ? 6 : 4
-                    let select = { selection = position }
-                    Button(action: select) {
-                        Circle()
-                            .fill(selected ? DSColor.Text.primary : DSColor.Icon.tertiary)
-                            .frame(width: diameter, height: diameter)
-                            .frame(width: cell, height: cell)
-                            .background {
-                                tile.fill(selected ? DSColor.Surface.glassSegment :
-                                            hovered == position ? DSColor.Interaction.hover : .clear)
-                                    .dsElevation(selected ? .subtle : .none)
-                            }
-                            .animation(reduceMotion ? nil : DSSizing.feedback, value: hovered == position)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.pressless)
-                    .onHover { over in
-                        if over { hovered = position }
-                        else if hovered == position { hovered = nil }
-                    }
-                    .screenshotTooltip(position.title)
-                    .accessibilityLabel(position.title)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .dsActionProbe(position.title, action: select)
-                }
-            }
-            .frame(width: 3 * cell + 2 * gap)
-            .padding(inset)
-            .background(DSColor.Surface.glassTrack, in: plate)
-            .overlay {
-                plate.strokeBorder(DSColor.Border.subtle, lineWidth: DSBorderWidth.hairline)
-                    .allowsHitTesting(false)
-            }
+        let positions = ScreenshotBeautifyPosition.allCases
+        DSPositionGrid(selectedIndex: positions.firstIndex(of: selection), title: { positions[$0].title },
+                       overlayTooltips: true) {
+            selection = positions[$0]
         }
     }
 }

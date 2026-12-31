@@ -866,6 +866,15 @@ final class LauncherModel {
         case SettingsPageCommands.resultKind where result.target.identifier == SettingsTab.scriptCommands.rawValue: return false
         default: break
         }
+        if result.target.kind == "window-room" {
+            guard let id = UUID(uuidString: result.target.identifier) else { return false }
+            return app.preferences.windowManagementEnabled && app.preferences.enabledWindowRoom(id: id) != nil
+        }
+        if result.target.kind == "window-room-capture" { return app.preferences.windowManagementEnabled }
+        if result.target.kind == "window-command" {
+            guard let id = WindowTilingCommandID(rawValue: result.target.identifier) else { return false }
+            return app.preferences.windowManagementEnabled && app.preferences.isWindowCommandVisibleInLauncher(id)
+        }
         if result.target.kind == "terminal-command" || result.source == .terminal {
             return app.isSearchCommandEnabled("terminal")
         }
@@ -920,6 +929,7 @@ final class LauncherModel {
     var showsScopeIcon: Bool { hasScope && !showsBackButton }
     var usesSplitResultLayout: Bool {
         if filter == .contacts { return results.first?.contact != nil }
+        if filter == .windowManagement { return results.first?.source == .keyword }
         return folderScope != nil || filter == .files || filter == .calculatorHistory || filter == .colorHistory || filter == .quickLinks
     }
     var selectedSplitResult: SearchResult? {

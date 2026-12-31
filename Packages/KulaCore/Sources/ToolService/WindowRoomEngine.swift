@@ -81,6 +81,14 @@ public struct WindowRoomResolvedPlacement: Equatable, Sendable {
         self.anchor = anchor
         self.resizes = resizes
     }
+
+    /// AX can acknowledge a write before applying it, or ignore it entirely.
+    func matches(_ actual: CGRect, canResize: Bool) -> Bool {
+        let expected = canResize ? frame : anchor.fitted(actual.size, in: frame, bounds: destinationBounds)
+        let tolerance = AXWindowHelper.clampTolerance
+        return abs(actual.minX - expected.minX) <= tolerance && abs(actual.minY - expected.minY) <= tolerance
+            && abs(actual.width - expected.width) <= tolerance && abs(actual.height - expected.height) <= tolerance
+    }
 }
 
 /// Pure geometry, display-resolution, and multi-window matching engine for Rooms.
@@ -128,12 +136,14 @@ public enum WindowRoomEngine {
         for item: WindowRoomItem,
         screens: [WindowRoomScreen],
         gap: CGFloat,
+        screenGap: CGFloat? = nil,
         currentWindowSize: CGSize? = nil
     ) -> WindowRoomResolvedPlacement? {
         guard let resolved = resolveScreen(for: item.display, in: screens) else { return nil }
         let screen = resolved.screen
         let safeGap = WindowTilingEngine.sanitizedGap(item.usesPreferredGap ? gap : 0, in: screen.visibleFrame)
-        let canvas = WindowTilingEngine.canvas(screen.visibleFrame, gap: safeGap)
+        let edge = WindowTilingEngine.sanitizedGap(item.usesPreferredGap ? (screenGap ?? gap) : 0, in: screen.visibleFrame)
+        let canvas = WindowTilingEngine.canvas(screen.visibleFrame, gap: edge)
         guard canvas.width > 0, canvas.height > 0 else { return nil }
 
         switch item.placement {
@@ -147,7 +157,7 @@ public enum WindowRoomEngine {
                 command: command,
                 windowFrame: seedFrame,
                 screens: [screen.tilingScreen],
-                gap: safeGap,
+                gap: safeGap, screenGap: edge,
                 step: 0,
                 cycle: .off
             )
@@ -181,7 +191,7 @@ public enum WindowRoomEngine {
             let y1 = (c.y + c.height) >= (1 - edgeSnapTolerance) ? 1 : (c.y + c.height)
 
             let rawFrame: CGRect
-            if safeGap == 0 {
+            if safeGap == 0 && edge == 0 {
                 rawFrame = WindowTilingEngine.rounded(CGRect(
                     x: screen.visibleFrame.minX + CGFloat(x0) * screen.visibleFrame.width,
                     y: screen.visibleFrame.minY + CGFloat(y0) * screen.visibleFrame.height,
@@ -195,7 +205,7 @@ public enum WindowRoomEngine {
                     x1: CGFloat(x1),
                     y0: CGFloat(y0),
                     y1: CGFloat(y1),
-                    gap: safeGap
+                    gap: safeGap, screenGap: edge
                 )
             }
 
@@ -455,7 +465,7 @@ public struct WindowRoomOrchestrator: Sendable {
             }
         }
 
-        // Step 2: Wait for launched apps to expose at least one window, bounded by a single shared deadline
+        // Step 2: Wait for each launched app to expose its requested windows, bounded by a single shared deadline
         // so one slow app never blocks the rest indefinitely.
         if !launchedBundleIDs.isEmpty {
             let deadline = ContinuousClock.now + perAppLaunchTimeout
@@ -463,7 +473,9 @@ public struct WindowRoomOrchestrator: Sendable {
             while !waiting.isEmpty && ContinuousClock.now < deadline {
                 for id in waiting {
                     try Task.checkCancellation()
-                    if !(await runtime.windowsForApp(id)).isEmpty { waiting.remove(id) }
+                    let windows = await runtime.windowsForApp(id)
+                    let needed = itemsByBundle[id]?.count ?? 1
+                    if windows.filter({ !$0.isFullScreen }).count >= needed { waiting.remove(id) }
                     if ContinuousClock.now >= deadline { break }
                 }
                 if !waiting.isEmpty && ContinuousClock.now < deadline { try await runtime.sleep(pollInterval) }
@@ -508,7 +520,7 @@ public struct WindowRoomOrchestrator: Sendable {
                 guard let resolved = WindowRoomEngine.resolvePlacement(
                     for: item,
                     screens: activeScreens,
-                    gap: gap,
+                    gap: gap, screenGap: CGFloat(options.screenGap),
                     currentWindowSize: candidate.frame.size
                 ) else {
                     outcomesByItemID[item.id] = .skippedUnavailable

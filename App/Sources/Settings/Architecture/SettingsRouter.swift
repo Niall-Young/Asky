@@ -64,6 +64,12 @@ final class SettingsRouter {
     }
 
     private func openFeature(_ routes: [SettingsExtensionRoute], highlightID: String?) {
+        // Old search results may still carry the former nested room destination.
+        if routes.contains(.windowRooms) {
+            selectedTab = .windows
+            triggerHighlight(highlightID ?? "windows-rooms")
+            return
+        }
         guard case .module(let module) = routes.first else {
             selectedTab = .extensions
             return

@@ -3,8 +3,7 @@
 "关闭" = "Fechar";
 "放大窗口" = "Expandir janela";
 "搜索分屏指令或名称" = "Buscar comandos de divisão ou nomes";
-"搜索场景或应用" = "Buscar cenários ou apps";
-"暂无场景" = "Nenhum cenário ainda";
+"%@ 的副本" = "Cópia de %@";
 "从当前窗口创建" = "Usar janelas abertas";
 "手动创建" = "Criar manualmente";
 "启用窗口分屏" = "Ativar divisão de janelas";
@@ -16,13 +15,10 @@
 "窗口间距" = "Espaço entre janelas";
 "跨屏保持比例" = "Manter proporção entre monitores";
 "快捷键预设" = "Predefinição de atalhos";
-"选择预设…" = "Escolher predefinição";
+"自定义" = "Personalizada";
 "套用" = "Aplicar";
 "套用「%@」快捷键预设？" = "Aplicar a predefinição de atalhos \"%@\"?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "%d atalhos existentes serão substituídos. Os demais permanecem inalterados";
-"清空全部分屏快捷键？" = "Limpar todos os atalhos de janela?";
-"清空后仍可在启动器中搜索并执行分屏指令" = "Você ainda poderá executar os comandos de divisão pelo inicializador";
-"已清空全部分屏快捷键" = "Todos os atalhos de janela foram limpos";
 "在启动器中显示此指令" = "Mostrar este comando no inicializador";
 "清除快捷键" = "Limpar atalho";
 "二分屏" = "Metades";
@@ -76,8 +72,8 @@
 "同键跨屏轮转" = "Alternar telas ao repetir";
 "切换显示器时首尾环绕" = "Circular entre a primeira e a última tela";
 "已绑定 %d 项，内部冲突 %d 项，系统或其他应用占用 %d 项" = "%d atribuídos, %d conflitos no Asky, %d em uso pelo macOS ou outros apps";
-"循环 ½ → ⅔ → ⅓" = "Ciclo ½ → ⅔ → ⅓";
-"循环 ½ → ⅓ → ⅔" = "Ciclo ½ → ⅓ → ⅔";
+"循环 ½、⅔、⅓" = "Ciclo ½, ⅔, ⅓";
+"循环 ½、⅓、⅔" = "Ciclo ½, ⅓, ⅔";
 "左上六分之一" = "Sexto superior esquerdo";
 "中上六分之一" = "Sexto superior central";
 "右上六分之一" = "Sexto superior direito";
@@ -90,3 +86,16 @@
 "第三列 ¼" = "Coluna 3 ¼";
 "第四列 ¼" = "Coluna 4 ¼";
 "快捷键已更改，请重新套用预设" = "Os atalhos mudaram. Aplique a predefinição novamente.";
+
+"屏幕边距" = "Margem da tela";
+"多显示器" = "Vários monitores";
+"其他窗口" = "Outras janelas";
+"不处理" = "Sem ação";
+"隐藏其他应用" = "Ocultar outros apps";
+"自动启动应用" = "Abrir apps automaticamente";
+"使用首选间距" = "Usar espaçamento preferido";
+"正在恢复「%@」" = "Restaurando “%@”";
+"、" = ", ";
+"九宫格" = "Grade 3 × 3";
+"已打开的窗口" = "Janelas abertas";
+"全部应用" = "Todos os apps";
