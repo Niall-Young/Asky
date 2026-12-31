@@ -88,6 +88,7 @@ private struct OCRTextScrollView: NSViewRepresentable {
         let scroll = NSScrollView()
         scroll.drawsBackground = false
         let view = OCRExtractedTextView(frame: scroll.contentView.bounds)
+        view.textContainer?.replaceLayoutManager(TextSelectionLayoutManager())
         view.isEditable = false
         view.isSelectable = true
         view.isRichText = false

@@ -12,10 +12,25 @@ struct ChatBubbleContextActions {
 
 enum ChatTextSelection {
     static func attributes(for scheme: ColorScheme) -> [NSAttributedString.Key: Any] {
-        [
-            .backgroundColor: NSColor(SolidWindowPalette.actionFill(scheme)),
-            .foregroundColor: NSColor(SolidWindowPalette.actionForeground(scheme))
-        ]
+        [.backgroundColor: DSColor.Interaction.textSelection(scheme)]
+    }
+}
+
+/// TextKit substitutes an opaque system fill in non-key windows and in all
+/// but the first responder of a multi-block selection. Leave other runs alone.
+class TextSelectionLayoutManager: NSLayoutManager {
+    override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int,
+        forCharacterRange charRange: NSRange, color: NSColor) {
+        guard color == .unemphasizedSelectedContentBackgroundColor || color == .unemphasizedSelectedTextBackgroundColor,
+              let view = textContainers.first?.textView,
+              let fill = MainActor.assumeIsolated({ view.selectedTextAttributes[.backgroundColor] as? NSColor }) else {
+            super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
+            return
+        }
+        NSGraphicsContext.saveGraphicsState()
+        fill.setFill()
+        super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: fill)
+        NSGraphicsContext.restoreGraphicsState()
     }
 }
 
@@ -80,25 +95,6 @@ class ChatSelectableTextView: NSTextView {
     }
 
     var selectedContent: String { selectionGroup?.selectedText ?? localSelectedContent }
-
-    // Only the first responder gets AppKit's selected foreground. Other blocks in
-    // the same drag need the same ink without changing their cached Markdown.
-    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting flag: Bool) {
-        let previous = selectedRange()
-        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: flag)
-        guard previous != selectedRange() else { return }
-        if previous.length > 0, let storage = textStorage, NSMaxRange(previous) <= storage.length {
-            layoutManager?.removeTemporaryAttribute(.foregroundColor, forCharacterRange: previous)
-        }
-        applySelectionForeground()
-    }
-
-    func applySelectionForeground() {
-        let range = selectedRange()
-        guard range.length > 0, let storage = textStorage, NSMaxRange(range) <= storage.length,
-              let color = selectedTextAttributes[.foregroundColor] as? NSColor else { return }
-        layoutManager?.addTemporaryAttribute(.foregroundColor, value: color, forCharacterRange: range)
-    }
 
     var localSelectedContent: String {
         guard let storage = textStorage else { return "" }
@@ -368,6 +364,7 @@ final class ChatSelectionMenu {
         if y + size.height > limits.maxY { y = anchor.minY - size.height - 6 }
         let x = min(max(anchor.midX - size.width / 2, limits.minX), limits.maxX - size.width)
         panel.setFrameOrigin(NSPoint(x: x, y: max(limits.minY, y)))
+        guard parent.isVisible else { return }
         parent.addChildWindow(panel, ordered: .above)
         panel.matchesActiveAppearance = parent.isKeyWindow
         panel.orderFront(nil)
