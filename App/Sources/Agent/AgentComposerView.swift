@@ -182,7 +182,9 @@ struct Composer: View {
 
     @Environment(\.dsGlassOverride) private var glassOverride
     private var useNativeLiquidGlass: Bool {
-        glassOverride != false && SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased
+        SurfaceCompatibility.usesNativeGlassControl(
+            glassOverride: glassOverride, reduceTransparency: reduceTransparency, contrast: contrast
+        )
     }
 
     var body: some View {

@@ -16,7 +16,7 @@
 
 ## 防复发检查清单（Anti-Recurrence Checklist）
 - [ ] 保持单面 `GlassEffectContainer` + `.glassEffect(.identity)`，严禁重新引入 `.glassEffectTransition(.matchedGeometry)` 或 `.glassEffectID(...)`（E14）。
-- [ ] 所有玻璃浮窗视图必须配对 `.windowSurfaceBackground(in:)`（E26），并在 Liquid Glass 开启、关闭及 `SurfaceCompatibility.useLegacyMaterial`（macOS < 26）分支下核验视觉表现。
+- [ ] 所有玻璃浮窗视图必须配对 `.windowSurfaceBackground(in:)`（E26），分别检查背景开、背景关及 `--preview-legacy-material`。macOS 26+ 关闭背景时控件、菜单和工具栏仍用原生玻璃，旧系统模拟时两者均回退。
 - [ ] 修改 `ReminderBanner.swift` / `ProactiveReminders.swift` 后必须运行无头回归 `run-reminder-banner-regression.py` 校验分阶段离场与动画事务。
 
 ## 必跑验证命令（Verification）

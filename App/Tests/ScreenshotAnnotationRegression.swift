@@ -1255,7 +1255,7 @@ private enum ScreenshotAnnotationRegression {
         }
 
         func assertNativeGlass(_ panel: SurfacePanel, expectedRadius: CGFloat, circular: Bool, label: String) {
-            guard #available(macOS 26, *), WindowSurface.usesNativeGlass else { return }
+            guard #available(macOS 26, *) else { preconditionFailure("Native glass requires macOS 26") }
             guard let glass = panel.contentView as? GlassSurfaceView else {
                 preconditionFailure("\(label): expected GlassSurfaceView when Liquid Glass is ON")
             }
@@ -1276,14 +1276,18 @@ private enum ScreenshotAnnotationRegression {
         let session = ScreenshotAnnotationSession(document: .init())
         session.activate(.rectangle)
         func barPanel<V: View>(_ view: V, metrics: ScreenshotBarMetrics, label: String) -> SurfacePanel {
-            let content = view.windowSurfaceBackground(in: metrics.shape)
+            let content = view.windowSurfaceBackground(in: metrics.shape, scope: .control)
             let probe = NSHostingView(rootView: content)
             probe.layoutSubtreeIfNeeded()
             let size = probe.fittingSize
             precondition(size.height == metrics.height, "\(label) unexpected size \(size)")
             let panel = SurfacePanel()
-            panel.setSurface(content, size: size, cornerRadius: metrics.radius, glass: true)
-            assertLegacyBackdrop(panel, expectedRadius: metrics.radius, circular: false, label: label)
+            panel.setSurface(content, size: size, cornerRadius: metrics.radius, glass: true, scope: .control)
+            if WindowSurface.usesNativeGlass(for: .control) {
+                assertNativeGlass(panel, expectedRadius: metrics.radius, circular: false, label: label)
+            } else {
+                assertLegacyBackdrop(panel, expectedRadius: metrics.radius, circular: false, label: label)
+            }
             return panel
         }
         let toolbarPanel = barPanel(ScreenshotAnnotationToolbar(
@@ -1319,19 +1323,19 @@ private enum ScreenshotAnnotationRegression {
         barePanel.setSurface(Text(verbatim: "Bare").padding(8), size: CGSize(width: 80, height: 32), cornerRadius: 12, glass: true)
         assertLegacyBackdrop(barePanel, expectedRadius: 12, circular: false, label: "BareGlassSurfacePanel")
 
-        let surfaces = [
-            (toolbarPanel, toolbar.radius, "ScreenshotToolbar"),
-            (inspectorPanel, inspector.radius, "ScreenshotInspector"),
-            (scrollPanel, toolbar.radius, "ScrollToolbar"),
-            (previewPanel, DSRadius.popover, "ScrollPreview"),
-            (tooltipPanel, TooltipBubble.cornerRadiusWithShortcut, "ScreenshotTooltip"),
-            (barePanel, CGFloat(12), "BareGlassSurfacePanel"),
+        let surfaces: [(SurfacePanel, CGFloat, String, GlassScope)] = [
+            (toolbarPanel, toolbar.radius, "ScreenshotToolbar", .control),
+            (inspectorPanel, inspector.radius, "ScreenshotInspector", .control),
+            (scrollPanel, toolbar.radius, "ScrollToolbar", .control),
+            (previewPanel, DSRadius.popover, "ScrollPreview", .window),
+            (tooltipPanel, TooltipBubble.cornerRadiusWithShortcut, "ScreenshotTooltip", .window),
+            (barePanel, CGFloat(12), "BareGlassSurfacePanel", .window),
         ]
         for enabled in [true, false] {
             SurfaceCompatibility.state.liquidGlassEnabled = enabled
-            for (panel, radius, label) in surfaces {
+            for (panel, radius, label, scope) in surfaces {
                 WindowSurface.reconcile(panel)
-                if WindowSurface.usesNativeGlass {
+                if WindowSurface.usesNativeGlass(for: scope) {
                     assertNativeGlass(panel, expectedRadius: radius, circular: false, label: label)
                 } else {
                     assertLegacyBackdrop(panel, expectedRadius: radius, circular: false, label: label)
@@ -1339,7 +1343,7 @@ private enum ScreenshotAnnotationRegression {
                 precondition(!panel.isVisible && !NSApp.isActive && Keychain.systemOperationCount == 0)
             }
         }
-        print("PASS screenshot floating surfaces keep frosted backdrop when Liquid Glass is OFF")
+        print("PASS screenshot panels follow the backdrop preference and toolbars follow system capability")
     }
 
     private static func checkToolbarActions() async throws {
@@ -1428,7 +1432,7 @@ private enum ScreenshotAnnotationRegression {
             let inspector = ScreenshotAnnotationInspector(session: session)
             let overlay = NSHostingView(rootView: inspector)
             let editor = NSHostingView(rootView: inspector
-                .nativeGlassBackground(in: ScreenshotBarMetrics.inspector.shape, followsLiquidGlassSetting: true)
+                .nativeGlassBackground(in: ScreenshotBarMetrics.inspector.shape)
                 .opacity(session.showsInspector ? 1 : 0))
             precondition(overlay.fittingSize.height == 36 && editor.fittingSize.height == 36,
                          "Unexpected inspector height for \(String(describing: session.tool))")

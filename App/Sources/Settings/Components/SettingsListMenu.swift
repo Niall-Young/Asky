@@ -164,8 +164,7 @@ private struct SettingsListOptions: View {
     var body: some View {
         let morph = menu.presentation == .morph
         SettingsChoiceSurface(isExpanded: menu.expanded, triggerSize: menu.triggerSize, menuSize: menu.rect.size,
-                              alignment: .topTrailing, collapsedCornerRadius: morph ? menu.triggerSize.height / 2 : nil,
-                              followsLiquidGlassSetting: morph) {
+                              alignment: .topTrailing, collapsedCornerRadius: morph ? menu.triggerSize.height / 2 : nil) {
             VStack(spacing: DSSpacing.none) {
                 if menu.searchable {
                     SettingsChoiceSearchHeader(query: $menu.query, placeholder: L10n.text("搜索…"),
@@ -202,6 +201,7 @@ private struct SettingsListOptions: View {
                 }
             }.frame(width: menu.rect.width, height: menu.rect.height)
         }
+        .environment(\.dsGlassOverride, menu.anchor.view?.glassOverride)
         .position(x: menu.rect.midX, y: menu.rect.midY)
         .allowsHitTesting(!menu.closing)
     }

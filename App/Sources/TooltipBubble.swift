@@ -26,6 +26,7 @@ struct TooltipBubble: View {
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.dsGlassOverride) private var glassOverride
     @Environment(\.colorSchemeContrast) private var contrast
     var isBreakdown: Bool { !metrics.isEmpty && !text.isEmpty }
 
@@ -72,11 +73,11 @@ struct TooltipBubble: View {
         let wash = scheme == .dark ? Color.black.opacity(0.18) : Color.white.opacity(0.28)
         return shape.fill(highContrast ? Color.clear : wash)
             .background {
-                if !highContrast, reduceTransparency || SurfaceCompatibility.useLegacyMaterial {
+                if !highContrast, reduceTransparency || !GlassScope.control.allowsGlass(override: glassOverride) {
                     shape.fill(.ultraThinMaterial)
                 } else {
                     // Clip the system shadow before adding the same soft lift as onboarding.
-                    Color.clear.nativeGlassBackground(in: shape, clear: true, followsLiquidGlassSetting: true)
+                    Color.clear.nativeGlassBackground(in: shape, clear: true)
                         .clipShape(shape)
                 }
             }

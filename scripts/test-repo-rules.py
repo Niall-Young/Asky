@@ -1448,13 +1448,17 @@ class RepoRulesTests(unittest.TestCase):
             menu.write_text(
                 'let a = view.glassEffectTransition(.matchedGeometry)\n'
                 'let b = view.glassEffectID("id", in: ns)\n'
+                'view.interactiveGlassSurface(in: Circle(), followsLiquidGlassSetting: true)\n'
+                'let glass = SurfaceCompatibility.state.liquidGlassEnabled\n'
                 'final class FloatingPanel: SurfacePanel {\n'
                 '    override var canBecomeKey: Bool { false }\n'
                 '}\n',
                 encoding='utf-8',
             )
             errs = rules.check_liquid_glass_morphing_invariants(root)
-            self.assertEqual(len(errs), 3)
+            self.assertEqual(len(errs), 5)
+            self.assertTrue(any('GlassScope' in e for e in errs))
+            self.assertTrue(any('backdrop preference' in e for e in errs))
             self.assertTrue(any('.matchedGeometry' in e for e in errs))
             self.assertTrue(any('.glassEffectID' in e for e in errs))
             self.assertTrue(any('FloatingPanel' in e for e in errs))

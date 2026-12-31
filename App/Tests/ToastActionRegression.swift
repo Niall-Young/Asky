@@ -23,8 +23,7 @@ enum ToastActionRegression {
             let (fitted, target) = panel.fittedToPanel(maxWidth: 260)
             precondition(fitted.fittedShape == .expanded && target.height >= 108 && size.height == target.height)
         }
-        precondition(!SurfaceCompatibility.usesNativeGlassControl(followsLiquidGlassSetting: true,
-            reduceTransparency: true, contrast: .standard))
+        precondition(!SurfaceCompatibility.usesNativeGlassControl(reduceTransparency: true, contrast: .standard))
         for text in [L10n.format("缩放: %d%%", 125), L10n.format("不透明度: %d%%", 80)] {
             let badge = PinStatusLabel(text: text).environment(\.colorScheme, scheme)
             let size = SurfacePanel.fittingSize(of: badge, maxWidth: 460)

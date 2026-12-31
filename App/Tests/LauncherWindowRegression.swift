@@ -4737,7 +4737,7 @@ extension LauncherWindowRegression {
             let (surface, host) = controller.pickerSurface(scheme: NSApp.appearance?.name == .darkAqua ? .dark : .light,
                 glassOverride: nil, preferredSize: CGSize(width: 0, height: 82), radius: DSRadius.popover, content: icons)
             try require(host.frame.size == CGSize(width: 234, height: 82) && surface.window == nil, "anchored icon menu size")
-            if #available(macOS 26, *), WindowSurface.usesNativeGlass {
+            if #available(macOS 26, *), WindowSurface.usesNativeGlass(for: .control) {
                 try require((surface as? NSGlassEffectView)?.cornerRadius == DSRadius.popover, "icon menu glass radius")
             } else {
                 try require((surface as? LegacySurfaceContainerView)?.effectView.blendingMode == .behindWindow,

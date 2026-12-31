@@ -206,7 +206,7 @@ struct NotepadView: View {
                              index: 3, hovered: $styleHovered)
             }
             .modifier(GlassToolbarCapsule(horizontalPadding: DSSpacing.xs, hoveredIndex: styleHovered,
-                                          itemCount: 4, followsLiquidGlassSetting: true))
+                                          itemCount: 4))
             HStack(spacing: 0) {
                 NotepadButton(symbol: "photo", tooltip: L10n.text("插入图片", table: .notepad),
                               identifier: "notepad-insert-image", role: .format,
@@ -221,7 +221,7 @@ struct NotepadView: View {
                              index: 3, hovered: $insertHovered)
             }
             .modifier(GlassToolbarCapsule(horizontalPadding: DSSpacing.xs, hoveredIndex: insertHovered,
-                                          itemCount: 4, followsLiquidGlassSetting: true))
+                                          itemCount: 4))
             NotepadListMenuButton(
                 title: L10n.text("列表", table: .notepad),
                 icon: Self.listIcon,
@@ -294,8 +294,7 @@ private struct NotepadListMenuButton: View {
             items: items,
             triggerIcon: icon,
             triggerIdentifier: "notepad-format-list-menu",
-            aboveTriggerGap: DSSpacing.sm,
-            followsLiquidGlassSetting: true
+            aboveTriggerGap: DSSpacing.sm
         )
         .measureWindowChrome("notepad-format-list-menu")
         .environment(\.settingsMoreMenuMotion, .quick)
@@ -354,6 +353,7 @@ private struct NotepadButton: View {
     @State private var hovered = false
     @State private var showTip = false
 
+    @Environment(\.dsGlassOverride) private var glassOverride
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -366,6 +366,7 @@ private struct NotepadButton: View {
             if circular {
                 Button(action: action) {
                     if #available(macOS 26, *), SurfaceCompatibility.usesNativeGlassControl(
+                        glassOverride: glassOverride,
                         reduceTransparency: reduceTransparency, contrast: contrast
                     ) {
                         GlassEffectContainer {
@@ -432,8 +433,8 @@ private struct NotepadPickerMorph: Transition {
         content
             .frame(width: rect.width, height: rect.height)
             .clipShape(surface)
-            .nativeGlassBackground(in: surface, followsLiquidGlassSetting: true)
-            .legacyFloatingShadow(followsLiquidGlassSetting: true)
+            .nativeGlassBackground(in: surface)
+            .legacyFloatingShadow()
             .opacity(phase.isIdentity ? 1 : 0)
             .position(x: rect.midX, y: rect.midY)
     }

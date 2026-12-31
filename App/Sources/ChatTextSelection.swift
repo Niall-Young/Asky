@@ -354,7 +354,7 @@ final class ChatSelectionMenu {
         // Keep system shadow on both Liquid Glass and legacy material so the floating pill separates from chat content.
         panel.hasShadow = true
         panel.setContentSize(size)
-        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: size.height / 2)
+        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: size.height / 2, scope: .control)
         if let surface = panel.contentView { WindowSurface.updateCorners(of: surface, radius: size.height / 2, circular: true) }
         panel.invalidateShadow()
         panel.appearance = parent.effectiveAppearance
@@ -429,7 +429,7 @@ private struct ChatSelectionActions: View {
         }
         .font(.system(size: 13)).foregroundStyle(ThemeColor.kText)
         .padding(4)
-        .windowSurfaceBackground(in: Capsule())
+        .windowSurfaceBackground(in: Capsule(), scope: .control)
         .glassHoverFeedback(in: Capsule(), illumination: false)
     }
 }

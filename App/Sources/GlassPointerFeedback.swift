@@ -92,11 +92,11 @@ private struct GlassHoverFeedback<S: Shape>: ViewModifier {
     let shape: S
     var illumination: Bool
     var legacyOnly: Bool
-    var followsLiquidGlassSetting: Bool
     var forceOpaque: Bool
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsGlassOverride) private var glassOverride
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
@@ -113,7 +113,7 @@ private struct GlassHoverFeedback<S: Shape>: ViewModifier {
         guard hovered else { return false }
         if legacyOnly {
             return !SurfaceCompatibility.usesNativeGlassControl(
-                followsLiquidGlassSetting: followsLiquidGlassSetting,
+                glassOverride: glassOverride,
                 forceOpaque: forceOpaque,
                 reduceTransparency: reduceTransparency,
                 contrast: contrast
@@ -161,14 +161,12 @@ extension View {
         in shape: S,
         illumination: Bool = true,
         legacyOnly: Bool = false,
-        followsLiquidGlassSetting: Bool = false,
         forceOpaque: Bool = false
     ) -> some View {
         modifier(GlassHoverFeedback(
             shape: shape,
             illumination: illumination,
             legacyOnly: legacyOnly,
-            followsLiquidGlassSetting: followsLiquidGlassSetting,
             forceOpaque: forceOpaque
         ))
     }

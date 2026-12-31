@@ -123,12 +123,12 @@ enum SettingsInteractionRegression {
             print("PASS apps and window management, system credential operations = 0")
             return
         }
-        if only == "shortcuts" {
+        if only == "shortcuts" || only == "pages" {
             app.preferences.liquidGlass = !CommandLine.arguments.contains("--glass-off")
             guard SurfaceCompatibility.state.liquidGlassEnabled == app.preferences.liquidGlass else {
-                throw Failure("Shortcut filter material did not follow the setting")
+                throw Failure("Window backdrop preference out of sync")
             }
-            print("Shortcut glass=\(app.preferences.liquidGlass) legacy=\(SurfaceCompatibility.useLegacyMaterial)")
+            print("Settings window glass=\(app.preferences.liquidGlass) legacy=\(SurfaceCompatibility.usesLegacyWindowMaterial)")
         }
         try await coldWindowSearch(app)
         var searchFrame = CGRect.zero

@@ -271,7 +271,7 @@ struct LauncherMorphingAppMenu: View {
     @Environment(\.dsGlassOverride) private var glassOverride
     private var useNativeLiquidGlass: Bool {
         SurfaceCompatibility.usesNativeGlassControl(
-            followsLiquidGlassSetting: true, glassOverride: glassOverride,
+            glassOverride: glassOverride,
             reduceTransparency: reduceTransparency,
             contrast: contrast
         )
@@ -322,7 +322,7 @@ struct LauncherMorphingAppMenu: View {
             } else {
                 ZStack(alignment: .bottomLeading) {
                     trigger
-                        .interactiveGlassSurface(in: triggerShape, followsLiquidGlassSetting: true, illumination: !isPresented)
+                        .interactiveGlassSurface(in: triggerShape, illumination: !isPresented)
                         .buttonPressScale(isTriggerPressed && !isPresented)
                         .opacity(isPresented ? 0 : 1)
                         .allowsHitTesting(!isPresented)

@@ -152,7 +152,7 @@ struct AnchoredSelectSurface<Menu: View>: View {
         menu()
             .frame(width: rect.width, height: rect.height, alignment: .top)
             .clipShape(shape)
-            .nativeGlassBackground(in: shape, followsLiquidGlassSetting: true)
+            .nativeGlassBackground(in: shape)
             .legacyFloatingShadow()
             .modifier(SelectTransition(id: id, anchor: anchor, animatableData: expanded ? 1 : 0))
     }

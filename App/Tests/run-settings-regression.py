@@ -63,7 +63,7 @@ def check_storybook_structure():
             and ".fieldChrome(variant, focused: focused," in body for body in inputs) and "variant: .launcher" in gallery,
         "field button variant": "let variant: DSFieldVariant" in field_button
             and ".fieldChrome(variant, focused: false," in field_button and ".dsControlFocus(" in field_button,
-        "popover material": ".nativeGlassBackground(" in popover and "windowBackdrop: true" in popover
+        "popover material": ".nativeGlassBackground(" in popover and "legacyBehindWindowBlur: true" in popover
             and "accessibilityReduceTransparency" in popover and "dsGlassOverride" in popover,
         "one outlined keycap style": ".strokeBorder(DSColor.Border.keycap, lineWidth: DSBorderWidth.regular)" in recorder
             and "Surface.keycap" not in recorder + popover

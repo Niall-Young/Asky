@@ -161,10 +161,9 @@ private struct RecorderBubble: View {
 
     @ViewBuilder private var surface: some View {
         let shape = BubbleShape(tipX: tipX, above: above)
-        let enabled = destination.glassOverride ?? SurfaceCompatibility.state.liquidGlassEnabled
-        if enabled && !reduceTransparency && contrast != .increased {
+        if destination.glassOverride != false && !reduceTransparency && contrast != .increased {
             shape.fill(.clear)
-                .nativeGlassBackground(in: shape, windowBackdrop: true, followsLiquidGlassSetting: true,
+                .nativeGlassBackground(in: shape, legacyBehindWindowBlur: true,
                                        fallbackBorderWidth: DSBorderWidth.thin)
                 .overlay {
                     if SurfaceCompatibility.supportsLiquidGlass {

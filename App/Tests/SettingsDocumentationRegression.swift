@@ -8,6 +8,7 @@ enum SettingsDocumentationRegression {
     static let excluded: Set<SettingsTab> = [.general, .shortcuts, .permissions, .usage, .about]
 
     static func run() async throws {
+        SurfaceCompatibility.state.liquidGlassEnabled = !CommandLine.arguments.contains("--glass-off")
         let published: Set<String> = [
             "what-is-asky", "quick-start", "search", "web-and-terminal", "clipboard", "screenshot",
             "notepad", "snippets", "script-commands", "quick-actions", "ai", "models", "memory",
@@ -110,11 +111,26 @@ enum SettingsDocumentationRegression {
         }
         try await SettingsInteractionRegression.pause(200)
         verify(expanded: false)
+        host.displayIfNeeded()
+        CATransaction.flush()
+        let native = WindowSurface.usesNativeGlass(for: .control)
+        guard let root = host.layer else { preconditionFailure("Missing Settings header layer") }
+        func hasGlass(_ layer: CALayer, at frame: CGRect) -> Bool {
+            let name = String(describing: type(of: layer))
+            if (name.contains("Glass") || name.contains("SDF")) && layer.convert(layer.bounds, to: root) == frame {
+                return true
+            }
+            return layer.sublayers?.contains { hasGlass($0, at: frame) } == true
+        }
+        for probe in probes {
+            precondition(hasGlass(root, at: probe.frames["settings-documentation"]!) == native)
+        }
+        print("Documentation buttons: backdrop=\(WindowSurface.usesNativeGlass), nativeControls=\(native)")
         if let path = ProcessInfo.processInfo.environment["ASKY_SETTINGS_IMAGES"] {
             let bitmap = try OffscreenWindowRenderer.capture(window)
             let crop = CGRect(x: bitmap.pixelsWide - 336, y: 0, width: 336, height: bitmap.pixelsHigh)
             let image = NSBitmapImageRep(cgImage: bitmap.cgImage!.cropping(to: crop)!)
-            let material = SurfaceCompatibility.useLegacyMaterial ? "fallback" : "glass"
+            let material = native ? "glass" : "fallback"
             let file = "docs-\(scheme == .dark ? "dark" : "light")-\(material)@2x.png"
             try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: path).appending(path: file))
         }

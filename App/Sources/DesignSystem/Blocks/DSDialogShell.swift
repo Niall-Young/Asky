@@ -141,7 +141,7 @@ struct DSDialogMaterial: ViewModifier {
         switch surface {
         case .settings: content.modifier(SettingsDialogBackground())
         case .glass:
-            content.nativeGlassBackground(in: DSRadius.shape(DSRadius.xxl), followsLiquidGlassSetting: true)
+            content.nativeGlassBackground(in: DSRadius.shape(DSRadius.xxl), scope: .window)
                 .dsElevation(.floatingHUD)
         case .window: content
         }

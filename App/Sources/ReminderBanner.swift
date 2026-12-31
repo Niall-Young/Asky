@@ -597,7 +597,7 @@ struct ReminderBannerCard: View {
         .opacity(contentVisible ? 1 : 0)
         .frame(height: foldedHeight, alignment: .top)
         .clipped()
-        .nativeGlassBackground(in: shape, followsLiquidGlassSetting: true)
+        .nativeGlassBackground(in: shape, scope: .window)
         .onHover { inside in
             if !isDismissing { hovering = inside }
         }

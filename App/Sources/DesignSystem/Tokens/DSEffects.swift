@@ -55,10 +55,10 @@ extension View {
         case .subtleMaterial:
             background(.thinMaterial, in: shape)
         case .liquidGlassControl:
-            nativeGlassBackground(in: shape, interactive: true, followsLiquidGlassSetting: true,
+            nativeGlassBackground(in: shape, interactive: true,
                                   fallbackBorderWidth: DSBorderWidth.thin)
         case .liquidGlassMenu, .liquidGlassFloating:
-            nativeGlassBackground(in: shape, followsLiquidGlassSetting: true)
+            nativeGlassBackground(in: shape)
                 .dsElevation(style == .liquidGlassMenu ? .menu : .floatingHUD)
         }
     }

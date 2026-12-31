@@ -55,26 +55,31 @@ enum SurfaceCompatibility {
         return false
     }
 
-    /// Pre-26 systems, or Liquid Glass turned off in settings, use frosted blur on window
-    /// backdrop surfaces. In-window glass controls check `supportsLiquidGlass` directly so
-    /// turning the setting off only changes the backdrop layer.
-    static var useLegacyMaterial: Bool {
-        !supportsLiquidGlass || !state.liquidGlassEnabled
+    static var usesLegacyWindowMaterial: Bool {
+        !GlassScope.window.allowsGlass()
     }
 
-    /// Single source of truth for whether an in-window control renders native macOS 26
-    /// Liquid Glass (as opposed to legacy material or opaque accessibility fallback).
     static func usesNativeGlassControl(
-        followsLiquidGlassSetting: Bool = false,
         glassOverride: Bool? = nil,
         forceOpaque: Bool = false,
         reduceTransparency: Bool,
         contrast: ColorSchemeContrast
     ) -> Bool {
-        guard #available(macOS 26, *) else { return false }
-        if forceOpaque || reduceTransparency || contrast == .increased { return false }
-        if let glassOverride { return glassOverride && supportsLiquidGlass }
-        return followsLiquidGlassSetting ? !useLegacyMaterial : supportsLiquidGlass
+        !forceOpaque && !reduceTransparency && contrast != .increased
+            && GlassScope.control.allowsGlass(override: glassOverride)
+    }
+}
+
+/// A menu or toolbar is still a control when hosted in a separate AppKit panel.
+/// Only window backdrops observe the user preference. Storybook can preview
+/// either material locally, but can never enable glass on an unsupported OS.
+enum GlassScope {
+    case window, control
+
+    @MainActor func allowsGlass(override: Bool? = nil) -> Bool {
+        guard SurfaceCompatibility.supportsLiquidGlass else { return false }
+        if let override { return override }
+        return self == .control || SurfaceCompatibility.state.liquidGlassEnabled
     }
 }
 
@@ -163,8 +168,8 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
     var clear: Bool
     var glassOpacity: Double
     var forceOpaque: Bool
-    var windowBackdrop: Bool
-    var followsLiquidGlassSetting: Bool
+    var legacyBehindWindowBlur: Bool
+    var scope: GlassScope
     var matchesActiveAppearance: Bool
     var fallbackBorderWidth: CGFloat
     @Environment(\.matchesActiveGlassAppearance) private var inheritedMatchesActiveAppearance
@@ -174,12 +179,7 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
 
     private var opaque: Bool { forceOpaque || reduceTransparency || contrast == .increased }
     @Environment(\.dsGlassOverride) private var glassOverride
-    private var usesLegacyMaterial: Bool {
-        if let glassOverride { return !glassOverride || !SurfaceCompatibility.supportsLiquidGlass }
-        return (windowBackdrop || followsLiquidGlassSetting)
-            ? SurfaceCompatibility.useLegacyMaterial
-            : !SurfaceCompatibility.supportsLiquidGlass
-    }
+    private var usesLegacyMaterial: Bool { !scope.allowsGlass(override: glassOverride) }
     private var activeCompensation: Bool {
         (matchesActiveAppearance || inheritedMatchesActiveAppearance) && !opaque && !usesLegacyMaterial
     }
@@ -219,7 +219,7 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
                     Group {
                         if opaque {
                             shape.fill(SolidWindowPalette.windowBackground(scheme))
-                        } else if windowBackdrop {
+                        } else if legacyBehindWindowBlur {
                             ZStack {
                                 LegacyBackdropBlur(scheme: scheme)
                                 shape.fill(SolidWindowPalette.frostedWindowWash(scheme))
@@ -265,14 +265,14 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
 private struct LegacyFloatingShadow: ViewModifier {
     var radius: CGFloat
     var y: CGFloat
-    var followsLiquidGlassSetting: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dsGlassOverride) private var glassOverride
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var needsFallbackShadow: Bool {
         !SurfaceCompatibility.usesNativeGlassControl(
-            followsLiquidGlassSetting: followsLiquidGlassSetting,
+            glassOverride: glassOverride,
             reduceTransparency: reduceTransparency, contrast: contrast
         )
     }
@@ -295,20 +295,20 @@ private struct LegacyFloatingShadow: ViewModifier {
 extension View {
     func nativeGlassBackground<S: InsettableShape>(in shape: S, interactive: Bool = false,
                                                    clear: Bool = false, glassOpacity: Double = 1,
-                                                   forceOpaque: Bool = false, windowBackdrop: Bool = false,
-                                                   followsLiquidGlassSetting: Bool = false,
+                                                   forceOpaque: Bool = false, legacyBehindWindowBlur: Bool = false,
+                                                   scope: GlassScope = .control,
                                                    matchesActiveAppearance: Bool = false,
                                                    fallbackBorderWidth: CGFloat = 1) -> some View {
         modifier(NativeGlassBackground(shape: shape, interactive: interactive, clear: clear,
                                        glassOpacity: glassOpacity, forceOpaque: forceOpaque,
-                                       windowBackdrop: windowBackdrop,
-                                       followsLiquidGlassSetting: followsLiquidGlassSetting,
+                                       legacyBehindWindowBlur: legacyBehindWindowBlur,
+                                       scope: scope,
                                        matchesActiveAppearance: matchesActiveAppearance,
                                        fallbackBorderWidth: fallbackBorderWidth))
     }
 
-    func legacyFloatingShadow(radius: CGFloat = 16, y: CGFloat = 6, followsLiquidGlassSetting: Bool = false) -> some View {
-        modifier(LegacyFloatingShadow(radius: radius, y: y, followsLiquidGlassSetting: followsLiquidGlassSetting))
+    func legacyFloatingShadow(radius: CGFloat = 16, y: CGFloat = 6) -> some View {
+        modifier(LegacyFloatingShadow(radius: radius, y: y))
     }
 
     /// Unified interactive glass control surface:
@@ -320,7 +320,6 @@ extension View {
         clear: Bool = false,
         glassOpacity: Double = 1,
         forceOpaque: Bool = false,
-        followsLiquidGlassSetting: Bool = false,
         matchesActiveAppearance: Bool = false,
         illumination: Bool = true
     ) -> some View {
@@ -331,7 +330,6 @@ extension View {
                 clear: clear,
                 glassOpacity: glassOpacity,
                 forceOpaque: forceOpaque,
-                followsLiquidGlassSetting: followsLiquidGlassSetting,
                 matchesActiveAppearance: matchesActiveAppearance
             )
             .contentShape(.interaction, shape)
@@ -339,7 +337,6 @@ extension View {
                 in: shape,
                 illumination: illumination,
                 legacyOnly: true,
-                followsLiquidGlassSetting: followsLiquidGlassSetting,
                 forceOpaque: forceOpaque
             )
     }
@@ -433,34 +430,30 @@ struct GlassToolbarCapsule: ViewModifier {
     var verticalPadding: CGFloat = 0
     var hoveredIndex: Int? = nil
     var itemCount: Int = 0
-    var followsLiquidGlassSetting: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsGlassOverride) private var glassOverride
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
 
-    init(inset: CGFloat = 0, hoveredIndex: Int? = nil, itemCount: Int = 0,
-         followsLiquidGlassSetting: Bool = false) {
+    init(inset: CGFloat = 0, hoveredIndex: Int? = nil, itemCount: Int = 0) {
         self.horizontalPadding = inset
         self.verticalPadding = inset
         self.hoveredIndex = hoveredIndex
         self.itemCount = itemCount
-        self.followsLiquidGlassSetting = followsLiquidGlassSetting
     }
 
     init(horizontalPadding: CGFloat = 0, verticalPadding: CGFloat = 0,
-         hoveredIndex: Int? = nil, itemCount: Int = 0,
-         followsLiquidGlassSetting: Bool = false) {
+         hoveredIndex: Int? = nil, itemCount: Int = 0) {
         self.horizontalPadding = horizontalPadding
         self.verticalPadding = verticalPadding
         self.hoveredIndex = hoveredIndex
         self.itemCount = itemCount
-        self.followsLiquidGlassSetting = followsLiquidGlassSetting
     }
 
     private var usesNativeGlass: Bool {
         SurfaceCompatibility.usesNativeGlassControl(
-            followsLiquidGlassSetting: followsLiquidGlassSetting,
+            glassOverride: glassOverride,
             reduceTransparency: reduceTransparency,
             contrast: contrast
         )
@@ -473,7 +466,6 @@ struct GlassToolbarCapsule: ViewModifier {
             .padding(.vertical, verticalPadding)
             .interactiveGlassSurface(
                 in: shape,
-                followsLiquidGlassSetting: followsLiquidGlassSetting,
                 illumination: itemCount == 0
             )
             .overlay {
@@ -508,7 +500,6 @@ struct InteractiveGlassButtonStyle<S: InsettableShape>: ButtonStyle {
     var clear: Bool = false
     var glassOpacity: Double = 1
     var forceOpaque: Bool = false
-    var followsLiquidGlassSetting: Bool = false
     var matchesActiveAppearance: Bool = false
 
     func makeBody(configuration: Configuration) -> some View {
@@ -518,7 +509,6 @@ struct InteractiveGlassButtonStyle<S: InsettableShape>: ButtonStyle {
                 clear: clear,
                 glassOpacity: glassOpacity,
                 forceOpaque: forceOpaque,
-                followsLiquidGlassSetting: followsLiquidGlassSetting,
                 matchesActiveAppearance: matchesActiveAppearance
             )
             .buttonPressScale(configuration.isPressed)
@@ -527,14 +517,12 @@ struct InteractiveGlassButtonStyle<S: InsettableShape>: ButtonStyle {
 
 struct GlassCircleButtonStyle: ButtonStyle {
     var clear: Bool = false
-    var followsLiquidGlassSetting: Bool = false
     var matchesActiveAppearance: Bool = false
 
     func makeBody(configuration: Configuration) -> some View {
         InteractiveGlassButtonStyle(
             shape: Circle(),
             clear: clear,
-            followsLiquidGlassSetting: followsLiquidGlassSetting,
             matchesActiveAppearance: matchesActiveAppearance
         ).makeBody(configuration: configuration)
     }

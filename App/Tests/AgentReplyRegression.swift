@@ -7647,7 +7647,7 @@ enum AgentReplyRegression {
         }
         if CommandLine.arguments.contains("--macos14-checks") {
             precondition(SurfaceCompatibility.useMacOS14Compatibility)
-            precondition(SurfaceCompatibility.useLegacyMaterial)
+            precondition(SurfaceCompatibility.usesLegacyWindowMaterial)
             let id = try ConversationStore(app.store).create(title: "Compatibility regression")
             for index in 0..<24 {
                 try ConversationStore(app.store).append(conversationID: id,
@@ -9761,7 +9761,7 @@ enum AgentReplyRegression {
         // Scenario 1: AI chat window keeps its frosted backdrop and foreground Liquid Glass controls
         // regardless of whether the Liquid Glass setting is OFF or ON.
         app.preferences.liquidGlass = false
-        precondition(SurfaceCompatibility.useLegacyMaterial,
+        precondition(SurfaceCompatibility.usesLegacyWindowMaterial,
                      "Window backdrop should switch to legacy frosted material when Liquid Glass setting is OFF")
         precondition(!WindowSurface.usesNativeGlass,
                      "WindowSurface.usesNativeGlass should be false when Liquid Glass setting is OFF")

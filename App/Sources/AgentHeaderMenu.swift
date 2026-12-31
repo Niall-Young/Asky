@@ -52,6 +52,7 @@ struct AgentHeaderMenu: View {
     @State private var focusedIndex: Int?
     @State private var menuAnchor = HeaderMenuAnchor()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsGlassOverride) private var glassOverride
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -74,6 +75,7 @@ struct AgentHeaderMenu: View {
 
     private var useNativeLiquidGlass: Bool {
         SurfaceCompatibility.usesNativeGlassControl(
+            glassOverride: glassOverride,
             reduceTransparency: reduceTransparency,
             contrast: contrast
         )

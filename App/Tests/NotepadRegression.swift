@@ -1252,11 +1252,15 @@ enum NotepadRegression {
     private static func checkChrome(app: AppModel) async throws {
         var shots: [NSBitmapImageRep] = []
         let original = SurfaceCompatibility.state.liquidGlassEnabled
+        let originalAppearance = NSApp.appearance
         defer {
+            NSApp.appearance = originalAppearance
             WindowChromeMeasurement.record = nil
             SurfaceCompatibility.state.liquidGlassEnabled = original
         }
         for scheme in [ColorScheme.light, .dark] {
+            // Resolve both SwiftUI icon colors before creating the two window hosts.
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             for glass in [false, true] {
                 SurfaceCompatibility.state.liquidGlassEnabled = glass
                 var frames: [String: CGRect] = [:]
@@ -1372,7 +1376,7 @@ enum NotepadRegression {
                                 blur.spec.bottomFadeHeight == (bottomActive ? insets.bottom : 0),
                                 "Gradient and progressive blur must follow the exposed edges at \(y): \(blur.spec)")
                 }
-                print("Notes chrome passed \(scheme), glass=\(glass), native=\(WindowSurface.usesNativeGlass), buttons=\(buttons.count)")
+                print("Notes chrome passed \(scheme), glass=\(glass), nativeControls=\(WindowSurface.usesNativeGlass(for: .control)), buttons=\(buttons.count)")
             }
         }
         try saveChromeAudit(shots)
@@ -1796,7 +1800,7 @@ enum NotepadRegression {
                     try await Task.sleep(for: .milliseconds(250))
                     let menu = SettingsMoreMenuPresenter.shared.activeOverlay
                     try require(menu?.window === renderWindow && menu?.model.placement.expandsUpward == true &&
-                                menu?.model.followsLiquidGlassSetting == true && menu?.model.menuRows == AgentMenuLayout.rows,
+                                menu?.model.menuRows == AgentMenuLayout.rows,
                                 "List choices must open upward inside the note")
                     menu?.model.moveHighlight(delta: 1)
                     try require(menu?.model.highlightedID == 0, "Keyboard navigation must start with the first list")

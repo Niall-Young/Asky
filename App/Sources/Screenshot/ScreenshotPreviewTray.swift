@@ -254,7 +254,6 @@ private struct ScreenshotPreviewCardView: View {
                         .padding(.vertical, 3)
                         .nativeGlassBackground(
                             in: DSRadius.shape(DSRadius.md),
-                            followsLiquidGlassSetting: true,
                             matchesActiveAppearance: true
                         )
 
@@ -280,7 +279,6 @@ private struct ScreenshotPreviewCardView: View {
             .padding(ScreenshotBarMetrics.hoverBar.inset)
             .interactiveGlassSurface(
                 in: ScreenshotBarMetrics.hoverBar.shape,
-                followsLiquidGlassSetting: true,
                 matchesActiveAppearance: true,
                 illumination: false
             )
@@ -317,7 +315,6 @@ private struct PreviewCardCloseButton: View {
                 .frame(width: 24, height: 24)
                 .interactiveGlassSurface(
                     in: DSRadius.shape(DSRadius.md),
-                    followsLiquidGlassSetting: true,
                     matchesActiveAppearance: true
                 )
         }
