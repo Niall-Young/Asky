@@ -5,7 +5,6 @@ struct RecommendedShortcutsBanner: View {
     @State private var pending: RecommendedShortcuts?
 
     var body: some View {
-        let applied = RecommendedShortcuts(in: app.preferences).isApplied
         DSFormCardBlock {
             HStack(spacing: DSSpacing.md) {
                 Image("ShortcutsPresetBanner")
@@ -22,8 +21,8 @@ struct RecommendedShortcutsBanner: View {
                         .dsTextStyle(.caption, color: DSColor.Text.secondary)
                 }
                 .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                DSButton(title: applied ? L10n.text("已应用") : L10n.text("一键应用")) { apply() }
-                    .fixedSize().disabled(applied || pending != nil)
+                DSButton(title: L10n.text("一键应用")) { apply() }
+                    .fixedSize().disabled(pending != nil)
                     .dsActionProbe("apply-recommended-shortcuts") { apply() }
                     .accessibilityIdentifier("apply-recommended-shortcuts")
             }
@@ -39,6 +38,14 @@ struct RecommendedShortcutsBanner: View {
     }
 
     private func apply(confirming plan: RecommendedShortcuts? = nil) {
+        #if DEBUG
+        if app.settingsRouter.shortcutBannerPreview != .off {
+            guard app.settingsRouter.shortcutBannerPreview == .active else { return }
+            app.settingsRouter.shortcutBannerPreview = .completed
+            app.settingsToast.showSuccess(L10n.text("已应用推荐快捷键"))
+            return
+        }
+        #endif
         switch app.shortcutCoordinator.applyRecommendedShortcuts(confirming: plan) {
         case .confirm(let changes): pending = changes
         case .applied: app.settingsToast.showSuccess(L10n.text("已应用推荐快捷键"))

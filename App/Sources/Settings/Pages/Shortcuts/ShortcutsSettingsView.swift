@@ -23,6 +23,7 @@ struct ShortcutsSettingsView: View {
 
     private var coordinator: ShortcutCoordinator { app.shortcutCoordinator }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State var query = ""
     @State private var categories = Set<String>()
     @State private var filter = SettingsListMenu()
@@ -33,8 +34,20 @@ struct ShortcutsSettingsView: View {
     @State private var applications: [LauncherCatalogItem] = []
     @State private var resolvedPaths: [String: String] = [:]
 
+    private var showsRecommendations: Bool {
+        #if DEBUG
+        switch app.settingsRouter.shortcutBannerPreview {
+        case .active: return true
+        case .completed: return false
+        case .off: break
+        }
+        #endif
+        return !RecommendedShortcuts(in: app.preferences).isApplied
+    }
+
     var body: some View {
         @Bindable var router = app.settingsRouter
+        let showBanner = showsRecommendations
         SettingsPageScaffold(tab: .shortcuts,
             search: .init(query: $query, prompt: L10n.text("搜索指令或名称"), identifier: "shortcut-search"),
             iconAction: .init(image: Image(systemName: "line.3.horizontal.decrease"),
@@ -43,11 +56,14 @@ struct ShortcutsSettingsView: View {
             ScrollViewReader { proxy in
                 SettingsPageScrollView(horizontalPadding: DSSpacing.lg) {
                     let search = SettingsCommandSearch(query)
-                    if search.term.isEmpty && categories.isEmpty {
+                    if showBanner && search.term.isEmpty && categories.isEmpty {
                         RecommendedShortcutsBanner(app: app)
+                            .id("apply-recommended-shortcuts")
+                            .transition(.opacity)
                     }
                     sections(search)
                 }
+                .animation(reduceMotion ? nil : DSSizing.disclosure, value: showBanner)
                 .environment(\.settingsScrollProxy, proxy)
                 .task(id: router.highlightNonce) {
                     guard let target = router.highlightTargetID else { return }
@@ -57,6 +73,11 @@ struct ShortcutsSettingsView: View {
                 }
             }
         }
+        #if DEBUG
+        .onChange(of: RecommendedShortcuts(in: app.preferences)) { _, _ in
+            if router.shortcutBannerPreview == .completed { router.shortcutBannerPreview = .off }
+        }
+        #endif
         .onChange(of: query) { _, _ in searchCollapsed.removeAll() }
         .environment(\.isShortcutsSettingsPage, true)
         .task(id: needsApps ? app.applicationIndexRevision : nil) {

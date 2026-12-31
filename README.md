@@ -107,7 +107,7 @@ brew install --cask niall-young/asky/asky
 
 ### 常用快捷键与指令
 
-新安装时仅预设 `⌥Space` 唤起启动器。打开「设置 › 快捷键」，点「一键应用」即可配置下表中的剪贴板历史、AI 对话、记事本和搜索窗口快捷键，以及语音输入 `⌃⇧Space`。替换已有键位前会请求确认。升级保留原配置，停用的功能仍保持关闭。
+新安装时仅预设 `⌥Space` 唤起启动器。打开「设置 › 快捷键」，点「一键应用」即可配置下表中的剪贴板历史、AI 对话、记事本和搜索窗口快捷键，以及语音输入 `⌃⇧Space`。替换已有键位前会请求确认。五项键位都与推荐值一致时，横幅自动收起。升级保留原配置，停用的功能仍保持关闭。
 
 | 功能 | 快捷键与指令 |
 | --- | --- |
@@ -269,7 +269,7 @@ In the room editor in Settings or `wm`, choose **Add** to search by app name or 
 
 ### Shortcuts & Commands
 
-New installations bind only `⌥Space` globally to open the launcher. In **Settings › Shortcuts**, click **Apply** to set the shortcuts below for Clipboard History, AI Chat, Notepad and Window Search, plus `⌃⇧Space` for Voice Input. Asky asks before replacing existing bindings. Upgrades preserve your shortcuts, and disabled features stay off.
+New installations bind only `⌥Space` globally to open the launcher. In **Settings › Shortcuts**, click **Apply** to set the shortcuts below for Clipboard History, AI Chat, Notepad and Window Search, plus `⌃⇧Space` for Voice Input. Asky asks before replacing existing bindings. The banner disappears once all five shortcuts match the recommendations. Upgrades preserve your shortcuts, and disabled features stay off.
 
 | Feature | Shortcuts and aliases |
 | --- | --- |

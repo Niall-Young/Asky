@@ -98,26 +98,30 @@ extension LocalShortcutsRegression {
         app.preferences.snippetsEnabled = false
         precondition(coordinator.applyRecommendedShortcuts() == .applied)
         precondition(!app.preferences.snippetsEnabled && app.preferences.snippetsHotKey == occupied.snippetsHotKey)
-        try await checkShortcutBanner(app, custom: custom)
+        try await checkShortcutBanner(app, legacy: legacy, custom: custom)
         precondition(Keychain.systemOperationCount == 0 && !NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
         print("PASS preset, upgrade, persistence, conflicts, confirmation, isActive=false, Keychain.systemOperationCount=0")
     }
 
-    private static func checkShortcutBanner(_ app: AppModel, custom: LauncherActionShortcut) async throws {
+    private static func checkShortcutBanner(_ app: AppModel, legacy: SettingsPreferences,
+                                            custom: LauncherActionShortcut) async throws {
         let size = CGSize(width: SettingsMetrics.detailMinimumWidth, height: SettingsMetrics.windowInitialSize.height)
         for language in ["zh-Hans", "zh-Hant", "en", "ja", "ko", "es", "fr", "pt"] {
             let bundle = Bundle(url: Bundle.main.url(forResource: language, withExtension: "lproj")!)!
             func width(_ key: String, _ token: DSTypography.Token) -> CGFloat {
                 ceil((L10n.text(key, bundle: bundle) as NSString).size(withAttributes: [.font: token.font]).width)
             }
-            let button = max(width("一键应用", .button), width("已应用", .button)) + 2 * DSSpacing.buttonInset
+            let button = width("一键应用", .button) + 2 * DSSpacing.buttonInset
             let copy = max(width("一键应用推荐快捷键", .bannerTitle), width("为五项常用功能设置快捷键，省去逐条录制", .caption))
             let available = size.width - 2 * DSSpacing.lg - 3 * DSSpacing.sm - 84 - 2 * DSSpacing.md - button
             precondition(copy <= available, "Truncated banner for \(language): \(copy) > \(available)")
         }
         print("PASS single-line banner labels in 8 locales")
         for appearance in ["light", "dark"] {
-            app.preferences = SettingsPreferences()
+            let button = "apply-recommended-shortcuts"
+            let router = app.settingsRouter
+            router.selectTab(.shortcuts)
+            app.preferences = legacy
             app.settingsToast.dismiss()
             let window = SettingsEditingWindow(contentRect: CGRect(origin: .zero, size: size),
                                                styleMask: .borderless, backing: .buffered, defer: false)
@@ -149,31 +153,58 @@ extension LocalShortcutsRegression {
                 precondition(!NSApp.isActive && !window.isVisible && Keychain.systemOperationCount == 0)
             }
             try await settle()
-            let image = try OffscreenWindowRenderer.capture(window)
-            if let path = ProcessInfo.processInfo.environment["ASKY_SHORTCUT_IMAGES"] {
-                let url = URL(filePath: path).appending(path: "shortcuts-banner-preview-\(appearance)@2x.png")
+            precondition(probe.actions[button] == nil && probe.mounts[button] == nil)
+            app.preferences = SettingsPreferences()
+            try await settle()
+            func capture(_ state: String) throws {
+                guard let path = ProcessInfo.processInfo.environment["ASKY_SHORTCUT_IMAGES"] else { return }
+                let image = try OffscreenWindowRenderer.capture(window)
+                let url = URL(filePath: path).appending(path: "shortcuts-banner-\(state)-\(appearance)@2x.png")
                 try image.representation(using: .png, properties: [:])!.write(to: url)
             }
+            try capture("preview")
             guard let banner = cards.last(where: { $0.height == 66 }),
                   let next = cards.last(where: { $0.height == 92 }) else { fatalError("Missing cards \(cards)") }
             precondition(banner.minX == 16 && size.width - banner.maxX == 16 &&
                          next.minX == banner.minX && next.maxX == banner.maxX, "\(cards)")
             print("PASS \(appearance) banner \(banner), next \(next), delta X = 0 pt")
-            let button = "apply-recommended-shortcuts"
-            let click = probe.actions[button]!
-            let initialWidth = probe.frames[button]!.width
-            click()
+            probe.actions[button]!()
             try await settle()
-            let appliedLabel = L10n.text("已应用") as NSString
-            let appliedWidth = appliedLabel.size(withAttributes: [.font: DSTypography.Token.button.font]).width
-            precondition(abs(probe.frames[button]!.width - appliedWidth - 2 * DSSpacing.buttonInset) <= 1)
             precondition(RecommendedShortcuts(in: app.preferences).isApplied && app.settingsToast.current?.kind == .success)
-            app.settingsToast.dismiss()
+            precondition(probe.actions[button] == nil && cards.last(where: { $0.height == 92 })?.minY == banner.minY,
+                         "Applied banner should leave no gap: \(cards.suffix(6))")
+            try capture("applied")
+
+            func simulateApply() async throws {
+                app.settingsToast.dismiss()
+                let before = app.preferences
+                let raw = app.store.setting(SettingsPreferences.key)
+                let revision = app.store.settingsRevision
+                router.shortcutBannerPreview = .active
+                try await settle()
+                probe.actions[button]!()
+                try await settle()
+                precondition(probe.actions[button] == nil && router.shortcutBannerPreview == .completed)
+                precondition(app.settingsToast.current?.kind == .success &&
+                             app.settingsToast.current?.message == L10n.text("已应用推荐快捷键"))
+                precondition(app.preferences == before && app.store.settingsRevision == revision &&
+                             app.store.setting(SettingsPreferences.key) == raw)
+                app.settingsToast.dismiss()
+            }
+            try await simulateApply()
+            app.shortcutCoordinator.clearGlobal(.agent)
+            try await settle()
+            precondition(router.shortcutBannerPreview == .off && probe.actions[button] != nil)
             GlobalHotKeySlot.agent.write(custom, into: &app.preferences)
             try await settle()
-            precondition(probe.frames[button]!.width == initialWidth)
+            try await simulateApply()
+            router.selectTab(.general)
+            router.selectTab(.shortcuts)
+            try await settle()
+            precondition(router.shortcutBannerPreview == .off && probe.actions[button] != nil)
+            print("PASS \(appearance) hide, restore, repeated preview and unchanged stored preferences")
             for index in [1, 0] {
-                click()
+                probe.actions[button]!()
                 try await settle()
                 guard let dialog = presenter.activeOverlay(in: window), dialog.buttonCount == 2,
                       let action = dialog.button(at: index) else { fatalError("Missing shortcut confirmation") }
@@ -189,6 +220,9 @@ extension LocalShortcutsRegression {
                     precondition(app.preferences.agentHotKey == custom && app.settingsToast.current == nil)
                 } else {
                     precondition(RecommendedShortcuts(in: app.preferences).isApplied && app.settingsToast.current?.kind == .success)
+                    // The confirmation closes before the banner starts its own transition.
+                    try await settle()
+                    precondition(probe.actions[button] == nil, "Banner still mounted after confirming")
                 }
             }
         }

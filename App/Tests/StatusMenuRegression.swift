@@ -63,7 +63,9 @@ enum StatusMenuRegression {
         #if DEBUG
         expected.append(("Design System (设计系统画廊)", "openDesignSystemStorybook"))
         expected += [("预览提醒卡片", "previewReminderBanner"), ("预览欢迎引导", "previewOnboarding")]
+        expected.append(("预览未应用推荐快捷键横幅", "toggleShortcutBannerPreview"))
         #else
+        precondition(!delegate.responds(to: NSSelectorFromString("toggleShortcutBannerPreview")))
         precondition(!delegate.responds(to: NSSelectorFromString("openDesignSystemStorybook")))
         precondition(!delegate.responds(to: NSSelectorFromString("previewOnboarding")))
         #endif
@@ -82,6 +84,23 @@ enum StatusMenuRegression {
         launcher.execute(StorybookWindow.launcherResult, action: .open)
         precondition(requests == 2 && gallery.window == nil && !NSApp.isActive)
         gallery.onWillOpen = nil
+
+        delegate.configureReopenTest(model: app, launcher: LauncherController(model: launcher),
+                                     settings: SettingsWindowController(app: app))
+        let preview = menu.indexOfItem(withTarget: delegate, andAction: NSSelectorFromString("toggleShortcutBannerPreview"))
+        let revision = app.store.settingsRevision
+        var opened = 0
+        app.onOpenSettings = { opened += 1 }
+        menu.performActionForItem(at: preview)
+        delegate.menuNeedsUpdate(menu)
+        precondition(opened == 1 && menu.items[preview].state == .on && app.settingsRouter.selectedTab == .shortcuts)
+        precondition(app.settingsRouter.shortcutBannerPreview == .active &&
+                     app.settingsRouter.highlightTargetID == "apply-recommended-shortcuts")
+        menu.performActionForItem(at: preview)
+        delegate.menuNeedsUpdate(menu)
+        precondition(opened == 1 && menu.items[preview].state == .off && app.settingsRouter.shortcutBannerPreview == .off)
+        precondition(app.store.settingsRevision == revision && !NSApp.isActive)
+        app.onOpenSettings = nil
         #endif
         let items = menu.items
         let approval = items[8].submenu!
