@@ -50,15 +50,15 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
             if oldValue != placeholderColor { needsDisplay = true }
         }
     }
-    var editorTextColor: NSColor { ThemeColor.kText.nsColor(for: editorScheme) }
+    var editorTextColor: NSColor { NSColor(DSColor.Text.primary) }
 
-    static let typography = MarkdownTextStyle(fontSize: 14)
-    static let editorFont = NSFont.systemFont(ofSize: typography.fontSize, weight: .regular)
-    static let verticalInset: CGFloat = 14
-    static let maxContentWidth: CGFloat = 680
+    static let typography = MarkdownTextStyle(fontSize: DSTypography.Token.body.fontSize)
+    static let editorFont = DSTypography.Token.body.font
+    static let verticalInset = DSSpacing.sm
+    static let maxContentWidth = DSSizing.readingWidth
 
     static func horizontalInset(for viewportWidth: CGFloat, lineFragmentPadding: CGFloat) -> CGFloat {
-        let margin = max(NotepadLayout.headerControlInset, floor((viewportWidth - maxContentWidth) / 2))
+        let margin = max(NotepadLayout.readingInset, floor((viewportWidth - maxContentWidth) / 2))
         return max(0, margin - lineFragmentPadding)
     }
 
@@ -75,7 +75,7 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
     }
 
     func baseAttributes() -> [NSAttributedString.Key: Any] {
-        let paragraph = Self.typography.paragraph()
+        let paragraph = NotepadMarkdown.paragraph()
         paragraph.paragraphSpacing = NotepadMarkdown.bodyParagraphSpacing
         return [
             .font: Self.editorFont,
@@ -618,7 +618,7 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
                           height: max(24, bounds.height - origin.y * 2))
         SafeCoreTextDrawing.drawWrappedText(
             placeholderText, in: ctx, rect: rect, font: drawFont,
-            color: placeholderColor.cgColor, paragraphStyle: Self.typography.paragraph(), flipped: true
+            color: placeholderColor.cgColor, paragraphStyle: NotepadMarkdown.paragraph(), flipped: true
         )
     }
 
@@ -693,7 +693,7 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
                 )
                 if let gradient = NotepadMarkdown.quoteGradient(for: editorScheme) {
                     ctx.saveGState()
-                    NotepadLayoutManager.rightRoundedPath(in: bgRect, radius: 6).addClip()
+                    NotepadLayoutManager.rightRoundedPath(in: bgRect, radius: DSRadius.sm).addClip()
                     gradient.draw(in: bgRect, angle: 0)
                     ctx.restoreGState()
                 }
@@ -721,7 +721,7 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
                     width: max(0, container.containerSize.width - 2 * padding),
                     height: bottom - top
                 )
-                ThemeColor.kBackgroundNeutral.nsColor(for: editorScheme).setFill()
+                NSColor(DSColor.Surface.controlFill).setFill()
                 NSBezierPath(roundedRect: rect, xRadius: MarkdownTextStyle.blockRadius, yRadius: MarkdownTextStyle.blockRadius).fill()
             }
         default:
@@ -1972,7 +1972,7 @@ struct NotepadEditorView: NSViewRepresentable {
         textView.placeholderText = placeholder
         textView.editorScheme = colorScheme
         textView.editorContrast = contrast
-        textView.placeholderColor = ThemeColor.kTextSubtlest.nsColor(for: colorScheme)
+        textView.placeholderColor = NSColor(DSColor.Text.placeholder)
         textView.replaceEntireDocument(text)
 
         scrollView.documentView = textView
@@ -2007,7 +2007,7 @@ struct NotepadEditorView: NSViewRepresentable {
             textView.editorScheme = colorScheme
         }
         textView.editorContrast = contrast
-        textView.placeholderColor = ThemeColor.kTextSubtlest.nsColor(for: colorScheme)
+        textView.placeholderColor = NSColor(DSColor.Text.placeholder)
 
         if context.coordinator.lastDocumentNonce != documentNonce {
             context.coordinator.lastDocumentNonce = documentNonce

@@ -242,12 +242,16 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
 private struct LegacyFloatingShadow: ViewModifier {
     var radius: CGFloat
     var y: CGFloat
+    var followsLiquidGlassSetting: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var needsFallbackShadow: Bool {
-        !SurfaceCompatibility.supportsLiquidGlass || reduceTransparency || contrast == .increased
+        !SurfaceCompatibility.usesNativeGlassControl(
+            followsLiquidGlassSetting: followsLiquidGlassSetting,
+            reduceTransparency: reduceTransparency, contrast: contrast
+        )
     }
 
     @ViewBuilder
@@ -280,8 +284,8 @@ extension View {
                                        fallbackBorderWidth: fallbackBorderWidth))
     }
 
-    func legacyFloatingShadow(radius: CGFloat = 16, y: CGFloat = 6) -> some View {
-        modifier(LegacyFloatingShadow(radius: radius, y: y))
+    func legacyFloatingShadow(radius: CGFloat = 16, y: CGFloat = 6, followsLiquidGlassSetting: Bool = false) -> some View {
+        modifier(LegacyFloatingShadow(radius: radius, y: y, followsLiquidGlassSetting: followsLiquidGlassSetting))
     }
 
     /// Unified interactive glass control surface:
@@ -440,7 +444,7 @@ struct GlassToolbarCapsule: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let shape = Capsule(style: .circular)
+        let shape = DSRadius.floatingToolbar
         content
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)

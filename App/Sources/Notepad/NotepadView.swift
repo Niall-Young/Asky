@@ -1,7 +1,29 @@
 import AppKit
 import Contracts
 import SwiftUI
-import Theme
+
+#if DEBUG
+@MainActor
+enum NotepadChromeMeasurement {
+    static var record: ((String, CGRect) -> Void)?
+}
+#endif
+
+private extension View {
+    @ViewBuilder func measureNotepadChrome(_ part: String) -> some View {
+        #if DEBUG
+        if let record = NotepadChromeMeasurement.record {
+            onGeometryChange(for: CGRect.self) { $0.frame(in: .named("notepad-window")) } action: {
+                record(part, $0)
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
 
 struct NotepadView: View {
     @Bindable var model: NotepadModel
@@ -10,7 +32,6 @@ struct NotepadView: View {
     @State private var headerHovered: Int?
     @State private var styleHovered: Int?
     @State private var insertHovered: Int?
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pickerAnimation: Animation? {
@@ -19,11 +40,10 @@ struct NotepadView: View {
     }
 
     var body: some View {
-        let surface = RoundedRectangle(cornerRadius: NotepadWindowController.cornerRadius, style: .circular)
         ZStack {
             if model.showingPostDeleteEmptyState {
                 SearchEmptyState(title: L10n.text("暂无笔记", table: .notepad), symbol: .notepad)
-                    .padding(.vertical, Self.headerInset)
+                    .padding(.vertical, NotepadLayout.editorInset)
             } else {
                 NotepadEditorView(
                     text: model.draftText,
@@ -32,8 +52,8 @@ struct NotepadView: View {
                     allowsAutoFocus: model.picker == nil,
                     formatRequest: model.pendingFormatAction,
                     images: model.images,
-                    topInset: Self.headerInset,
-                    bottomInset: Self.footerInset,
+                    topInset: NotepadLayout.editorInset,
+                    bottomInset: NotepadLayout.editorInset,
                     onReady: { [weak model] editor in
                         model?.editor = editor
                         editor.blockControls.onCopied = {
@@ -50,6 +70,7 @@ struct NotepadView: View {
         .overlay(alignment: .bottom) {
             if !model.showingPostDeleteEmptyState {
                 formattingBar
+                    .measureNotepadChrome("format")
                     .padding(.horizontal, NotepadLayout.headerControlInset)
                     .padding(.bottom, NotepadLayout.headerControlInset)
                     .frame(maxWidth: .infinity, minHeight: NotepadLayout.headerControlSize + NotepadLayout.headerControlInset, alignment: .bottom)
@@ -70,7 +91,7 @@ struct NotepadView: View {
                 ZStack {
                     if let picker = model.picker {
                         (picker == .notes
-                            ? ThemeColor.kBackground.color(for: scheme, opaque: true).opacity(0.6)
+                            ? DSColor.Overlay.scrim
                             : Color.clear)
                             .contentShape(.rect)
                             .onTapGesture { model.closePicker() }
@@ -118,7 +139,7 @@ struct NotepadView: View {
                     ClipboardStatusToast(message: toast.message, kind: toast.kind)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("notepad-status-toast")
-                        .padding(.top, Self.headerInset + 10)
+                        .padding(.top, NotepadLayout.editorInset + 10)
                         .padding(.horizontal, 24)
                         .transition(
                             reduceMotion
@@ -134,30 +155,30 @@ struct NotepadView: View {
                 value: model.toast
             )
         }
-        .clipShape(surface)
-        .frostedWindowBackground(in: surface)
+        .coordinateSpace(name: "notepad-window")
+        .clipShape(NotepadLayout.surface)
+        .frostedWindowBackground(in: NotepadLayout.surface)
     }
 
-    static func actionsMenuFrame(in size: CGSize, count: Int) -> CGRect {
-        NotepadPicker.actionsFrame(in: size, count: count)
+    static func actionsMenuFrame(in size: CGSize, actions: [NotepadAction], pinned: Bool) -> CGRect {
+        NotepadPicker.actionsFrame(in: size, actions: actions, pinned: pinned)
     }
-
-    static let headerInset: CGFloat = NotepadLayout.headerControlInset + NotepadLayout.headerControlSize + 12
-    private static let footerInset: CGFloat = NotepadLayout.headerControlInset + NotepadLayout.headerControlSize + 12
 
     private var header: some View {
         HStack(alignment: .top, spacing: 0) {
             headerMenuButton
+                .measureNotepadChrome("menu")
                 .padding(.top, NotepadLayout.headerControlInset)
                 .padding(.leading, NotepadLayout.headerControlInset)
             WindowSnapDragArea(placement: nil)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
             headerActions
+                .measureNotepadChrome("actions")
                 .padding(.top, NotepadLayout.headerControlInset)
                 .padding(.trailing, NotepadLayout.headerControlInset)
         }
-        .frame(height: Self.headerInset, alignment: .top)
+        .frame(height: NotepadLayout.editorInset, alignment: .top)
         .background(NotepadWindowDragStrip())
     }
 
@@ -192,11 +213,11 @@ struct NotepadView: View {
                               close()
                           })
         }
-        .modifier(GlassToolbarCapsule(hoveredIndex: headerHovered, itemCount: 3))
+        .modifier(GlassToolbarCapsule(hoveredIndex: headerHovered, itemCount: 3, followsLiquidGlassSetting: true))
     }
 
     private var formattingBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: DSSpacing.sm) {
             HStack(spacing: 0) {
                 formatButton("hashtag", .heading, L10n.text("标题", table: .notepad) + "  ⇧⌘H / ⌘1–3",
                              index: 0, hovered: $styleHovered)
@@ -207,7 +228,8 @@ struct NotepadView: View {
                 formatButton("strikethrough", .strikethrough, L10n.text("删除线", table: .notepad) + "  ⇧⌘X",
                              index: 3, hovered: $styleHovered)
             }
-            .modifier(GlassToolbarCapsule(horizontalPadding: 4, hoveredIndex: styleHovered, itemCount: 4))
+            .modifier(GlassToolbarCapsule(horizontalPadding: DSSpacing.xs, hoveredIndex: styleHovered,
+                                          itemCount: 4, followsLiquidGlassSetting: true))
             HStack(spacing: 0) {
                 NotepadButton(symbol: "photo", tooltip: L10n.text("插入图片", table: .notepad),
                               identifier: "notepad-insert-image", role: .format,
@@ -221,7 +243,8 @@ struct NotepadView: View {
                 formatButton("text.token", .codeBlock, L10n.text("代码块", table: .notepad) + "  ⌥⌘C",
                              index: 3, hovered: $insertHovered)
             }
-            .modifier(GlassToolbarCapsule(horizontalPadding: 4, hoveredIndex: insertHovered, itemCount: 4))
+            .modifier(GlassToolbarCapsule(horizontalPadding: DSSpacing.xs, hoveredIndex: insertHovered,
+                                          itemCount: 4, followsLiquidGlassSetting: true))
             NotepadListMenuButton(
                 title: L10n.text("列表", table: .notepad),
                 icon: Self.listIcon,
@@ -294,8 +317,8 @@ private struct NotepadListMenuButton: View {
             items: items,
             triggerIcon: icon,
             triggerIdentifier: "notepad-format-list-menu",
-            menuRows: .compact,
-            aboveTriggerGap: 8
+            aboveTriggerGap: DSSpacing.sm,
+            followsLiquidGlassSetting: true
         )
         .environment(\.settingsMoreMenuMotion, .quick)
         .onHover { inside in
@@ -331,18 +354,16 @@ private struct NotepadButton: View {
     private var iconSize: CGFloat { role == .standard ? 20 : 16 }
     private var buttonWidth: CGFloat { role == .standard ? NotepadLayout.headerControlSize : 28 }
 
-    private var tint: ThemeColor { .kIcon }
-
     var body: some View {
         Button(action: action) {
             if circular {
                 Image(mingCute: symbol, size: iconSize)
-                    .foregroundStyle(tint)
+                    .foregroundStyle(DSColor.Icon.primary)
                     .frame(width: buttonWidth, height: NotepadLayout.headerControlSize)
-                    .interactiveGlassSurface(in: Circle())
+                    .interactiveGlassSurface(in: Circle(), followsLiquidGlassSetting: true)
             } else {
                 Image(mingCute: symbol, size: iconSize)
-                    .foregroundStyle(tint)
+                    .foregroundStyle(DSColor.Icon.primary)
                     .frame(width: buttonWidth, height: NotepadLayout.headerControlSize)
                     .contentShape(Rectangle())
             }
@@ -364,38 +385,6 @@ private struct NotepadButton: View {
             return NoteTip(anchor: anchor, text: parts[0], shortcut: parts.count > 1 ? parts[1] : nil)
         }
         .accessibilityLabel(tooltip)
-        .accessibilityIdentifier(identifier)
-    }
-}
-
-private struct NotepadPrimaryPillButton: View {
-    let title: String
-    let identifier: String
-    let action: () -> Void
-
-    @State private var hovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(ThemeColor.kText)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(hovered ? ThemeColor.kBackgroundNeutralHover : ThemeColor.kBackgroundNeutral)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(ThemeColor.kBorder, lineWidth: 1)
-                )
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.pressScale)
-        .onHover { hovered = $0 }
         .accessibilityIdentifier(identifier)
     }
 }
@@ -422,8 +411,8 @@ private struct NotepadPickerMorph: Transition {
         content
             .frame(width: rect.width, height: rect.height)
             .clipShape(surface)
-            .nativeGlassBackground(in: surface)
-            .legacyFloatingShadow(radius: 16, y: 6)
+            .nativeGlassBackground(in: surface, followsLiquidGlassSetting: true)
+            .legacyFloatingShadow(followsLiquidGlassSetting: true)
             .opacity(phase.isIdentity ? 1 : 0)
             .position(x: rect.midX, y: rect.midY)
     }
@@ -445,20 +434,30 @@ private struct NotepadPicker: View {
         actions = picker == .actions ? model.filteredActions : []
     }
 
-    static func actionsFrame(in size: CGSize, count: Int) -> CGRect {
+    static func actionsFrame(in size: CGSize, actions: [NotepadAction], pinned: Bool) -> CGRect {
         let inset = NotepadLayout.headerControlInset
         let available = max(0, size.height - inset * 2)
-        let width = max(0, min(248, size.width - inset * 2))
-        let filteredHeight = SettingsChoiceLayout.searchHeaderTotalHeight + max(78, CGFloat(count) * 36 + 30)
+        // Measure the unfiltered set so typing never moves the search field or keycaps.
+        let entries = NotepadAction.allCases.enumerated().map { index, action in
+            let title = action.title(pinned: pinned)
+            return SettingsMoreMenuEntry(id: index, kind: .action(title: title, disabled: false, handler: {}),
+                                         icon: action.icon, shortcut: action.shortcut)
+        }
+        let naturalWidth = SettingsMoreMenuPlacement.contentSize(entries: entries).width
+        let width = max(0, min(naturalWidth, SettingsChoiceLayout.maxMenuWidth, size.width - inset * 2))
+        let rows = CGFloat(actions.count) * AgentMenuLayout.rowHeight
+        let divider = actions.dropFirst().contains(.find) ? SettingsMoreMenuLayout.dividerRowHeight : 0
+        let content = actions.isEmpty ? NotepadListRow.height : rows + divider
+        let filteredHeight = SettingsChoiceLayout.searchHeaderTotalHeight + content + 2 * AgentMenuLayout.padding
         return CGRect(x: inset, y: inset, width: width, height: min(available, filteredHeight))
     }
 
     func frame(in size: CGSize) -> CGRect {
         if picker == .actions {
-            return Self.actionsFrame(in: size, count: actions.count)
+            return Self.actionsFrame(in: size, actions: actions, pinned: model.selectedNote?.isPinned == true)
         }
-        let available = max(0, size.height - 36)
-        let width = max(0, min(320, size.width - 20))
+        let available = max(0, size.height - 2 * NotepadLayout.readingInset)
+        let width = max(0, min(320, size.width - 2 * SettingsChoiceLayout.edgeMargin))
         let fullHeight = height(for: model.noteCount)
         let filteredHeight = height(for: notes.count)
         return CGRect(x: (size.width - width) / 2, y: (size.height - min(available, fullHeight)) / 2,
@@ -497,29 +496,23 @@ private struct NotepadPicker: View {
 
     // Only shrink the bottom edge while filtering, keeping the search field under the pointer.
     private func height(for count: Int) -> CGFloat {
-        if picker == .actions {
-            return SettingsChoiceLayout.searchHeaderTotalHeight + max(78, CGFloat(count) * 36 + 30)
-        }
         let header = SettingsChoiceLayout.searchHeaderTotalHeight
         let rows = CGFloat(min(6, max(1, count)))
         return header + rows * NotepadListRow.height + 2 * NotepadListRow.inset
     }
 
     private var emptyResults: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: DSSpacing.sm) {
             if picker == .actions {
-                Text(L10n.text("没有匹配的操作", table: .notepad))
+                DSLabel(L10n.text("没有匹配的操作", table: .notepad)).dsTextStyle(.body, color: DSColor.Text.secondary)
             } else if model.notes.isEmpty {
-                Text(L10n.text("暂无笔记", table: .notepad))
-                NotepadPrimaryPillButton(title: L10n.text("新建笔记"),
-                                        identifier: "notepad-list-create-button",
-                                        action: model.prepareForNewNote)
+                DSLabel(L10n.text("暂无笔记", table: .notepad)).dsTextStyle(.body, color: DSColor.Text.secondary)
+                DSButton(title: L10n.text("新建笔记"), action: model.prepareForNewNote)
+                    .accessibilityIdentifier("notepad-list-create-button")
             } else {
-                Text(L10n.text("没有匹配的笔记", table: .notepad))
+                DSLabel(L10n.text("没有匹配的笔记", table: .notepad)).dsTextStyle(.body, color: DSColor.Text.secondary)
             }
         }
-        .font(.system(size: 14))
-        .foregroundStyle(ThemeColor.kTextSubtle)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -541,7 +534,9 @@ private struct NotepadPicker: View {
         ActionMenuRows(spacing: 0) {
             ForEach(Array(actions.enumerated()), id: \.element) { index, action in
                 if action == .find && index > 0 {
-                    SettingsChoiceMenuDivider().padding(8)
+                    SettingsChoiceMenuDivider()
+                        .padding(.horizontal, SettingsChoiceLayout.dividerInset - AgentMenuLayout.padding)
+                        .frame(height: SettingsMoreMenuLayout.dividerRowHeight)
                 }
                 let enabled = model.canPerform(action)
                 ActionMenuButton(title: action.title(pinned: model.selectedNote?.isPinned == true),
@@ -562,7 +557,7 @@ private struct NotepadRowButton: NSViewRepresentable {
     let symbol: String
     let tooltip: String
     let identifier: String
-    let tint: ThemeColor
+    let tint: Color
     let hovered: Bool
     let action: () -> Void
 
@@ -572,11 +567,6 @@ private struct NotepadRowButton: NSViewRepresentable {
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override var acceptsFirstResponder: Bool { false }
-
-        override func layout() {
-            super.layout()
-            layer?.cornerRadius = min(bounds.width, bounds.height) / 2
-        }
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             super.viewWillMove(toWindow: newWindow)
@@ -616,37 +606,36 @@ private struct NotepadRowButton: NSViewRepresentable {
         button.target = button
         button.action = #selector(Control.runAction)
         button.wantsLayer = true
+        button.layer?.cornerCurve = .continuous
+        button.layer?.cornerRadius = DSRadius.sm
         (button.cell as? NSButtonCell)?.highlightsBy = []
         return button
     }
 
     func updateNSView(_ button: Control, context: Context) {
-        let scheme = context.environment.colorScheme
         button.invoke = action
         button.identifier = NSUserInterfaceItemIdentifier(identifier)
         button.setAccessibilityIdentifier(identifier)
         button.setAccessibilityLabel(tooltip)
         button.toolTip = tooltip
-        button.image = MingCute.image(symbol, size: 16)
-        button.contentTintColor = NSColor(tint.color(for: scheme))
-        button.layer?.cornerRadius = min(button.bounds.width, button.bounds.height) / 2
-        button.layer?.backgroundColor = hovered ? ThemeColor.kInteractionHover.nsColor(for: scheme).cgColor : nil
+        button.image = MingCute.image(symbol, size: DSSizing.glyph)
+        button.contentTintColor = NSColor(tint)
+        button.layer?.backgroundColor = hovered ? DSColor.Interaction.hover.resolve(in: context.environment).cgColor : nil
     }
 }
 
 private struct NotepadListRow: View {
-    static let inset: CGFloat = 8
+    static let inset = AgentMenuLayout.padding
     static let height: CGFloat = 64
-    private static let textInset: CGFloat = 12
-    private static let buttonSize: CGFloat = 28
-    private static let buttonSpacing: CGFloat = 8
+    private static let textInset = DSSpacing.md
+    private static let buttonSize = DSSizing.iconButtonSize
+    private static let buttonSpacing = DSSpacing.sm
     let note: NoteItem
     let active: Bool
     let selected: Bool
     let onSelect: () -> Void
     let onPin: () -> Void
     let onDelete: () -> Void
-    @Environment(\.colorScheme) private var scheme
 
     @State private var hoveringPin = false
     @State private var hoveringDelete = false
@@ -673,20 +662,14 @@ private struct NotepadListRow: View {
     var body: some View {
         HStack(spacing: 0) {
             Button(action: onSelect) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(title)
-                        .font(.system(size: 13))
-                        .foregroundStyle(ThemeColor.kText)
-                        .frame(height: 20)
-                    HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: DSSpacing.cellTextGap) {
+                    DSLabel(title).dsTextStyle(.cellTitle)
+                    HStack(spacing: DSSpacing.accessoryGap) {
                         if active {
-                            Circle().fill(Color(nsColor: .systemBlue)).frame(width: 5, height: 5)
+                            Circle().fill(DSColor.Icon.accent).frame(width: 5, height: 5)
                         }
-                        Text(status)
+                        DSLabel(status).dsTextStyle(.cellSubtitle, color: active ? DSColor.Text.secondary : DSColor.Text.tertiary)
                     }
-                    .font(.system(size: 12))
-                    .foregroundStyle(active ? ThemeColor.kTextSubtle : ThemeColor.kTextSubtlest)
-                    .frame(height: 16)
                 }
                 .lineLimit(1)
                 .padding(.horizontal, Self.textInset)
@@ -699,7 +682,7 @@ private struct NotepadListRow: View {
                 NotepadRowButton(symbol: note.isPinned ? "pin.fill" : "pin",
                               tooltip: note.isPinned ? L10n.text("取消置顶") : L10n.text("置顶笔记", table: .notepad),
                               identifier: "notepad-list-pin-\(note.id)",
-                              tint: note.isPinned || hoveringPin ? .kText : .kIconSubtle,
+                              tint: note.isPinned || hoveringPin ? DSColor.Icon.primary : DSColor.Icon.secondary,
                               hovered: hoveringPin,
                               action: onPin)
                     .frame(width: Self.buttonSize, height: Self.buttonSize)
@@ -710,7 +693,7 @@ private struct NotepadListRow: View {
             if selected {
                 NotepadRowButton(symbol: "trash", tooltip: L10n.text("删除笔记", table: .notepad),
                               identifier: "notepad-list-delete-\(note.id)",
-                              tint: hoveringDelete ? .kText : .kIconSubtle,
+                              tint: hoveringDelete ? DSColor.Icon.primary : DSColor.Icon.secondary,
                               hovered: hoveringDelete,
                               action: onDelete)
                     .frame(width: Self.buttonSize, height: Self.buttonSize)
@@ -721,8 +704,7 @@ private struct NotepadListRow: View {
         .contentShape(.rect)
         .background {
             if selected {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(ThemeColor("backgroundNeutralIntense").opacity(scheme == .dark ? 0.78 : 0.57))
+                DSRadius.shape(AgentMenuLayout.rowCornerRadius).fill(DSColor.Interaction.selected)
             }
         }
     }

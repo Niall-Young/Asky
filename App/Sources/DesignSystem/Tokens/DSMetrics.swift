@@ -18,6 +18,7 @@ enum DSRadius {
     }
     static let keycap: CGFloat = 5.5, recordingKey: CGFloat = 7, popover: CGFloat = 14
     static let pill = Capsule(style: .continuous)
+    static let floatingToolbar = Capsule(style: .circular)
 }
 
 enum DSBorderWidth {

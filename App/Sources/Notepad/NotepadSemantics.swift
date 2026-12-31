@@ -202,19 +202,18 @@ final class NotepadImageAttachmentCell: NSTextAttachmentCell {
             width: size.width,
             height: size.height
         )
-        let clip = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
+        let clip = NSBezierPath(roundedRect: rect, xRadius: DSRadius.md, yRadius: DSRadius.md)
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
 
         let loading = NotepadImages.loadingPlaceholder
         let broken = NotepadImages.brokenPlaceholder
         if previewImage === loading || previewImage === broken {
-            ThemeColor.kBackgroundNeutral.nsColor(for: colorScheme).setFill()
+            NSColor(DSColor.Surface.controlFill).setFill()
             clip.fill()
             let icon = MingCute.image("photo", size: 22)
             let iconRect = NSRect(x: round(rect.midX - 11), y: round(rect.midY - 11), width: 22, height: 22)
-            let tint = (previewImage === broken ? ThemeColor.kTextSubtlest : ThemeColor.kIconSubtle)
-                .nsColor(for: colorScheme)
+            let tint = NSColor(previewImage === broken ? DSColor.Icon.tertiary : DSColor.Icon.secondary)
             let tinted = NSImage(size: iconRect.size, flipped: false) { drawRect in
                 icon.draw(in: drawRect)
                 tint.setFill()
@@ -237,10 +236,11 @@ final class NotepadImageAttachmentCell: NSTextAttachmentCell {
         }
 
         if let editor = controlView as? NotepadTextView, let owner, editor.isAttachmentSelected(owner) {
-            let accent = NSColor.controlAccentColor
+            let accent = NSColor(DSColor.Surface.brand(colorScheme))
             accent.withAlphaComponent(0.18).setFill()
             clip.fill()
-            let border = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7)
+            let radius = DSRadius.concentric(outer: DSRadius.md, inset: DSBorderWidth.regular)
+            let border = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius)
             border.lineWidth = 2
             accent.withAlphaComponent(0.85).setStroke()
             border.stroke()
@@ -292,7 +292,7 @@ final class NotepadDividerAttachmentCell: NSTextAttachmentCell {
     }
 
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
-        let color = ThemeColor.kBorder.nsColor(for: colorScheme)
+        let color = NSColor(DSColor.Border.default)
         color.setFill()
         NSRect(x: cellFrame.minX, y: round(cellFrame.midY), width: cellFrame.width, height: 1).fill()
     }

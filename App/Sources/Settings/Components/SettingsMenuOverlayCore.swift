@@ -130,15 +130,16 @@ struct SettingsChoiceSurface<Menu: View>: View {
     let menuSize: CGSize
     let alignment: Alignment
     var collapsedCornerRadius: CGFloat? = nil
+    var followsLiquidGlassSetting = false
     @ViewBuilder let menu: () -> Menu
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var useNativeLiquidGlass: Bool {
-        if #available(macOS 26, *) {
-            return SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased
-        }
-        return false
+        SurfaceCompatibility.usesNativeGlassControl(
+            followsLiquidGlassSetting: followsLiquidGlassSetting,
+            reduceTransparency: reduceTransparency, contrast: contrast
+        )
     }
 
     var body: some View {
@@ -159,8 +160,8 @@ struct SettingsChoiceSurface<Menu: View>: View {
             } else {
                 content(size: size)
                     .clipShape(shape)
-                    .nativeGlassBackground(in: shape)
-                    .legacyFloatingShadow()
+                    .nativeGlassBackground(in: shape, followsLiquidGlassSetting: followsLiquidGlassSetting)
+                    .legacyFloatingShadow(followsLiquidGlassSetting: followsLiquidGlassSetting)
             }
         }
         .modifier(MenuMorphOpacity(.surface, expanded: isExpanded))

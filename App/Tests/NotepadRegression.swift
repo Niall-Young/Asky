@@ -29,11 +29,11 @@ enum NotepadRegression {
         Task { @MainActor in
             do {
                 try await run()
-                precondition(Keychain.systemOperationCount == 0)
-                print("Notepad native regression passed")
+                precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+                print("Notepad native regression passed, isActive=\(NSApp.isActive), Keychain.systemOperationCount=\(Keychain.systemOperationCount)")
                 exit(0)
             } catch {
-                fputs("Notepad regression failed: \(error)\n", stderr)
+                fputs("Notepad regression failed: \(error.localizedDescription) (\(error))\n", stderr)
                 exit(1)
             }
         }
@@ -599,8 +599,8 @@ enum NotepadRegression {
             }
             try require(!panel.isVisible && !NSApp.isActive, "Picker test must stay offscreen")
             if picker == .notes {
-                try require(abs(document.bounds.height - CGFloat(model.noteCount * 64 + 16)) < 1,
-                            "Expected only notes and two 8 pt insets, got height \(document.bounds.height)")
+                try require(abs(document.bounds.height - CGFloat(model.noteCount * 64) - 2 * AgentMenuLayout.padding) < 1,
+                            "Expected only notes and two shared menu insets, got height \(document.bounds.height)")
             }
             let count = picker == .notes ? model.noteCount : model.filteredActions.count
             model.moveListSelection(delta: count)
@@ -649,7 +649,7 @@ enum NotepadRegression {
             .frame(width: size.width, height: size.height).ignoresSafeArea())
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: size)
-        panel.contentView = WindowSurface.frostedContentView(host, cornerRadius: NotepadWindowController.cornerRadius, circular: true)
+        panel.contentView = WindowSurface.frostedContentView(host, cornerRadius: NotepadLayout.radius)
         try await Task.sleep(for: .milliseconds(160))
         guard let editor = model.editor, let layout = editor.layoutManager else {
             throw NSError(domain: "NotepadRegression", code: 7)
@@ -726,14 +726,14 @@ enum NotepadRegression {
             scrollView.layoutSubtreeIfNeeded()
             let wideCaret = try indicator(in: editor)
             let expectedX = editor.textContainerOrigin.x + container.lineFragmentPadding
-            try require(expectedX > NotepadLayout.headerControlInset &&
+            try require(expectedX > NotepadLayout.readingInset &&
                         abs(wideCaret.frame.minX - expectedX) <= 2,
                         "Caret must follow the centered column on wide windows: caret=\(wideCaret.frame), expectedX=\(expectedX)")
             scrollView.setFrameSize(originalFrame.size)
             scrollView.layoutSubtreeIfNeeded()
             let margin = editor.textContainerOrigin.x + container.lineFragmentPadding
-            try require(abs(margin - NotepadLayout.headerControlInset) < 0.5,
-                        "Narrowing the window must realign text with toolbar controls")
+            try require(abs(margin - NotepadLayout.readingInset) < 0.5,
+                        "Narrowing the window must restore the reading margin")
         }
         for picker in [NotepadModel.Picker.notes, .actions] {
             if picker == .notes { model.openNoteList() } else { model.openActions() }
@@ -754,17 +754,111 @@ enum NotepadRegression {
         }
     }
 
+    private static func checkChrome(app: AppModel) async throws {
+        let original = SurfaceCompatibility.state.liquidGlassEnabled
+        defer {
+            NotepadChromeMeasurement.record = nil
+            SurfaceCompatibility.state.liquidGlassEnabled = original
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            for glass in [false, true] {
+                SurfaceCompatibility.state.liquidGlassEnabled = glass
+                var frames: [String: CGRect] = [:]
+                NotepadChromeMeasurement.record = { frames[$0] = $1 }
+                let controller = NotepadWindowController(app: app)
+                defer { controller.releaseIfHidden() }
+                let panel = controller.preparePanelForTesting()
+                panel.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                panel.setContentSize(glass ? panel.minSize : NotepadWindowController.defaultSize)
+                WindowSurface.reconcile(panel)
+                panel.contentView?.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(160))
+                guard let surface = panel.contentView as? FrostedSurfaceContainerView,
+                      let frame = surface.superview, let host = surface.hostedContent,
+                      let editor = controller.model.editor, let scroll = editor.enclosingScrollView,
+                      let container = editor.textContainer, let layout = editor.layoutManager,
+                      let menu = frames["menu"], let actions = frames["actions"], let bar = frames["format"] else {
+                    throw NSError(domain: "NotepadRegression", code: 20,
+                                  userInfo: [NSLocalizedDescriptionKey: "Missing Notes chrome or editor: \(frames)"])
+                }
+                let bounds = surface.bounds
+                let radius = DSRadius.window
+                try require(radius == 24 && radius == AgentLayout.radius && radius == LauncherLayout.shellCornerRadius &&
+                            NotepadLayout.surface.cornerSize == CGSize(width: radius, height: radius) &&
+                            NotepadLayout.surface.style == .continuous,
+                            "The SwiftUI clip and inner rim must share the continuous window radius")
+                for layerView in [frame, surface, surface.effectView, surface.washView, host] {
+                    let layer = layerView.layer
+                    try require(layerView.bounds.size == bounds.size && layer?.cornerRadius == radius &&
+                                layer?.cornerCurve == .continuous && layer?.masksToBounds == true && layer?.borderWidth == 0,
+                                "All window layers must clip to the same curve, leaving the rim to SwiftUI: \(layerView)")
+                }
+                try require(!panel.isVisible && !NSApp.isActive && panel.hasShadow && !panel.isOpaque &&
+                            surface.effectView.blendingMode == .behindWindow && surface.washView.layer?.backgroundColor != nil,
+                            "The offscreen frosted workspace must retain its backing and system shadow")
+                let height = DSSizing.floatingToolbarHeight
+                try require(menu.size == CGSize(width: height, height: height) &&
+                            menu.midX == radius && menu.midY == radius &&
+                            actions.size == CGSize(width: 3 * height, height: height) &&
+                            bounds.width - actions.maxX == menu.minX && actions.midY == radius &&
+                            bar.height == height && abs(bar.midX - bounds.midX) <= 0.5 &&
+                            bar.minX >= menu.minX && bounds.height - bar.midY == radius,
+                            "Non-concentric Notes chrome in \(bounds), \(scheme), glass=\(glass): \(frames)")
+                let insets = scroll.contentInsets
+                let margin = editor.textContainerOrigin.x + container.lineFragmentPadding
+                try require(margin == 20 && insets.top == insets.bottom &&
+                            insets.top - menu.maxY >= 12 && bar.minY - (bounds.height - insets.bottom) >= 12,
+                            "Text must clear both floating toolbars and keep its own reading margin")
+                try require(scroll.contentView.layer?.mask == nil, "Fitting notes must stay clear")
+                for font in [NotepadTextView.editorFont, NotepadMarkdown.headingFont(level: 1), NotepadMarkdown.codeFont] {
+                    let spacing = NotepadMarkdown.paragraph(for: font).lineSpacing
+                    try require(abs(layout.defaultLineHeight(for: font) + spacing - font.pointSize - 8) < 0.5,
+                                "Expected font size + 8 leading for \(font)")
+                }
+                editor.replaceEntireDocument(String(repeating: "长文滚动测试 Markdown\n", count: 80))
+                layout.ensureLayout(for: container)
+                editor.sizeToFit()
+                scroll.layoutSubtreeIfNeeded()
+                let clip = scroll.contentView
+                let bottom = editor.frame.height + insets.bottom - clip.bounds.height
+                try require(bottom > 100, "The note must overflow")
+                let positions = [(-insets.top, false, true), (bottom / 2, true, true), (bottom, true, false)]
+                for (y, topActive, bottomActive) in positions {
+                    clip.scroll(to: NSPoint(x: 0, y: y))
+                    scroll.reflectScrolledClipView(clip)
+                    guard let blur = scroll.subviews.compactMap({ $0 as? ScrollEdgeBlurOverlay.EdgeBlurHostView }).first else {
+                        throw CocoaError(.coderValueNotFound)
+                    }
+                    if topActive && bottomActive, let directory = renderOutputDirectory,
+                       let image = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                        frame.cacheDisplay(in: frame.bounds, to: image)
+                        let name = "notepad-scroll-\(scheme)-glass-\(glass).png"
+                        try image.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent(name))
+                    }
+                    try require(clip.layer?.mask is CAGradientLayer &&
+                                blur.spec.isTopActive == topActive && blur.spec.isBottomActive == bottomActive &&
+                                blur.spec.topFadeEnd == (topActive ? insets.top : 0) &&
+                                blur.spec.bottomFadeHeight == (bottomActive ? insets.bottom : 0),
+                                "Gradient and progressive blur must follow the exposed edges at \(y): \(blur.spec)")
+                }
+                print("Notes chrome passed \(scheme), glass=\(glass), native=\(WindowSurface.usesNativeGlass), \(frames)")
+            }
+        }
+    }
+
     private static func checkWindowSurfaceMultiScreenAndVisualRender(root: URL) async throws {
         let app = try AppModel(root: root)
+        try await checkChrome(app: app)
         let controller = NotepadWindowController(app: app)
         let panel = controller.preparePanelForTesting()
 
         try require(panel.canBecomeKey && panel.canBecomeMain, "NotepadPanel must become key and main")
         try require(!panel.styleMask.contains(.titled) && !panel.isOpaque && panel.backgroundColor == .clear,
                     "A system title bar or opaque window would cover the frosted surface")
-        try require(panel.contentView?.layer?.cornerRadius == NotepadLayout.radius &&
-                    panel.contentView?.layer?.cornerCurve == .circular,
-                    "Notepad must keep its own shell radius and circular curve")
+        try require(panel.contentView?.layer?.cornerRadius == DSRadius.window &&
+                    panel.contentView?.layer?.cornerCurve == .continuous,
+                    "Notepad must share the continuous window shape")
         guard let frosted = panel.contentView as? FrostedSurfaceContainerView else {
             throw NSError(domain: "NotepadRegression", code: 12,
                           userInfo: [NSLocalizedDescriptionKey: "Notepad must share the AI window's FrostedSurfaceContainerView"])
@@ -1022,9 +1116,9 @@ enum NotepadRegression {
                 )
                 host.sizingOptions = []
                 host.frame = NSRect(origin: .zero, size: renderSize)
-                renderWindow.contentView = WindowSurface.frostedContentView(host, cornerRadius: NotepadWindowController.cornerRadius, circular: true)
+                renderWindow.contentView = WindowSurface.frostedContentView(host, cornerRadius: NotepadLayout.radius)
                 if let surface = renderWindow.contentView {
-                    WindowSurface.updateCorners(of: surface, radius: NotepadWindowController.cornerRadius, circular: true)
+                    WindowSurface.updateCorners(of: surface, radius: NotepadLayout.radius, circular: false)
                 }
                 try await Task.sleep(for: .milliseconds(160))
                 renderWindow.contentView?.layoutSubtreeIfNeeded()
@@ -1064,7 +1158,8 @@ enum NotepadRegression {
                     anchor?.openMenu()
                     try await Task.sleep(for: .milliseconds(250))
                     let menu = SettingsMoreMenuPresenter.shared.activeOverlay
-                    try require(menu?.window === renderWindow && menu?.model.placement.expandsUpward == true,
+                    try require(menu?.window === renderWindow && menu?.model.placement.expandsUpward == true &&
+                                menu?.model.followsLiquidGlassSetting == true && menu?.model.menuRows == AgentMenuLayout.rows,
                                 "List choices must open upward inside the note")
                     menu?.model.moveHighlight(delta: 1)
                     try require(menu?.model.highlightedID == 0, "Keyboard navigation must start with the first list")
@@ -1081,16 +1176,19 @@ enum NotepadRegression {
                 }
                 if mode.name == "edit", let editor = model.editor {
                     try require(editor.usesFindBar, "Find must stay inside the note")
-                    let expectedTopInset = NotepadView.headerInset
+                    let expectedTopInset = NotepadLayout.editorInset
                     try require(expectedTopInset >= NotepadLayout.headerControlInset + NotepadLayout.headerControlSize + 12,
                                 "Notepad header inset must keep breathing room below top buttons: \(expectedTopInset)")
                     try require(abs((editor.enclosingScrollView?.contentInsets.top ?? 0) - expectedTopInset) < 0.5,
                                 "Notepad editor scroll view top inset must match headerInset: \(String(describing: editor.enclosingScrollView?.contentInsets.top))")
                 }
                 if mode.name == "commands" || mode.name == "filtered-actions" {
-                    let expected = NotepadView.actionsMenuFrame(in: renderSize, count: model.filteredActions.count)
-                    try require(expected.minX == NotepadLayout.headerControlInset
-                                && expected.minY == NotepadLayout.headerControlInset,
+                    let pinned = model.selectedNote?.isPinned == true
+                    let expected = NotepadView.actionsMenuFrame(in: renderSize, actions: model.filteredActions, pinned: pinned)
+                    let unfiltered = NotepadView.actionsMenuFrame(in: renderSize, actions: NotepadAction.allCases, pinned: pinned)
+                    try require(expected.width == unfiltered.width && expected.maxX <= renderSize.width &&
+                                expected.minX == NotepadLayout.headerControlInset &&
+                                expected.minY == NotepadLayout.headerControlInset,
                                 "Actions menu must anchor to the top-left button instead of centering: \(expected)")
                     if let searchField = descendant(NSTextField.self, in: host) {
                         let rect = searchField.convert(searchField.bounds, to: host)
@@ -1124,8 +1222,9 @@ enum NotepadRegression {
                     try require(leftHit === host || leftHit?.isDescendant(of: host) == true,
                                 "Top-left actions menu button must be reachable: \(String(describing: leftHit))")
 
-                    for offset in [36, 72, 108] {
-                        let point = NSPoint(x: view.bounds.width - CGFloat(offset), y: view.bounds.height - 36)
+                    for index in 0..<3 {
+                        let offset = DSRadius.window + CGFloat(index) * NotepadLayout.headerControlSize
+                        let point = NSPoint(x: view.bounds.width - offset, y: view.bounds.height - DSRadius.window)
                         let hit = view.hitTest(point)
                         try require(hit === host || hit?.isDescendant(of: host) == true,
                                     "Header right-side action must be reachable: \(String(describing: hit))")
@@ -1135,14 +1234,14 @@ enum NotepadRegression {
                                 && dragFrame.minX >= NotepadLayout.headerControlInset + NotepadLayout.headerControlSize - 0.5
                                 && dragFrame.maxX <= host.bounds.width - NotepadLayout.headerControlInset - 3 * NotepadLayout.headerControlSize + 0.5,
                                 "Dragging the title must sit between left menu and right 3 buttons: \(dragFrame)")
-                    try require(dragFrame.height >= NotepadView.headerInset - 1,
+                    try require(dragFrame.height >= NotepadLayout.editorInset - 1,
                                 "Header drag area must span the full top chrome inset (including top padding): \(dragFrame)")
                     // Top padding above title, title center, below title, and top-left margin must all hit drag views (not the text view).
                     for pt in [
                         NSPoint(x: host.bounds.midX, y: host.bounds.height - 4),
                         NSPoint(x: host.bounds.midX, y: host.bounds.height - NotepadLayout.headerControlInset - NotepadLayout.headerControlSize / 2),
-                        NSPoint(x: host.bounds.midX, y: host.bounds.height - NotepadView.headerInset + 4),
-                        NSPoint(x: 6, y: host.bounds.height - 6),
+                        NSPoint(x: host.bounds.midX, y: host.bounds.height - NotepadLayout.editorInset + 4),
+                        NSPoint(x: DSRadius.window, y: host.bounds.height - NotepadLayout.headerControlInset / 2),
                     ] {
                         let hit = host.hitTest(pt)
                         try require(hit is WindowSnapDragArea.DragView || hit is NotepadWindowDragStrip.DragStripView,
@@ -1200,8 +1299,8 @@ enum NotepadRegression {
                     let left = editor.textContainerOrigin.x + container.lineFragmentPadding
                     let right = editor.bounds.width - editor.textContainerOrigin.x - container.containerSize.width
                         + container.lineFragmentPadding
-                    try require(abs(left - NotepadLayout.headerControlInset) <= 1 && abs(left - right) <= 1,
-                                "Heading and body margins must align with the toolbar on both sides")
+                    try require(abs(left - NotepadLayout.readingInset) <= 1 && abs(left - right) <= 1,
+                                "Heading and body must share independent reading margins")
                     try require(!editor.subviews.contains { $0 is NotepadBlockControls.Button },
                                 "Headings must have no buttons in the editor margin")
                 }
@@ -1213,7 +1312,7 @@ enum NotepadRegression {
                     let right = editor.textContainerOrigin.x + container.containerSize.width - padding
                     let contentWidth = right - left
                     let rightMargin = editor.bounds.width - right
-                    try require(left > NotepadLayout.headerControlInset &&
+                    try require(left > NotepadLayout.readingInset &&
                                 abs(editor.textContainerInset.width - expectedInset) < 0.5,
                                 "Wide note must compute centered horizontal inset: actual=\(editor.textContainerInset.width), expected=\(expectedInset)")
                     try require(abs(contentWidth - NotepadTextView.maxContentWidth) <= 1,
@@ -1670,6 +1769,11 @@ enum NotepadRegression {
         }
         for scheme in [ColorScheme.light, .dark] {
             editor.editorScheme = scheme
+            for checked in [false, true] {
+                let glyph = editor.markdown.taskMarkImage(checked: checked, editor: editor)
+                try require(glyph?.size == CGSize(width: DSSizing.checkbox, height: DSSizing.checkbox),
+                            "Task lists must use the shared checkbox glyph")
+            }
             editor.setSelectedRange(selection)
             let first = point("计划")
             let body = NSPoint(x: first.x + 30, y: first.y)
