@@ -170,11 +170,6 @@ extension AppModel {
                     "sources": .array(sources),
                 ]
             },
-            onScriptsChanged: {
-                Task { @MainActor in
-                    NotificationCenter.default.post(name: .askyScriptsDidChangeFromTool, object: nil)
-                }
-            },
             onSnippetsChanged: {
                 Task { @MainActor in
                     NotificationCenter.default.post(name: .askySnippetsDidChangeFromTool, object: nil)

@@ -164,7 +164,7 @@ final class WindowRoomHUD {
         #if DEBUG
         if kind == .loading { loadingCount += 1 }
         #endif
-        // The script runner times out after 30 s. Keep a separate last-resort bound on the UI.
+        // Bound the loading indicator even if its owner never dismisses it.
         let timeout: Duration = switch kind {
         case _ where pointer != nil: SettingsToastModel.errorDuration
         case .loading: .seconds(45)

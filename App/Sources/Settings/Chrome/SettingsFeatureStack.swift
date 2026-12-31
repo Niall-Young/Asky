@@ -14,7 +14,6 @@ struct SettingsFeatureStack: View {
             case .screenshot: ScreenshotSettingsView(app: app)
             case .commands, .apps, .quicklinks, .shortcutAliases:
                 CommandsAndAliasesSettingsView(app: app, selectedTab: tab.commandsTab)
-            case .scriptCommands: ScriptCommandsSettingsView(app: app)
             case .calculator: CalculatorSettingsView(app: app)
             case .windows: WindowManagementSettingsView(app: app)
             case .colorPicker: SearchFeatureSettingsView(app: app, feature: .colorPicker)

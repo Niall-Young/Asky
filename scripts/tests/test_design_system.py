@@ -310,12 +310,12 @@ class DesignSystemTokenTests(unittest.TestCase):
         self.assertEqual(plugin.count("showsLabel: false"), 2)
         self.assertNotIn("if singleColumn", plugin)
         self.assertNotIn("Text(field.label)", plugin.split('case "editor":')[-1])
-        for file in ("QuickActionForm", "QuicklinkForm", "ScriptForm", "PluginFields", "LauncherForm",
+        for file in ("QuickActionForm", "QuicklinkForm", "PluginFields", "LauncherForm",
                      "ContactForm", "LauncherCalendarView", "WindowRoomCaptureForm"):
             with self.subTest(file=file):
                 text = (launcher / (file + ".swift")).read_text()
                 self.assertNotRegex(rules._swift_code(text), r"\bLabeledContent\s*[({]")
-                if file in ("QuickActionForm", "QuicklinkForm", "ScriptForm"):
+                if file in ("QuickActionForm", "QuicklinkForm"):
                     self.assertIn("LauncherFormLabel(", text)
         self.assertIn("PluginFields(", (launcher / "SnippetForm.swift").read_text())
         self.assertIn(".fieldChrome(.launcher, focused: isFocused", (launcher / "LauncherForm.swift").read_text())

@@ -90,21 +90,6 @@ enum SettingsSearchIndex {
     static func buildItems(app: AppModel) -> [SettingsSearchItem] {
         var items: [SettingsSearchItem] = []
 
-        let scripts = SettingsTab.scriptCommands
-        items.append(SettingsSearchItem(id: "script-commands", title: scripts.title,
-            breadcrumb: SettingsSidebarGroup.launcher.title, iconAsset: scripts.iconAsset,
-            keywords: ["Script Commands", L10n.text("别名"), "alias", "Raycast", "shell", "python", L10n.text("导入脚本…"), L10n.text("新建快捷脚本")],
-            destination: .tab(.scriptCommands)))
-        for item in app.scriptCommands {
-            let id = item.id.uuidString
-            items.append(SettingsSearchItem(id: "script-" + id, title: item.title, breadcrumb: scripts.title,
-                iconAsset: MingCute.assets[ScriptLauncherDomain.listGlyph]!, keywords: [app.preferences.scriptAlias(for: id) ?? "", app.preferences.scriptHotKeys[id]?.label ?? ""],
-                destination: .tab(.scriptCommands, highlightID: "script-" + id)))
-        }
-
-        items.append(SettingsSearchItem(id: "script-import", title: L10n.text("导入脚本…"), breadcrumb: scripts.title,
-            iconAsset: scripts.iconAsset, keywords: ["script"], destination: .tab(.scriptCommands, highlightID: "script-import")))
-
         // MARK: General
         let generalCrumb = SettingsTab.general.title
         items += [

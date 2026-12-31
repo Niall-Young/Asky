@@ -177,7 +177,6 @@ struct ShortcutsSettingsView: View {
     static func module(_ id: String) -> SettingsTab {
         if let owner = CommandsAndAliasesExtensionDescriptor.owner(id) { return owner }
         if let feature = BuiltInSearchFeature.owner(of: id) { return feature.module.sidebarTab }
-        if AppModel.scriptCommandIDs.contains(id) { return .scriptCommands }
         if AppModel.quicklinkCommandIDs.contains(id) { return .quicklinks }
         switch id {
         case "terminal": return .terminal

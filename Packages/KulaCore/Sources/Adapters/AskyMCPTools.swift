@@ -886,6 +886,11 @@ public struct AskyOpenTool: ToolAdapter {
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
         let url = try resolveURL(a)
         let route = try AskyURLRoute.parse(url).get()
+        if route.commandLink?.isRetiredScript == true {
+            var preview = ConfirmationPreview(target: "", changes: [])
+            preview.stopped = .cancelled
+            return preview
+        }
         if case .mcp = ToolAccess.origin, route.feature == .screenshot || route.feature == .colorPicker {
             throw ToolError(.notExposed, CoreLocalization.text("该工具不向外部 MCP 开放"))
         }
@@ -914,6 +919,7 @@ public struct AskyOpenTool: ToolAdapter {
 
     func perform(_ url: String, handler: @Sendable (String) async throws -> OpenRouteOutcome) async throws -> OpenRouteOutcome {
         let route = try AskyURLRoute.parse(url).get()
+        if route.commandLink?.isRetiredScript == true { return .cancelled }
         if let denied = ToolAccess.denial(for: route.targetSource, feature: route.feature) { return denied }
         if route.commandLink?.id == "screenshotPin", let denied = ToolAccess.denial(for: .clipboard) { return denied }
         return try await handler(url)

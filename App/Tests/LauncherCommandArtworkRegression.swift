@@ -1,5 +1,6 @@
 import Contracts
 import DirectActions
+import Router
 import LocalStore
 import ScreenshotCore
 import SwiftUI
@@ -26,13 +27,9 @@ enum LauncherCommandArtworkRegression {
         verifyCommandModules()
         try verifySettingsPageArtwork()
         var kinds = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
-        precondition(Snippet.listGlyph == "news" && ScriptLauncherDomain.listGlyph == "brackets-angle")
-        for glyph in [Snippet.listGlyph, ScriptLauncherDomain.listGlyph] {
-            precondition(MingCute.hasSymbol(glyph) && MingCute.image(glyph).isTemplate)
-        }
-        precondition(Kind.searchCommand("script-history").assetName == "Launcher-script-history")
-        precondition(Kind.searchCommand("script-search").assetName == "Launcher-script-search")
-        precondition(Kind.searchCommand("script-create").assetName == "Launcher-script-create")
+        precondition(Snippet.listGlyph == "news" && MingCute.hasSymbol(Snippet.listGlyph) && MingCute.image(Snippet.listGlyph).isTemplate)
+        precondition(AskyCommandLink.retiredScriptCommandIDs.isDisjoint(with: AppModel.searchCommands.map { $0.0 }))
+        precondition(!SettingsTab.allCases.contains(.scriptCommands))
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }
         kinds += [.quickAction(nil), .quit, .timeZone, .windowRoom(), .windowRoomCapture, .snippetAsk, .nowPlaying, .plugin]
         kinds += SystemActionCatalog.all.map(Kind.systemAction)
@@ -278,7 +275,7 @@ enum LauncherCommandArtworkRegression {
             .search: ["files"], .chrome: ["tabs", "bookmark", "browserHistory", "link"],
             .clipboard: ["clipboard"], .windows: ["windows", "windowManagement", "windowPreviousDisplay", "windowNextDisplay"],
             .systemActions: ["systemActions"], .systemSettings: ["systemSettings"], .extensions: ["plugins"],
-            .quicklinks: AppModel.quicklinkCommandIDs, .scriptCommands: AppModel.scriptCommandIDs,
+            .quicklinks: AppModel.quicklinkCommandIDs,
             .shortcutAliases: ["shortcuts"], .screenshot: ScreenshotCommand.allCommandIDs,
             .colorPicker: ["colorPicker", "colorHistory"], .calculator: ["calculator", "conversion", "currency", "calculatorHistory"],
             .calendar: CalendarCommand.allCases.map(\.rawValue), .notepad: NotepadCommand.allCases.map(\.rawValue),
@@ -324,15 +321,13 @@ enum LauncherCommandArtworkRegression {
         precondition(Set(SettingsTab.allCases.map(\.iconAsset)).count == SettingsTab.allCases.count)
         precondition(SettingsTab.contacts.iconAsset == "SettingsSidebar-contacts" && !SettingsTab.contacts.iconNeedsDarkSurfaceRim)
         precondition(SettingsTab.screenshot.iconAsset == "SettingsSidebar-screenshot" && SettingsTab.screenshot.iconNeedsDarkSurfaceRim)
-        precondition(SettingsTab.scriptCommands.iconAsset == "SettingsSidebar-scriptCommands")
         precondition(SettingsTab.settingsPages.iconAsset == "SettingsSidebar-settingsPages")
-        precondition(NSImage(named: SettingsTab.scriptCommands.headerIconAsset)?.size == NSSize(width: 48, height: 48))
         precondition(SettingsTab.voiceInput.iconAsset == "SettingsSidebar-VoiceInput")
         let voiceHeader = NSImage(named: SettingsTab.voiceInput.headerIconAsset)
         precondition(voiceHeader?.isTemplate == false && voiceHeader?.size == NSSize(width: 48, height: 48))
         // The gray tiles use cool shadows. Distinguish them from the saturated accent colors.
         let neutral: Set<SettingsTab> = [.general, .shortcuts, .permissions, .iCloudSync, .systemSettings,
-                                         .settingsPages, .scriptCommands, .about]
+                                         .settingsPages, .about]
         for tab in SettingsTab.allCases {
             let name = tab.sidebarIconAsset
             guard let asset = NSImage(named: name) else { fatalError("Missing sidebar icon: \(name)") }

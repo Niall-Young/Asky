@@ -58,10 +58,10 @@ struct SettingsView: View {
     private func page(_ tab: SettingsTab) -> some View {
         Group {
             switch tab {
-            case .general:
+            case .general, .scriptCommands:
                 GeneralSettingsView(app: app)
             case .search, .calculator, .clipboard, .terminal, .extensions, .shortcuts,
-                 .windows, .snippets, .notepad, .calendar, .contacts, .chrome, .colorPicker, .screenshot, .systemActions, .systemSettings, .apps, .builtIn, .quicklinks, .scriptCommands, .shortcutAliases:
+                 .windows, .snippets, .notepad, .calendar, .contacts, .chrome, .colorPicker, .screenshot, .systemActions, .systemSettings, .apps, .builtIn, .quicklinks, .shortcutAliases:
                 SettingsFeatureStack(app: app, tab: tab)
                     .id(tab)
             case .commands:

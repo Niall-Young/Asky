@@ -438,9 +438,8 @@ class FormContractTests(unittest.TestCase):
 
     def test_alias_storage_and_copy(self):
         self.reject('ScriptCommandStore.swift', 'var title:', 'var keyword: String?\n    var title:')
-        self.reject('ScriptForm.swift', 'saveAlias(alias, for: .script(id))', 'saveAlias(alias, for: .plugin(id))')
-        self.reject('ScriptCommandsSettingsView.swift', 'scriptAlias(for: id)', 'scriptKeywords[id]')
-        self.reject('ScriptCommandBrowser.swift', '别名', '关键词')
+        self.reject('SettingsPreferences.swift', 'try c.encode(scriptAliases,', 'try c.encode(other,')
+        self.reject('SettingsPreferences.swift', 'try c.encode(scriptHotKeys,', 'try c.encode(other,')
         path = self.root / 'App/Resources/zh-Hans.lproj/Commands.strings'
         path.parent.mkdir(parents=True)
         path.write_text('"别名" = "关键词（可选）";')
@@ -591,7 +590,7 @@ class LauncherLinkTests(unittest.TestCase):
             (0, 'switch target {', 'switch target { default: return nil'),
             (0, 'return .init(.snippet, id)', 'return nil'),
             (0, 'return .init(.command, "files", query: id)', 'return .init(.command, "ghost", query: id)'),
-            (1, 'case AppModel.scriptCreate.0:', 'case "missing":'),
+            (1, 'case AppModel.quicklinkCreate.0:', 'case "missing":'),
             (9, '("newChat",', '("future",'),
             (0, 'case .systemSetting:', 'case .unused:'),
             (0, 'asky://settings/', 'asky://unhandled/'),

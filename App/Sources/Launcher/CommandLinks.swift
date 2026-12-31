@@ -24,7 +24,7 @@ extension AskyURLSettingsTab {
         case .builtIn: .builtIn
         case .systemActions: .systemActions
         case .systemSettings: .systemSettings
-        case .scriptCommands: .scriptCommands
+        case .scriptCommands: .general
         case .quicklinks: .quicklinks
         case .shortcutAliases: .shortcutAliases
         case .contacts: .contacts
@@ -57,7 +57,7 @@ extension AskyURLSettingsTab {
 
 /// TargetRef is shared with tools. Keep the Launcher vocabulary closed and exhaustive here.
 private enum LauncherLinkTarget: String {
-    case app, file, shortcut, contact, snippet, script, quicklink, clipboard, chromeTab
+    case app, file, shortcut, contact, snippet, quicklink, clipboard, chromeTab
     case ai, url, terminal, calc, unit, tz, fx
     case alias = "launcher-alias"
     case settings = "settings-page"
@@ -93,7 +93,6 @@ private enum LauncherLinkTarget: String {
     case contactPermission = "contacts-permission"
     case calculatorHistory = "calculator-history"
     case colorHistory = "color-history"
-    case scriptRun = "script-run"
 
     static func classify(_ result: SearchResult) -> Self? {
         switch result.source {
@@ -170,14 +169,7 @@ extension LauncherModel {
             let argument = quicklinkScope?.id == item.id ? quicklinkText : pendingCommandArgument
             return .init(item.canOpenFromCommandLink ? .quicklink : .quicklinkSelection, id,
                          query: item.supportsQuery ? argument : nil)
-        case .scriptRun: return .init(.command, "script-history")
-        case .script:
-            if scriptScope?.id.uuidString == id { return .init(.script, id, query: scriptArgument) }
-            let needsInput = !pendingCommandArgument.isEmpty && app.scriptCommands.contains {
-                $0.id.uuidString == id && $0.requiresArgument
-            }
-            return .init(.script, id, query: needsInput ? pendingCommandArgument : nil)
-        case .search: return .init(.command, id)
+        case .search: return AskyCommandLink.retiredScriptCommandIDs.contains(id) ? nil : .init(.command, id)
         case .contact:
             guard result.contact != nil, canAccessContacts else { return nil }
             return .init(.contact, id)

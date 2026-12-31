@@ -8,7 +8,6 @@ import Router
 import SwiftUI
 import Theme
 
-/// Reuse the signed build's views and the script browser's unordered 2x renderer.
 extension ScriptCommandsRegression {
     static func launcherVisuals(_ app: AppModel) async throws {
         let output = URL(filePath: ProcessInfo.processInfo.environment["ASKY_SCRIPT_IMAGES"]!)
@@ -40,8 +39,8 @@ extension ScriptCommandsRegression {
 
     private static func illustrationGallery(_ scheme: ColorScheme) async throws -> NSBitmapImageRep {
         let samples: [(LauncherIllustration.Symbol, String)] = [
-            (.search, L10n.text("无匹配结果")), (.scripts, L10n.text("暂无快捷脚本")),
-            (.scriptHistory, L10n.text("暂无脚本运行历史")), (.snippets, L10n.text("暂无文本片段", table: .launcher)),
+            (.search, L10n.text("无匹配结果")),
+            (.snippets, L10n.text("暂无文本片段", table: .launcher)),
             (.quicklinks, L10n.text("暂无快速链接", table: .launcher)), (.clipboard, L10n.text("暂无剪贴板历史")),
             (.notepad, L10n.text("暂无笔记", table: .notepad)), (.calendar, L10n.text("暂无日程")),
             (.plugin, L10n.text("尚未安装插件", table: .plugins))
@@ -50,7 +49,7 @@ extension ScriptCommandsRegression {
         let gallery = Grid(horizontalSpacing: 0, verticalSpacing: 0) {
             ForEach(0..<3) { row in
                 GridRow {
-                    ForEach(0..<3) { column in
+                    ForEach(0..<min(3, samples.count - row * 3), id: \.self) { column in
                         let sample = samples[row * 3 + column]
                         SearchEmptyState(title: sample.1, symbol: sample.0)
                             .frame(width: 192, height: 160)
@@ -119,23 +118,16 @@ extension ScriptCommandsRegression {
     }
 
     private static func createChecks(_ app: AppModel) throws {
-        for (command, filter, query) in [("scr", LauncherFilter.scriptSearch, "Daily Report"),
-                                         ("sn", .snippets, "Release notes"), ("ql", .quickLinks, "Team page"),
+        for (command, filter, query) in [("sn", LauncherFilter.snippets, "Release notes"), ("ql", .quickLinks, "Team page"),
                                          ("ql", .quickLinks, "https://example.com/Docs?q=Ab"),
                                          ("ql", .quickLinks, "HTTP://example.org/Foo")] {
             let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
             model.onHide = { preconditionFailure("Browser dismissed") }
             model.inputText = command + " "
             precondition(model.filter == filter && model.emptyCreationQuery == nil)
-            if filter == .scriptSearch {
-                precondition(ScriptCommandBrowser(model: model).emptyTitle == L10n.text("暂无快捷脚本"))
-            }
             model.inputText = "  " + query + "  "
             let input = model.inputText
             precondition(model.results.isEmpty && model.emptyCreationQuery == query)
-            if filter == .scriptSearch {
-                precondition(ScriptCommandBrowser(model: model).emptyTitle == L10n.text("无匹配结果"))
-            }
             model.isSearching = true
             precondition(model.emptyCreationAction == nil)
             model.submit(.executeSelection)
@@ -146,10 +138,6 @@ extension ScriptCommandsRegression {
                 if save { model.performLauncherAction(model.primaryLauncherAction!) }
                 else { precondition(model.handleActionKey(key(kVK_Return))) }
                 switch model.activeForm {
-                case .script(let form):
-                    precondition(!form.direct && form.draft.title == query && filter == .scriptSearch)
-                    precondition(form.alias.isEmpty)
-                    if save { form.draft.script = "echo OK" }
                 case .snippet(let form):
                     precondition(!form.direct && form.draft.name == query && filter == .snippets)
                     precondition(form.draft.keyword.isEmpty)
@@ -174,9 +162,9 @@ extension ScriptCommandsRegression {
 
     private static func emptyBrowsers(_ app: AppModel, _ scheme: ColorScheme) async throws -> NSBitmapImageRep {
         let width = LauncherLayout.toolbarWidth
-        let models = [LauncherFilter.scriptSearch, .snippets, .quickLinks].map { filter in
+        let models = [LauncherFilter.snippets, .quickLinks].map { filter in
             let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
-            model.setFilter(filter, query: filter == .scriptSearch ? "每日简报" : filter == .snippets ? "邮件签名" : "https://example.com/docs")
+            model.setFilter(filter, query: filter == .snippets ? "邮件签名" : "https://example.com/docs")
             precondition(model.emptyCreationAction != nil)
             return model
         }

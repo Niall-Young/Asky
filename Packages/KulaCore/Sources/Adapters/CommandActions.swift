@@ -6,7 +6,7 @@ import Router
 import ToolService
 
 public enum CommandKind: String, CaseIterable, Sendable {
-    case plugin, quickAction, shortcut, script, keyword, aiExtension, application, builtin
+    case plugin, quickAction, shortcut, keyword, aiExtension, application, builtin
 
     var source: DataSourceID {
         switch self {
@@ -72,7 +72,6 @@ public struct CommandResponse: Sendable {
     func generation(_ command: DesktopCommand, session: String) -> String?
     func perform(_ command: DesktopCommand, action: String, arguments: JSONValue,
                  session: String, generation: String?, item: String?) async throws -> CommandResponse
-    func editScript(_ script: ScriptCommand) -> Bool
     func plainText(_ markdown: String) -> String
     func attachRecord(text: String, clip: ClipboardItem?, file: (name: String, data: Data)?, session: String) async throws -> Bool
 }
@@ -81,13 +80,6 @@ extension OperationTool {
     private func commands(_ kind: CommandKind) async throws -> [DesktopCommand] {
         if let denial = ToolAccess.denial(for: kind.source, feature: kind.feature) { throw DesktopStop(denial) }
         switch kind {
-        case .script:
-            return try ScriptCommandStore(config.store).all().filter(\.isEnabled).compactMap { script in
-                let id = script.id.uuidString
-                guard let url = AskyCommandLink(.script, id).url else { return nil }
-                return DesktopCommand(kind: kind, id: id, title: script.title, link: url,
-                                      revision: Data(try snapshot(script).utf8), fields: script.requiresArgument ? ["argument"] : [])
-            }
         case .keyword:
             return KeywordCommand.builtIn.filter { host.enabled($0.keyword) }.compactMap { engine in
                 guard let url = AskyCommandLink(.command, engine.keyword).url else { return nil }
@@ -128,7 +120,7 @@ extension OperationTool {
         let args = a["args"]?.objectValue ?? [:]
         guard args.allSatisfy({ value.fields.contains($0.key) && $0.value.stringValue != nil }) else { throw invalidTarget("args") }
         return desktopResult(action, "completed", ["command": try commandJSON(value),
-            "missing": .array(value.fields.filter { args[$0] == nil && ["script", "keyword"].contains(value.kind.rawValue) }.map(JSONValue.string))])
+            "missing": .array(value.fields.filter { args[$0] == nil && value.kind == .keyword }.map(JSONValue.string))])
     }
 
     private func page(_ a: JSONValue, value: DesktopCommand, session: String) async throws -> (String?, String?, String?) {
@@ -155,9 +147,6 @@ extension OperationTool {
             guard try await currentCommand(a) == value, try await page(a, value: value, session: session).0 == generation else {
                 throw staleTarget()
             }
-        }
-        if action == "run", value.kind == .script, let id = UUID(uuidString: value.id) {
-            return try await scriptPlan(id: id, argument: args["argument"]?.stringValue, check: check)
         }
         if action == "copyLink", let denial = ToolAccess.denial(for: .clipboard) { throw DesktopStop(denial) }
         let details = String(decoding: args.canonicalData(), as: UTF8.self)

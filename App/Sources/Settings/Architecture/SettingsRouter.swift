@@ -7,7 +7,7 @@ import Observation
 @MainActor @Observable
 final class SettingsRouter {
     // Each sidebar button observes just its own selection. Observing selectedTab
-    // in the ForEach invalidates all 35 labels, icons and geometry readers.
+    // in the ForEach invalidates all sidebar labels, icons and geometry readers.
     @MainActor @Observable
     fileprivate final class TabSelection {
         var selected: Bool
@@ -103,6 +103,10 @@ final class SettingsRouter {
             triggerHighlight(highlightID)
 
         case .tab(let tab, let highlightID):
+            if tab == .scriptCommands {
+                selectedTab = .general
+                break
+            }
             if tab == .builtIn {
                 openFeature([.module(.chrome), .builtInWebSearch], highlightID: highlightID)
                 break

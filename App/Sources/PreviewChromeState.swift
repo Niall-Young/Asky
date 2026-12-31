@@ -77,31 +77,6 @@ final class PreviewChromeState {
         self.origin = origin
     }
 
-    private(set) var scriptActivity: ScriptActivity?
-    private var repeatScript: (() -> Void)?
-
-    func configureScript(title: String, text: String, record: ScriptRunRecord, app: AppModel) {
-        configure(title: title, text: text)
-        let activity = ScriptActivity()
-        scriptActivity = activity
-        repeatScript = { [weak self, weak app] in
-            guard let self, let app else { return }
-            guard let script = app.scriptCommands.first(where: { $0.id == record.scriptID && $0.isEnabled }) else {
-                showToast(L10n.text("原脚本已删除"), kind: .warning)
-                return
-            }
-            activity.start(script, argument: record.argument, in: app.store) { [weak self] run in
-                guard let self, scriptActivity === activity else { return }
-                self.title = run.panelTitle
-                customCopyText = run.panelText
-                copiedFeedback = false
-                if let error = run.persistenceError { showToast(error, kind: .error) }
-            }
-        }
-    }
-
-    func rerunScript() { repeatScript?() }
-
     var isExpanded = false
     var title = ""
     var counter: String?
@@ -121,8 +96,6 @@ final class PreviewChromeState {
 
     func configure(title: String, file: PreviewFile? = nil, text: String? = nil, image: NSImage? = nil,
                    save: PreviewCustomSavePayload? = nil) {
-        scriptActivity = nil
-        repeatScript = nil
         toastTask?.cancel()
         copyTask?.cancel()
         toast = nil
@@ -236,10 +209,6 @@ final class PreviewChromeState {
         }
         if isAppMenuPresented { return false }
         if handleMenuKey(event, perform: perform) { return true }
-        if scriptActivity != nil, !isMenuPresented, ScriptRunOperation.rerun.shortcut?.matches(event) == true {
-            if !event.isARepeat { rerunScript() }
-            return true
-        }
         if preview.matches(event) || (flags == .command && event.keyCode == 13) {
             if !event.isARepeat && !isMenuPresented { close() }
             return true

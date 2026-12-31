@@ -7,7 +7,7 @@ import Router
 import ToolService
 
 enum RecordKind: String, CaseIterable {
-    case clipboard, snippet, quicklink, notepad, calculation, scriptRun, calendar
+    case clipboard, snippet, quicklink, notepad, calculation, calendar
 
     var actions: Set<String> {
         switch self {
@@ -16,7 +16,6 @@ enum RecordKind: String, CaseIterable {
         case .quicklink: ["preview", "copy", "reveal", "open"]
         case .notepad: ["preview", "copy", "attach", "open"]
         case .calculation: ["copy", "rerun", "delete"]
-        case .scriptRun: ["preview", "edit", "copy", "rerun", "delete", "clear"]
         case .calendar: ["open", "copy"]
         }
     }
@@ -28,7 +27,6 @@ enum RecordKind: String, CaseIterable {
         case .quicklink: .quicklinks
         case .notepad: .notepad
         case .calculation: .askySettings
-        case .scriptRun: .launcher
         case .calendar: .calendar
         }
     }
@@ -41,7 +39,6 @@ private struct Record: Sendable {
     let text: String
     var clip: ClipboardItem?
     var link: URL?
-    var run: ScriptRunRecord?
     var missing: [String] = []
 }
 
@@ -60,7 +57,7 @@ extension OperationTool {
               a["format"] == nil || [.calculation, .notepad, .clipboard].contains(kind),
               a["occurrence"] == nil || kind == .calendar,
               a["id"] == nil || a["ref"] == nil && (["render", "preview"].contains(action) || kind == .calendar),
-              a["limit"] == nil && a["query"] == nil || (kind == .scriptRun && a["ref"] == nil && a["id"] == nil)
+              a["limit"] == nil && a["query"] == nil
         else { throw invalidTarget("kind") }
         guard kind.allowed else { throw DesktopStop(.sourceDisabled(kind.source)) }
         return kind
@@ -102,9 +99,6 @@ extension OperationTool {
             default: throw invalidTarget("format")
             }
             return Record(id: id, revision: try snapshot(note), text: text, link: link)
-        case .scriptRun:
-            guard let run = try await config.store.scriptRunHistory.records().first(where: { $0.id.uuidString == id }) else { throw staleTarget() }
-            return Record(id: id, revision: try snapshot(run), text: run.output, run: run)
         case .calculation:
             guard ["", "equation", "result"].contains(format),
                   let item = ToolService.calculatorHistory(in: config.store, retention: host.retention()).first(where: { $0.id == id })
@@ -158,16 +152,6 @@ extension OperationTool {
     func recordRead(_ action: String, _ a: JSONValue) async throws -> AdapterOutput {
         let kind = try recordKind(action, a)
         guard ["preview", "render"].contains(action) else { throw invalidTarget("action") }
-        if kind == .scriptRun && a["ref"] == nil && a["id"] == nil {
-            let query = a.text("query")
-            let items: [JSONValue] = try await config.store.scriptRunHistory.records().filter {
-                query.isEmpty || $0.scriptTitle.localizedStandardContains(query)
-            }.prefix(a.pageLimit).map { run in
-                let ref = try refs.issue(.operation(.record(kind.rawValue, run.id.uuidString, snapshot(run))))
-                return ["ref": .string(ref), "title": .string(run.scriptTitle), "startedAt": .string(Args.iso(run.startedAt))]
-            }
-            return desktopResult(action, "completed", ["items": .array(items)])
-        }
         let value = try await loadRecord(kind, a)
         let ref = try refs.issue(.operation(.record(kind.rawValue, value.id, value.revision)))
         return desktopResult(action, "completed", ["ref": .string(ref), "revision": .string(value.revision),
@@ -184,13 +168,10 @@ extension OperationTool {
             _ = try recordKind(action, a)
             guard try await loadRecord(kind, a).revision == record.revision else { throw staleTarget() }
         }
-        if action == "rerun", let run = record.run {
-            return try await scriptPlan(id: run.scriptID, argument: run.argument, check: check)
-        }
         if action == "paste" || action == "copy" { try checkClipboard() }
         let target = action == "paste" ? try await pasteTarget(a) : nil
         let title = target?.label ?? kind.rawValue
-        let label = record.run?.scriptTitle ?? String(record.text.prefix(180))
+        let label = String(record.text.prefix(180))
         let local = try await localFile(record.link, action)
         let attachment: DesktopFile?
         if action == "attach", let clip = record.clip, clip.kind == .file {
@@ -202,8 +183,7 @@ extension OperationTool {
             try await check()
             switch action {
             case "delete":
-                if kind == .scriptRun, let run = record.run { try await config.store.scriptRunHistory.delete(run.id) }
-                else if kind == .calculation { ToolService.deleteCalculatorHistory(id: record.id, in: config.store) }
+                if kind == .calculation { ToolService.deleteCalculatorHistory(id: record.id, in: config.store) }
                 else { try await removeClipFiles(clips.delete(ids: [record.id])) }
                 return desktopResult(action, "completed", ["count": 1])
             case "rerun":
@@ -228,10 +208,6 @@ extension OperationTool {
                 } else { file = nil }
                 let ok = try await host.host()?.attachRecord(text: record.text, clip: record.clip, file: file, session: session) == true
                 return desktopResult(action, ok ? "completed" : "failed", ["attached": .bool(ok), "sent": false])
-            case "edit":
-                guard let id = record.run?.scriptID, let command = try ScriptCommandStore(config.store).command(id: id) else { throw staleTarget() }
-                let ok = await host.host()?.editScript(command) == true
-                return desktopResult(action, ok ? "opened" : "failed", ["opened": .bool(ok)])
             case "open", "reveal":
                 if let local {
                     try refs.check(.files)
@@ -278,29 +254,12 @@ extension OperationTool {
     }
 
     private func clearPlan(_ kind: RecordKind) async throws -> DesktopWrite {
-        let runs = kind == .scriptRun ? try await config.store.scriptRunHistory.records() : []
-        let candidates = kind == .clipboard ? try clips.clearCandidates() : []
-        let count = runs.count + candidates.count
+        let candidates = try clips.clearCandidates()
+        let count = candidates.count
         return DesktopWrite(definition, .init(target: kind.rawValue, changes: [CoreLocalization.text("清空"), String(count)]), fresh: true) {
-            if kind == .scriptRun {
-                try await config.store.scriptRunHistory.clearMatching(runs)
-            } else {
-                guard let paths = try clips.deleteMatching(candidates) else { throw staleTarget() }
-                try await removeClipFiles(paths)
-            }
+            guard let paths = try clips.deleteMatching(candidates) else { throw staleTarget() }
+            try await removeClipFiles(paths)
             return desktopResult("clear", "completed", ["count": .number(Double(count))])
-        }
-    }
-
-    func scriptPlan(id: UUID, argument: String?, check: @escaping @Sendable () async throws -> Void) async throws -> DesktopWrite {
-        let tool = ScriptCommandTool(config: config, operation: .run)
-        let args: JSONValue = ["id": .string(id.uuidString), "argument": argument.map(JSONValue.string) ?? .null]
-        let approval = try await tool.preview(args)
-        let script = try ScriptCommandStore(config.store).command(id: id)
-        return DesktopWrite(definition, approval, fresh: true) {
-            try await check()
-            guard try ScriptCommandStore(config.store).command(id: id) == script else { throw staleTarget() }
-            return try await ScriptTool.$approvedPreview.withValue(approval) { try await host.runScript(tool, args) }
         }
     }
 }

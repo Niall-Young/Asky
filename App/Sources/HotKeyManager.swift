@@ -134,7 +134,9 @@ final class HotKeyManager {
         for (id, key) in active.pluginHotKeys { result[.pluginCommand(id)] = key }
         for (id, key) in active.snippetHotKeys { result[.snippet(id)] = key }
         for (path, key) in active.applicationHotKeys { result[.applicationHotKey(path)] = key }
-        for (id, key) in active.settingsPageHotKeys { result[.settingsPage(id)] = key }
+        for (id, key) in active.settingsPageHotKeys where id != SettingsTab.scriptCommands.rawValue {
+            result[.settingsPage(id)] = key
+        }
         for (id, key) in active.systemSettingHotKeys {
             if let pane = SystemSettingID(rawValue: id) { result[.systemSetting(pane)] = key }
         }

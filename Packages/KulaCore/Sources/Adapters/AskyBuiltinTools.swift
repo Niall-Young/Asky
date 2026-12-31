@@ -80,7 +80,6 @@ public struct AskyBuiltinToolsConfig: Sendable {
     var windowBridge: DesktopTargets { desktopBridges.target as? DesktopTargets ?? legacyWindows }
     public var snippetFormats: @Sendable () -> [String: String]
     public var settingsSnapshot: @Sendable () -> JSONValue
-    public var onScriptsChanged: (@Sendable () -> Void)?
     public var onSnippetsChanged: (@Sendable () -> Void)?
     public var onNotepadChanged: (@Sendable () -> Void)?
     public var saveQuicklink: (@Sendable (Quicklink) throws -> Void)?
@@ -109,7 +108,6 @@ public struct AskyBuiltinToolsConfig: Sendable {
             ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]
         },
         settingsSnapshot: @escaping @Sendable () -> JSONValue = { .object([:]) },
-        onScriptsChanged: (@Sendable () -> Void)? = nil,
         onSnippetsChanged: (@Sendable () -> Void)? = nil,
         onNotepadChanged: (@Sendable () -> Void)? = nil,
         saveQuicklink: (@Sendable (Quicklink) throws -> Void)? = nil,
@@ -135,7 +133,6 @@ public struct AskyBuiltinToolsConfig: Sendable {
         self.desktopBridges = desktopBridges
         self.snippetFormats = snippetFormats
         self.settingsSnapshot = settingsSnapshot
-        self.onScriptsChanged = onScriptsChanged
         self.onSnippetsChanged = onSnippetsChanged
         self.onNotepadChanged = onNotepadChanged
         self.saveQuicklink = saveQuicklink
@@ -1110,10 +1107,6 @@ public struct AskyInspectSettingsTool: ToolAdapter {
 extension AskyBuiltinToolsConfig {
     public func adapters() -> [any ToolAdapter] {
         var result: [any ToolAdapter] = [
-            ScriptCommandTool(config: self, operation: .list),
-            ScriptCommandTool(config: self, operation: .run),
-            ScriptCommandTool(config: self, operation: .create),
-            ScriptCommandTool(config: self, operation: .update),
             SnippetsSearchTool(self),
             SnippetsCreateTool(self),
             SnippetsUpdateTool(self),

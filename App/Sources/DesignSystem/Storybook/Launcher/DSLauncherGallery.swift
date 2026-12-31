@@ -46,7 +46,7 @@ final class DSLauncherSamples {
         .init(title: "搜索备忘录", kind: "notepad-search", alias: "notes"),
         .init(title: "搜索浏览器历史记录", kind: "browserHistory", alias: "web"),
         .init(title: "搜索文本片段", kind: "snippets", alias: "snip"),
-        .init(title: "搜索脚本命令", kind: "script-search", alias: "run")
+        .init(title: "搜索快速链接", kind: "quickLinks", alias: "ql")
     ]
 
     var results: [Command] {

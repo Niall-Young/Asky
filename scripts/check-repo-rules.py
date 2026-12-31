@@ -2874,7 +2874,7 @@ def check_launcher_deep_links(root: Path) -> list[str]:
             fail(_LINK_FILES[0], f'Unexpected nil link for .{name}.')
     builtins = block(dispatch, r'func resolveBuiltIn\(')
     commands = set(re.findall(r'\.init\(\.command,\s*"([^"]+)"', generation))
-    for source, start, end in ((app, 'static let standaloneCommands', 'static let scriptCreate'),
+    for source, start, end in ((app, 'static let standaloneCommands', 'static let quicklinkCreate'),
                                (app, 'static let searchCommands', 'func commandKeyword'),
                                (filters, 'static let commands:', 'init?(commandID:')):
         catalog = source.partition(start)[2].partition(end)[0]
@@ -2895,7 +2895,11 @@ def check_launcher_deep_links(root: Path) -> list[str]:
         fail(_LINK_FILES[1], f'No destination for command/{command}.')
     resolution = block(dispatch, r'switch link\.kind')
     exhaustive(_LINK_FILES[1], resolution, hosts)
-    if re.search(r'\bcase\s+[^:\n]+:\s*(?:return\s+)?nil\b', resolution):
+    # The legacy script host parses for compatibility but must never resolve or be generated.
+    retired = 'case .script: return nil'
+    if retired not in resolution or '.init(.script,' in generation:
+        fail(_LINK_FILES[1], 'Script links must be inert.')
+    if re.search(r'\bcase\s+[^:\n]+:\s*(?:return\s+)?nil\b', resolution.replace(retired, '')):
         fail(_LINK_FILES[1], 'Every generated host must have a dispatcher destination.')
     exhaustive(_LINK_FILES[4], block(parser, r'switch kind'), hosts)
     exhaustive(_LINK_FILES[5], block(tests, r'func roundTrip\('), hosts)
@@ -2903,9 +2907,10 @@ def check_launcher_deep_links(root: Path) -> list[str]:
     if set(pages) != set(enum_values(parser, 'AskyURLSettingsTab')):
         fail(_LINK_FILES[4], 'Settings URL cases must match SettingsTab including legacy aliases.')
     for page in pages:
-        if not re.search(rf'case [^:\n]*"{page.lower()}"[^:\n]*:\s*self = \.{page}\b', parser):
+        destination = "general" if page == "scriptCommands" else page
+        if not re.search(rf'case [^:\n]*"{page.lower()}"[^:\n]*:\s*self = \.{destination}\b', parser):
             fail(_LINK_FILES[4], f'Missing settings/{page} parser.')
-        if f'case .{page}: .{page}' not in links:
+        if f'case .{page}: .{destination}' not in links:
             fail(_LINK_FILES[0], f'Incorrect SettingsTab mapping for {page}.')
 
     # Scan providers as well as the app. Constants cover Self.*Kind and domain-owned names.
@@ -3157,7 +3162,6 @@ _FADE_WRAPPERS = {
 }
 
 _FADE_CONTRACTS = {
-    'Launcher/ScriptForm.swift': {'ScriptFormView': ('LauncherEditorColumns{',)},
     'Launcher/PluginFields.swift': {'PluginFields': ('LauncherEditorColumns{',)},
     'Launcher/QuicklinkForm.swift': {'QuicklinkEditor': ('LauncherEditorColumns{',)},
     'Launcher/QuickActionForm.swift': {'QuickActionEditor': ('LauncherEditorColumns{',)},
@@ -3311,15 +3315,8 @@ _FORM_CONTRACTS = {
     'App/Sources/Settings/Components/SettingsDialog.swift': ('FormKeyLoop.controls(in: card',),
     'App/Sources/Settings/Chrome/SettingsEditingWindow.swift': ('FormKeyLoop.handle(event, in: self)',),
     'App/Sources/Launcher/LauncherPanelController.swift': ('FormKeyLoop.handle(event, in: self)',),
-    'App/Sources/Launcher/ScriptForm.swift': (
-        'scriptAlias(for:', 'saveAlias(alias, for: .script(id))', 'text: $form.alias', 'L10n.text("别名")'),
-    'App/Sources/Settings/Pages/Extensions/ScriptCommandsSettingsView.swift': (
-        'scriptAlias(for:', 'saveAlias($0, for: .script(id))', 'L10n.text("别名")'),
-    'App/Sources/Launcher/ScriptCommandBrowser.swift': ('scriptAlias(for:', 'L10n.text("别名")'),
-    'App/Sources/Launcher/LauncherModel+Scripts.swift': ('scriptAlias(for:',),
-    'App/Sources/Settings/Architecture/SettingsSearchIndex.swift': ('scriptAlias(for:',),
-    'App/Sources/Settings/Architecture/SettingsPreferences.swift': ('scriptAliases[id]?.trimmingCharacters',),
-    'App/Sources/Settings/Architecture/CommandCoordinator.swift': ('case .script(let id): app.preferences.scriptAliases[id] = alias',),
+    'App/Sources/Settings/Architecture/SettingsPreferences.swift': (
+        'try c.encode(scriptAliases, forKey: .scriptAliases)', 'try c.encode(scriptHotKeys, forKey: .scriptHotKeys)'),
     'Packages/KulaCore/Sources/LocalStore/ScriptCommandStore.swift': (),
 }
 
@@ -3336,7 +3333,7 @@ def check_form_choices_and_aliases(root: Path) -> list[str]:
         for token in required:
             if re.sub(r'\s+', '', token) not in compact:
                 errors.append(f'{rel}:1: [E42] Restore the shared form contract: {token}')
-        if path.name in ('ScriptCommandStore.swift', 'ScriptForm.swift', 'SettingsPreferences.swift'):
+        if path.name in ('ScriptCommandStore.swift', 'SettingsPreferences.swift'):
             forbidden = r'\b(?:var|let)\s+(?:keyword|scriptKeywords?|scriptCommandAliases)\b'
             if path.name == 'ScriptCommandStore.swift':
                 forbidden += r'|\b(?:var|let)\s+alias\b'

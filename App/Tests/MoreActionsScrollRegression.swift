@@ -298,9 +298,9 @@ enum MoreActionsScrollRegression {
         guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && !windows.contains($0) }) as? LauncherPanel
         else { fatalError("Missing launcher panel") }
         defer { panel.contentView = nil; panel.close(); precondition(!controller.isVisible) }
-        let form = ScriptForm(app: app, direct: false)
-        form.draft.script = String(repeating: "echo ok\n", count: 100)
-        model.activeForm = .script(form)
+        let form = QuicklinkForm(direct: false)
+        form.template = String(repeating: "echo ok\n", count: 100)
+        model.activeForm = .quicklink(form)
         let presentation = LauncherPresentationState()
         presentation.isPresented = true
         let host = NSHostingView(rootView: LauncherView(model: model, presentation: presentation))
@@ -368,7 +368,7 @@ enum MoreActionsScrollRegression {
         guard let menu = trackingViews(host).first?.enclosingScrollView else { fatalError("Missing app menu") }
         let point = NSPoint(x: model.appMenuFrame.midX, y: model.appMenuFrame.midY)
         precondition(editor.convert(editor.bounds, to: nil).contains(point))
-        try await checkMenu("script app menu", menu, at: point, over: [page, editor])
+        try await checkMenu("quicklink app menu", menu, at: point, over: [page, editor])
         let footer = NSPoint(x: point.x, y: model.appMenuFrame.minY + 16)
         let origins = [page, editor].map { $0.contentView.bounds.origin }
         try await wheel(.line, at: footer, down: true)
@@ -388,7 +388,7 @@ enum MoreActionsScrollRegression {
             return view.subviews.lazy.compactMap { firstAnchor($0) }.first
         }
         let picker = SettingsChoicePresenter.shared
-        guard let anchor = firstAnchor(host) else { fatalError("Missing script picker") }
+        guard let anchor = firstAnchor(host) else { fatalError("Missing quicklink picker") }
         for searchable in [true, false] {
             var expanded = false
             picker.present(from: anchor, presentation: .anchoredSelect, fullWidth: true, options: (0..<24).map { SettingsChoiceOption(id: $0, title: "Option \($0)") },
@@ -407,7 +407,7 @@ enum MoreActionsScrollRegression {
 
         for preset in [QuickAction.Preset.summarize, .translate] {
             let action = QuickActionForm(app.preferences.quickActions.actions.first { $0.preset == preset }!)
-            action.draft.prompt = form.draft.script
+            action.draft.prompt = form.template
             model.activeForm = .quickAction(action)
             try await settle()
             let underlying = scrollViews(in: host)
@@ -571,27 +571,11 @@ enum MoreActionsScrollRegression {
 
     static func check(_ app: AppModel, _ count: Int, wheelDelivery: Bool) async throws {
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
-        if count == 6 {
-            let script = ScriptCommand(title: "解析网址", script: "echo")
-            try app.scriptStore.upsert(script)
-            app.reloadScriptCommands()
-            model.enterLauncherFilter(.scriptHistory, directly: true)
-            model.scriptHistoryRecords = (0..<8).map { i in
-                ScriptRunRecord(command: script, argument: nil, exitCode: 0, errorMessage: nil,
-                                durationMs: 10, startedAt: Date(), output: "output \(i)")
-            }
-            model.searchScriptHistory()
-        } else {
-            model.results = [SearchResult(source: .keyword, target: TargetRef(kind: "test", identifier: "test"),
-                title: "test", actions: [.open] + (0..<count).map { .copy("\($0)") }, score: 1)]
-        }
+        model.results = [SearchResult(source: .keyword, target: TargetRef(kind: "test", identifier: "test"),
+            title: "test", actions: [.open] + (0..<count).map { .copy("\($0)") }, score: 1)]
         precondition(model.toggleActionsMenu())
         let actions = model.filteredSecondaryActions
         precondition(actions.count == count, "\(actions.map(\.title))")
-        if count == 6 {
-            precondition(actions.map(\.title) == ["重新运行", "编辑脚本", "复制输出", "删除记录", "清空运行历史", "复制深层链接"])
-            precondition(model.selectedCommandLinkURL?.absoluteString == "asky://command/script-history")
-        }
         let ids = LauncherActionsMenu.rows(actions).map(\.id)
         precondition(ids == LauncherActionsMenu.rows(model.filteredSecondaryActions).map(\.id))
         precondition(Set(LauncherActionsMenu.rows(actions + actions).map(\.id)).count == count * 2)

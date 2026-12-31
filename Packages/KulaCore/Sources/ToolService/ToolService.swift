@@ -9,9 +9,6 @@ public enum ScriptTool: String, Sendable {
     case create = "scripts_create"
     case update = "scripts_update"
 
-    // Only the approved call inherits this value. Re-resolve the draft under the database lock.
-    @TaskLocal package static var approvedPreview: ConfirmationPreview?
-
     public static func requiresApproval(_ name: String) -> Bool {
         name == create.rawValue || name == update.rawValue || name == run.rawValue
     }
@@ -455,11 +452,6 @@ public actor ToolService {
         }
         if def.name == AskyFeature.enableTool {
             return await ToolAccess.$approvedFeatureRequest.withValue(request) {
-                await runWrite(adapter, request, definition: def)
-            }
-        }
-        if confirmScript {
-            return await ScriptTool.$approvedPreview.withValue(preview) {
                 await runWrite(adapter, request, definition: def)
             }
         }

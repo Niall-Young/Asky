@@ -268,23 +268,7 @@ struct CommandLinkDispatcher {
                 if model.snippetForm != nil { launcher.showCommand() }
                 return model.snippetForm == nil ? .pending : shown(launcher.isVisible)
             }
-        case .script:
-            guard let uuid = UUID(uuidString: id),
-                  let item = app.scriptCommands.first(where: { $0.id == uuid && $0.isEnabled }),
-                  item.requiresArgument || text.isEmpty else { return nil }
-            return Command(item.title + "\n" + item.effectiveInterpreter, revision: item) {
-                if item.requiresArgument && text.isEmpty {
-                    launcher.showCommand(query: "")
-                    model.enterScript(item, text: "")
-                    return shown(launcher.isVisible && model.scriptScope == item)
-                } else {
-                    return await withCheckedContinuation { continuation in
-                        model.runDesktopScript(item, argument: item.requiresArgument ? text : nil) {
-                            continuation.resume(returning: $0)
-                        }
-                    }
-                }
-            }
+        case .script: return nil
         case .quicklinkSelection:
             guard let uuid = UUID(uuidString: id),
                   let item = preferences.activeQuicklinks.first(where: { $0.id == uuid }),
@@ -363,13 +347,6 @@ struct CommandLinkDispatcher {
                 launcher.showCommand(query: "")
                 model.execute(row("terminal-command", app.settings.terminalCommandKeyword, ""), action: .open)
                 return shown(launcher.isVisible && model.isTerminalScope)
-            }
-        case AppModel.scriptCreate.0:
-            guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
-            return Command(L10n.text(AppModel.scriptCreate.1)) {
-                guard app.isSearchCommandEnabled(id) else { return .commandDisabled(id, settingsTab: "scriptCommands") }
-                app.openScriptEditor()
-                return shown(launcher.isVisible && model.activeForm != nil)
             }
         case "contacts-create":
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
