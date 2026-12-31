@@ -146,7 +146,7 @@ struct DSMultilineField: View {
 
 struct DSSelect<Value: Hashable>: View {
     @Environment(\.dsDialogCellAccessory) private var dialogCell
-    enum Style { case inline, field, add }
+    enum Style { case inline, field }
     @Binding var selection: Value
     let options: [(Value, String)]
     var style: Style = .inline
@@ -167,35 +167,51 @@ struct DSSelect<Value: Hashable>: View {
 
     @ViewBuilder private func trigger(expanded: Bool, focused: Bool) -> some View {
         let value = options.first { $0.0 == selection }?.1 ?? placeholder ?? ""
-        if style == .add {
-            let shape = DSRadius.shape(DSRadius.md)
-            HStack(spacing: DSSpacing.buttonGap) {
-                Image(mingCute: "plus", size: DSSizing.glyph)
-                DSLabel(value).dsTextStyle(.button)
-            }
-            .padding(.horizontal, DSSpacing.md).frame(height: DSSizing.formInputHeight)
-            .background((expanded || hovered) && enabled ? DSColor.Interaction.actionHover : DSColor.Surface.action, in: shape)
-            .overlay {
-                if focused { shape.strokeBorder(DSColor.Border.focus, lineWidth: DSBorderWidth.focus) }
-            }.contentShape(shape)
+        let label = HStack(spacing: DSSpacing.xs) {
+            DSLabel(value).dsTextStyle(.control).lineLimit(1)
+            if style == .field { Spacer(minLength: DSSpacing.sm) }
+            SelectChevron(expanded: expanded, size: DSSizing.glyph, slot: DSSizing.compactIcon)
+                .foregroundStyle(DSColor.Icon.secondary)
+        }.padding(.leading, DSSpacing.sm)
+            .padding(.trailing, style == .field ? DSSpacing.sm : DSSpacing.none).contentShape(Rectangle())
+        if style == .field {
+            label.frame(height: DSSizing.formInputHeight).fieldChrome(variant, focused: focused, hovered: hovered && enabled)
         } else {
-            let label = HStack(spacing: DSSpacing.xs) {
-                DSLabel(value).dsTextStyle(.control).lineLimit(1)
-                if style == .field { Spacer(minLength: DSSpacing.sm) }
-                SelectChevron(expanded: expanded, size: DSSizing.glyph, slot: DSSizing.compactIcon)
-                    .foregroundStyle(DSColor.Icon.secondary)
-            }.padding(.leading, DSSpacing.sm)
-                .padding(.trailing, style == .field ? DSSpacing.sm : DSSpacing.none).contentShape(Rectangle())
-            if style == .field {
-                label.frame(height: DSSizing.formInputHeight).fieldChrome(variant, focused: focused, hovered: hovered && enabled)
-            } else {
-                let shape = DSRadius.shape(DSRadius.sm)
-                label.frame(height: DSSizing.buttonHeight).dsGeometrySample("select")
-                    .background((hovered || expanded) && enabled ? DSColor.Surface.controlFill : DSColor.Border.none, in: shape)
-                    .overlay {
-                        if focused { shape.strokeBorder(DSColor.Border.focus, lineWidth: DSBorderWidth.regular) }
-                    }.dsMetrics()
-            }
+            let shape = DSRadius.shape(DSRadius.sm)
+            label.frame(height: DSSizing.buttonHeight).dsGeometrySample("select")
+                .background((hovered || expanded) && enabled ? DSColor.Surface.controlFill : DSColor.Border.none, in: shape)
+                .overlay {
+                    if focused { shape.strokeBorder(DSColor.Border.focus, lineWidth: DSBorderWidth.regular) }
+                }.dsMetrics()
         }
+    }
+}
+
+/// An icon picker or insertion action aligned with adjacent form fields.
+struct DSFieldButton: View {
+    let title: String
+    let icon: String
+    let variant: DSFieldVariant
+    var showsTitle = false
+    let action: () -> Void
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: DSSpacing.buttonGap) {
+                Image(mingCute: icon, size: showsTitle ? DSSizing.glyph : DSSizing.compactIcon)
+                if showsTitle { DSLabel(title).dsTextStyle(.button) }
+            }
+            .foregroundStyle(DSColor.Text.primary)
+            .padding(.horizontal, showsTitle ? DSSpacing.md : DSSpacing.none)
+            .frame(width: showsTitle ? nil : DSSizing.formInputHeight, height: DSSizing.formInputHeight)
+            .fieldChrome(variant, focused: false, hovered: hovered && enabled)
+            .contentShape(DSRadius.shape(DSRadius.md))
+        }
+        .buttonStyle(.pressScale).dsControlFocus(in: DSRadius.shape(DSRadius.md))
+        .onHover { hovered = $0 }
+        .accessibilityLabel(title).help(title)
+        .dsActionProbe(title, action: action)
     }
 }

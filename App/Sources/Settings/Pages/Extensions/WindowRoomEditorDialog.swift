@@ -116,7 +116,7 @@ struct WindowRoomEditor: View {
                 VStack(alignment: .leading, spacing: DSSpacing.sm) {
                     HStack(spacing: DSSpacing.sm) {
                         DSAnchoredMenu(title: L10n.text("图标"), symbols: WindowRoomIconCatalog.curatedSymbols,
-                                       selection: $form.room.iconSymbol)
+                                       selection: $form.room.iconSymbol, variant: variant)
                         DSInput(text: $form.room.name, placeholder: L10n.text("场景名称"), variant: variant)
                     }
                     HStack {
@@ -154,14 +154,10 @@ struct WindowRoomEditor: View {
     }
 
     private var addButton: some View {
-        DSSelect(selection: Binding<Int>(get: { -1 }, set: { choice in
-            Task {
-                if choice == 0 { await form.appendCapturedWindows() }
-                else if let host = picker.shell.view?.window { await form.addApplication(in: host) }
-            }
-        }), options: [(0, L10n.text("追加当前窗口")), (1, L10n.text("添加应用"))],
-        style: .add, placeholder: L10n.text("添加"))
-        .disabled(form.capturing).dsActivityOverlay(form.capturing)
+        let open = { form.openAddMenu(app: app) }
+        return DSFieldButton(title: L10n.text("添加"), icon: "plus", variant: variant, showsTitle: true, action: open)
+            .settingsListAnchor(form.addMenu, open: open)
+            .disabled(form.capturing).dsActivityOverlay(form.capturing)
     }
 
     private func itemRow(_ item: WindowRoomItem) -> some View {
@@ -170,12 +166,12 @@ struct WindowRoomEditor: View {
                       artwork: {
                           WindowRoomAppIcon(bundleID: item.bundleIdentifier, path: item.applicationPath)
                       }) {
-            DSButton(title: L10n.text("移除条目"), style: .iconOnly, icon: "trash", formIcon: true) {
+            SettingsIconButton(systemImage: "trash") {
                 if form.selectedID == item.id { form.selectedID = nil }
                 form.room.items.removeAll { $0.id == item.id }
             }
+            .accessibilityLabel(L10n.text("移除条目")).help(L10n.text("移除条目"))
         }
-        .background(expanded.wrappedValue ? DSColor.Interaction.selected : DSColor.Border.none)
     }
 
     private var options: some View {
@@ -233,7 +229,7 @@ struct WindowRoomEditor: View {
                          style: .field, variant: variant)
             }
             WindowPlacementPicker(row: row, screens: connectedScreens, variant: variant)
-        }.padding(DSSpacing.md)
+        }.padding(DSSpacing.md).dsRowBoundary()
     }
 
     private func displayOptions(for current: WindowRoomDisplayTarget) -> [(String, String)] {
@@ -329,16 +325,19 @@ private struct WindowPlacementPicker: View {
 
     var body: some View {
         DSSelect(selection: Binding(get: { choice }, set: choose), options: options, style: .field, variant: variant)
-        Grid(horizontalSpacing: DSSpacing.xs, verticalSpacing: DSSpacing.xs) {
-            ForEach(0..<3, id: \.self) { y in
-                GridRow {
-                    ForEach(0..<3, id: \.self) { x in
-                        tile(at: 3 * y + x)
-                    }
-                }
+        if choice == .grid {
+            DSPositionGrid(selectedIndex: coordinates.flatMap { Self.ninths.firstIndex(of: $0) },
+                           title: { Self.ninths[$0].percentSummary }, probe: { "room-ninth-\($0)" }) {
+                row.placement = .relative(Self.ninths[$0])
+            }
+        } else {
+            DSPositionGrid(selectedIndex: Self.quickTiles.firstIndex { row.placement == .preset($0) },
+                           title: { L10n.text(WindowTilingCatalog.command(Self.quickTiles[$0]).titleKey, table: .windowManagement) },
+                           probe: { "room-tile-" + Self.quickTiles[$0].rawValue }) {
+                choose(.preset(Self.quickTiles[$0]))
             }
         }
-        if choice == .relative, case .relative(let rect) = row.placement {
+        if let rect = coordinates {
             HStack(spacing: DSSpacing.lg) {
                 percent("W", \.width, rect)
                 percent("H", \.height, rect)
@@ -350,36 +349,20 @@ private struct WindowPlacementPicker: View {
         }
     }
 
-    @ViewBuilder private func tile(at index: Int) -> some View {
-        if choice == .grid {
-            let rect = Self.ninths[index]
-            let apply = { row.placement = .relative(rect) }
-            DSButton.Tile(title: rect.percentSummary, selected: row.placement == .relative(rect), action: apply) {
-                Grid(horizontalSpacing: DSBorderWidth.regular, verticalSpacing: DSBorderWidth.regular) {
-                    ForEach(0..<3, id: \.self) { y in
-                        GridRow {
-                            ForEach(0..<3, id: \.self) { x in
-                                Rectangle().fill(index == 3 * y + x ? DSColor.Icon.primary : DSColor.Border.strong)
-                                    .frame(width: DSSpacing.accessoryGap, height: DSSpacing.xs)
-                            }
-                        }
-                    }
-                }
-            }.dsActionProbe("room-ninth-\(index)", action: apply)
-        } else {
-            let command = WindowTilingCatalog.command(Self.quickTiles[index])
-            let apply = { choose(.preset(command.id)) }
-            DSButton.Tile(title: L10n.text(command.titleKey, table: .windowManagement),
-                          selected: row.placement == .preset(command.id), action: apply) {
-                Image(mingCute: command.sfSymbol, size: DSSpacing.xl)
-            }.dsActionProbe("room-tile-" + command.id.rawValue, action: apply)
-        }
+    private var coordinates: WindowRoomNormalizedRect? {
+        if case .relative(let rect) = row.placement { return rect }
+        guard let result = WindowRoomEngine.resolvePlacement(for: row, screens: screens, gap: 0) else { return nil }
+        return WindowRoomEngine.normalize(frame: result.frame, on: result.screen)
     }
 
     private func percent(_ axis: String, _ key: WritableKeyPath<WindowRoomNormalizedRect, Double>,
                          _ rect: WindowRoomNormalizedRect) -> some View {
         WindowPercentInput(axis: axis, value: rect[keyPath: key], variant: variant) { percent in
-            guard case .relative(var current) = row.placement else { return }
+            // A field editor can echo the newly displayed, rounded value while resigning focus.
+            // Keep the exact preset and its gap behavior until the user changes the percentage.
+            guard var current = coordinates,
+                  (current[keyPath: key] * 100).rounded() != (percent * 100).rounded() else { return }
+            editingCoordinates = true
             current[keyPath: key] = percent
             // An explicit origin edit takes precedence over an oversized captured window.
             if key == \.x { current.width = min(current.width, 1 - percent) }
@@ -406,6 +389,9 @@ private struct WindowPercentInput: View {
                 change(Double(number) / 100)
             }), placeholder: axis, variant: variant, submit: { draft = nil },
             focusChanged: { if !$0 { draft = nil } })
+            .onChange(of: value) { _, new in
+                if let draft, Int(draft) != Int((new * 100).rounded()) { self.draft = nil }
+            }
             DSLabel("%").dsTextStyle(.body, color: DSColor.Text.secondary)
         }
     }

@@ -76,21 +76,57 @@ final class WindowRoomCaptureForm {
         }
     }
 
-    func addApplication(in host: NSWindow) async {
-        let choose: @MainActor @Sendable () async -> WindowRoomApplicationPick? = {
-            await ToolService.chooseApplicationForWindowRoom(
-                title: L10n.text("选择要添加到场景的应用"), prompt: L10n.text("添加"), in: host)
+    let addMenu = SettingsListMenu()
+
+    func openAddMenu(app: AppModel) {
+        let provider = app.launcherApps
+        addMenu.openGrouped { [weak self] in
+            guard let self else { return [] }
+            let catalog = Task.detached(priority: .userInitiated) {
+                provider.applicationCatalog().compactMap { entry -> WindowRoomApplicationPick? in
+                    guard let id = Bundle(path: entry.path)?.bundleIdentifier, !id.isEmpty else { return nil }
+                    return WindowRoomApplicationPick(bundleIdentifier: id, name: entry.name, path: entry.path)
+                }
+            }
+            var windows: [WindowRoomCapturedWindow] = []
+            if ToolAccess.denial(for: .windowManagement) == nil {
+                windows = (try? await capture().filter { !$0.isFullScreen }) ?? []
+            }
+            return await insertionRows(windows: windows, apps: catalog.value)
         }
-        let result: WindowRoomApplicationPick?
-        if let launcher = host as? LauncherPanel {
-            result = await launcher.selectPath(choose)
-        } else {
-            result = await choose()
+    }
+
+    func insertionRows(windows: [WindowRoomCapturedWindow], apps: [WindowRoomApplicationPick]) -> [SettingsListMenu.Item] {
+        let current = L10n.text("已打开的窗口", table: .windowManagement)
+        let all = L10n.text("全部应用", table: .windowManagement)
+        var rows = [SettingsListMenu.Item(id: "capture", title: L10n.text("追加当前窗口"), icon: .windowManagement,
+                                          group: current, insert: { [weak self] in
+            guard !windows.isEmpty else {
+                Task { await self?.appendCapturedWindows() }
+                return
+            }
+            self?.append(WindowRoomEngine.buildItems(from: windows))
+        })]
+        for window in windows {
+            let detail = window.windowTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            rows.append(.init(id: "window-" + window.id, title: window.applicationName, group: current,
+                              detail: detail.isEmpty || detail == window.applicationName ? nil : detail, artwork: {
+                AnyView(WindowRoomAppIcon(bundleID: window.bundleIdentifier, path: window.applicationPath))
+            }, insert: { [weak self] in
+                self?.append(WindowRoomEngine.buildItems(from: [window]))
+            }))
         }
-        guard let picked = result else { return }
-        let preset: WindowTilingCommandID = room.items.count.isMultiple(of: 2) ? .leftHalf : .rightHalf
-        append([WindowRoomItem(bundleIdentifier: picked.bundleIdentifier, applicationName: picked.name,
-                               applicationPath: picked.path, placement: .preset(preset))])
+        for app in apps {
+            rows.append(.init(id: "app-" + app.path, title: app.name, group: all, artwork: {
+                AnyView(WindowRoomAppIcon(bundleID: app.bundleIdentifier, path: app.path))
+            }, insert: { [weak self] in
+                guard let self else { return }
+                let preset: WindowTilingCommandID = room.items.count.isMultiple(of: 2) ? .leftHalf : .rightHalf
+                append([WindowRoomItem(bundleIdentifier: app.bundleIdentifier, applicationName: app.name,
+                                       applicationPath: app.path, placement: .preset(preset))])
+            }))
+        }
+        return rows
     }
 
     private func append(_ items: [WindowRoomItem]) {

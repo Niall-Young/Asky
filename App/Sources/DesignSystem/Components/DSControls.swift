@@ -14,7 +14,6 @@ struct DSButton: View {
     let title: String
     var style: Style = .secondary
     var icon: String?
-    var formIcon = false
     // nil leaves synchronous buttons content-sized. An async button measures
     // both labels even at rest, without running a hidden animation.
     var loading: Bool?
@@ -35,10 +34,9 @@ struct DSButton: View {
 
     private var iconOnly: Bool { style == .iconOnly || style == .liquidGlassCircle }
     private var iconSize: CGFloat {
-        if formIcon { return DSSizing.formInputHeight }
         return icon == "arrow.counterclockwise" ? DSSizing.shortcutHeight : DSSizing.iconButtonSize
     }
-    private var radius: CGFloat { formIcon ? DSRadius.md : style.radius }
+    private var radius: CGFloat { style.radius }
     static func infoInk(hovered: Bool) -> Color {
         hovered ? DSColor.Icon.secondary : DSColor.Icon.tertiary
     }
@@ -81,7 +79,7 @@ struct DSButton: View {
             if spinner {
                 DSColor.Border.none.frame(width: DSSizing.glyph, height: DSSizing.glyph)
             } else if iconOnly, let icon {
-                let size = formIcon ? DSSizing.compactIcon : DSSizing.glyph
+                let size = DSSizing.glyph
                 Image(mingCute: icon, size: size)
                     .frame(width: size, height: size)
                     .foregroundStyle(ink)
@@ -363,33 +361,67 @@ extension View {
     }
 }
 
-extension DSButton {
-    /// A compact diagram picker with the same keyboard and press behavior as other icon buttons.
-    struct Tile<Diagram: View>: View {
-        let title: String
-        let selected: Bool
-        let action: () -> Void
-        @ViewBuilder let diagram: () -> Diagram
-        @State private var hovered = false
+/// Shared 3 × 3 position picker, in reading order from top left to bottom right.
+struct DSPositionGrid: View {
+    let selectedIndex: Int?
+    let title: (Int) -> String
+    var probe: ((Int) -> String)?
+    var overlayTooltips = false
+    let choose: (Int) -> Void
+    @State private var hovered: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-        var body: some View {
-            let shape = DSRadius.shape(DSRadius.sm)
-            Button(action: action) {
-                diagram()
-                    .foregroundStyle(selected || hovered ? DSColor.Icon.primary : DSColor.Icon.secondary)
-                    .frame(maxWidth: .infinity).frame(height: DSSizing.formInputHeight)
-                    .background(selected ? DSColor.Interaction.selected :
-                                    (hovered ? DSColor.Interaction.hover : DSColor.Surface.cardElevated), in: shape)
-                    .overlay {
-                        shape.strokeBorder(selected ? DSColor.Border.focus : DSColor.Border.subtle,
-                                           lineWidth: DSBorderWidth.regular)
+    private let cell = DSSizing.iconButtonSize
+    private let gap = DSSpacing.xxs
+    private let inset = DSSpacing.xs
+
+    var body: some View {
+        let plate = DSRadius.shape(DSRadius.lg)
+        let tile = DSRadius.shape(DSRadius.concentric(outer: DSRadius.lg, inset: inset))
+        let columns = Array(repeating: GridItem(.fixed(cell), spacing: gap), count: 3)
+        HStack(alignment: .top) {
+            DSLabel(L10n.text("位置")).dsTextStyle(.body)
+                .padding(.top, DSSpacing.xxs)
+            Spacer()
+            LazyVGrid(columns: columns, spacing: gap) {
+                ForEach(0..<9, id: \.self) { position in
+                    let selected = selectedIndex == position
+                    let diameter: CGFloat = selected ? 6 : 4
+                    let select = { choose(position) }
+                    let label = title(position)
+                    let button = Button(action: select) {
+                        Ellipse()
+                            .fill(selected ? DSColor.Text.primary : DSColor.Icon.tertiary)
+                            .frame(width: diameter, height: diameter)
+                            .frame(width: cell, height: cell)
+                            .background {
+                                tile.fill(selected ? DSColor.Surface.glassSegment :
+                                            hovered == position ? DSColor.Interaction.hover : .clear)
+                                    .dsElevation(selected ? .subtle : .none)
+                            }
+                            .animation(reduceMotion ? nil : DSSizing.feedback, value: hovered == position)
+                            .contentShape(Rectangle())
                     }
-                    .contentShape(shape)
+                    .buttonStyle(.pressless)
+                    .onHover { over in
+                        if over { hovered = position }
+                        else if hovered == position { hovered = nil }
+                    }
+                    .accessibilityLabel(label)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .dsActionProbe(probe?(position) ?? label, action: select)
+                    if overlayTooltips { button.screenshotTooltip(label) }
+                    else { button.help(label) }
+                }
             }
-            .buttonStyle(.pressScale).dsControlFocus(in: shape)
-            .onHover { hovered = $0 }
-            .accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
-            .help(title)
+            .frame(width: 3 * cell + 2 * gap)
+            .padding(inset)
+            .dsGeometrySample("positionGrid")
+            .background(DSColor.Surface.glassTrack, in: plate)
+            .overlay {
+                plate.strokeBorder(DSColor.Border.subtle, lineWidth: DSBorderWidth.hairline)
+                    .allowsHitTesting(false)
+            }
         }
     }
 }

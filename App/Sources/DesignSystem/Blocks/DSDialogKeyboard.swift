@@ -41,6 +41,7 @@ struct DSDialogKeyboard: NSViewRepresentable {
             guard let close, let window, event.window === window, let root = window.contentView,
                   !isHiddenOrHasHiddenAncestor, !bounds.isEmpty, window.attachedSheet == nil,
                   SettingsChoicePresenter.shared.activeOverlay?.window !== window,
+                  SettingsListMenu.activeOverlay(in: window) == nil,
                   FormPickerOverlayController.active?.popover?.parent !== window,
                   SettingsMoreMenuPresenter.shared.activeOverlay?.window !== window,
                   (window.firstResponder as? NSTextView)?.hasMarkedText() != true,

@@ -4680,13 +4680,22 @@ extension LauncherWindowRegression {
         try require(updated.name == "Focus" && updated.keyword == "desk" && updated.hideOtherWindows &&
                     app.preferences.windowRooms.count == 2, "save in place and retain alias")
         WindowRoomHUD.shared.dismiss()
-        let settingsDraft = WindowRoomCaptureForm(app: app, initial: updated)
+        let editorPath = "/System/Applications/TextEdit.app"
+        app.launcherApps = AppsProvider(roots: [], extraApps: [URL(filePath: editorPath)])
+        let settingsDraft = WindowRoomCaptureForm(app: app, initial: updated) {
+            [false, true].map { full in
+                WindowRoomCapturedWindow(id: String(full), bundleIdentifier: "com.apple.Safari", applicationName: "Safari",
+                    applicationPath: "", windowTitle: "Atlas Notes", frame: .zero, display: .primary, displayName: "Screen",
+                    normalizedRect: .leftHalf, isFullScreen: full, appRank: 0)
+            }
+        }
         try await renderWindowScene(WindowRoomEditorDialog(app: app, form: settingsDraft, onSave: {
             app.preferences.upsertWindowRoom($0)
-        }, close: {}), size: CGSize(width: 800, height: 720), name: "settings-editor", draft: settingsDraft)
+        }, close: { preconditionFailure("Menu Escape closed the room dialog") }),
+            size: CGSize(width: 800, height: 720), name: "settings-editor", draft: settingsDraft)
         let reopened = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
         try require(reopened.windowRoom(id: room.id)?.items.map(\.placement) == [.preset(.topLeftQuarter), .preset(.rightHalf)],
-                    "settings submit must persist only the changed tile")
+                    "settings submit must persist only the changed tile, got \(String(describing: reopened.windowRoom(id: room.id)?.items.map(\.placement)))")
         let retiring = settingsDraft.binding(for: settingsDraft.room.items[0])
         settingsDraft.room.items.removeFirst()
         retiring.wrappedValue.placement = .preset(.maximize)
@@ -4813,9 +4822,25 @@ extension LauncherWindowRegression {
                     try require(draft.room.items[1] == other, "changing one tile changed its neighbor")
                     return frame
                 }
-                let maximum = try await press("room-tile-" + WindowTilingCommandID.maximize.rawValue)
-                let half = try await press("room-tile-" + WindowTilingCommandID.leftHalf.rawValue)
-                let rightHalf = try await press("room-tile-" + WindowTilingCommandID.rightHalf.rawValue)
+                try require(measurements["positionGrid"]?.last?.size == CGSize(width: 84, height: 84),
+                            "shared screenshot position picker geometry")
+                let commands: [WindowTilingCommandID] = [.topLeftQuarter, .topHalf, .topRightQuarter,
+                    .leftHalf, .maximize, .rightHalf, .bottomLeftQuarter, .bottomHalf, .bottomRightQuarter]
+                var previews: [CGRect] = []
+                for (index, command) in commands.enumerated() {
+                    let frame = try await press("room-tile-" + command.rawValue)
+                    try require(draft.room.items[0].placement == .preset(command) && !previews.contains(frame),
+                                "distinct position preview and placement for " + command.rawValue)
+                    previews.append(frame)
+                    let values = tree(host).compactMap { $0 as? NSTextField }.filter(\.isEditable).compactMap { field -> (CGRect, Int)? in
+                        guard let value = Int(field.stringValue) else { return nil }
+                        return (field.convert(field.bounds, to: host), value)
+                    }.sorted { a, b in a.0.minY == b.0.minY ? a.0.minX < b.0.minX : a.0.minY < b.0.minY }
+                    let column = index % 3, row = index / 3
+                    let expected = [column == 1 ? 100 : 50, row == 1 ? 100 : 50, column == 2 ? 50 : 0, row == 2 ? 50 : 0]
+                    try require(values.map { $0.1 } == expected, "live W/H/X/Y for \(command): \(values)")
+                }
+                let maximum = previews[4], half = previews[3], rightHalf = previews[5]
                 try require(half.width < maximum.width && rightHalf.minX > half.minX && rightHalf.height == half.height,
                             "half tile did not update preview \(maximum) \(half) \(rightHalf)")
                 let grid = L10n.text("九宫格", table: .windowManagement)
@@ -4846,8 +4871,81 @@ extension LauncherWindowRegression {
                 panel.makeFirstResponder(nil)
                 let quarter = try await press("room-tile-" + WindowTilingCommandID.topLeftQuarter.rawValue)
                 try require(quarter.height < half.height && abs(quarter.width - half.width) < 1, "quarter geometry")
+                let menu = draft.addMenu
+                let original = draft.room
+                try require(original.items[0].placement == .preset(.topLeftQuarter), "quarter before menu \(original.items[0].placement)")
+                func menuKey(_ code: UInt16) {
+                    precondition(!panel.isVisible && !NSApp.isActive)
+                    NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 1,
+                        windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                        isARepeat: false, keyCode: code)!)
+                }
+                func openMenu(line: Int = #line) async throws {
+                    // Selection reveals the newly inserted window. Scroll the trigger back into view before reopening.
+                    if let anchor = menu.anchor.view {
+                        anchor.scrollToVisible(anchor.bounds)
+                    }
+                    try await settle()
+                    guard let add = probe.actions[L10n.text("添加")] else {
+                        throw NSError(domain: "Missing Add at \(line)", code: 4)
+                    }
+                    add()
+                    try await settle()
+                    for _ in 0..<20 where menu.isLoading { try await settle() }
+                    try await settle()
+                    try require(menu.expanded && menu.items.count == 3 && menu.items[1].detail == "Atlas Notes" &&
+                                menu.items[1].group != menu.items[2].group && menu.items[1].artwork != nil &&
+                                menu.items[2].artwork != nil && measurements["listSearch"]?.last?.height ==
+                                SettingsChoiceLayout.searchHeaderTotalHeight,
+                                "window and app groups at \(line), expanded=\(menu.expanded), rows=\(menu.items.count)")
+                }
+                try await openMenu()
+                if let output = ProcessInfo.processInfo.environment["ASKY_WINDOW_SCENE_PREVIEWS"],
+                   let overlay = SettingsListMenu.activeOverlay(in: panel),
+                   let rendered = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds) {
+                    overlay.cacheDisplay(in: overlay.bounds, to: rendered)
+                    let file = dark ? "room-menu-dark.png" : "room-menu-light.png"
+                    try rendered.representation(using: .png, properties: [:])?.write(to: URL(filePath: output).appending(path: file))
+                }
+                menuKey(125)
+                try require(menu.highlighted == menu.items[1].id, "Down must skip group headers")
+                menuKey(126)
+                try require(menu.highlighted == menu.items[0].id, "Up must return to capture")
+                menuKey(53)
+                try await settle()
+                try require(!menu.expanded && draft.room == original, "Esc must dismiss only the insertion menu")
+                menu.dismiss()
+                try await openMenu()
+                guard let search = panel.firstResponder as? NSTextView else {
+                    throw NSError(domain: "Window insertion search focus", code: 3)
+                }
+                search.insertText("atlas", replacementRange: NSRange(location: 0, length: 0))
+                try await settle()
+                try require(menu.matches.count == 1 && menu.matches.first?.title == "Safari", "search by window title")
+                menuKey(36)
+                try await settle()
+                try require(draft.room.items.count == 3 && draft.room.items.last?.placement == .relative(.leftHalf) &&
+                            draft.room.items.last?.windowTitleHint == "Atlas Notes", "capture selected window coordinates")
+                menu.dismiss()
+                try await Task.sleep(for: .milliseconds(320))
+                draft.room = original
+                draft.selectedID = id
+                try await settle()
+                try await openMenu()
+                menu.query = menu.items[2].title
+                try require(menu.matches.count == 1, "search installed application by name")
+                menuKey(36)
+                try await settle()
+                try require(draft.room.items.count == 3 && draft.room.items.last?.bundleIdentifier == "com.apple.TextEdit",
+                            "insert installed app")
+                menu.dismiss()
+                try await Task.sleep(for: .milliseconds(320))
+                draft.room = original
+                draft.selectedID = id
+                try await settle()
+                try require(draft.room == original && draft.canSave && submit.action != nil, "scene changed during menu close")
                 submit.action?()
-                print("PASS icon surfaces, DSFormDialog, live half/quarter/9-cell and coordinate previews, isolated row editing and submit")
+                print("PASS editor surfaces, position grid, live W/H/X/Y, grouped window/app search, arrow keys, Return, Esc and submit")
             }
         }
         if name == "room-rows" {

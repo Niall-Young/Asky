@@ -65,6 +65,7 @@ struct DSAnchoredMenu: View {
     let title: String
     let symbols: [String]
     @Binding var selection: String
+    var variant: DSFieldVariant = .settings
     @State private var anchor = ChatBubbleAnchorBox()
     @Environment(\.formPickerOverlay) private var picker
     @Environment(\.colorScheme) private var scheme
@@ -72,7 +73,7 @@ struct DSAnchoredMenu: View {
 
     var body: some View {
         let symbol = MingCute.resolvedSymbol(selection, fallback: symbols.first ?? "rectangle")
-        DSButton(title: title, style: .iconOnly, icon: symbol, formIcon: true) {
+        DSFieldButton(title: title, icon: symbol, variant: variant) {
             guard let view = anchor.view, let picker else { return }
             let inset = SettingsChoiceLayout.menuPadding
             let rows = ceil(CGFloat(symbols.count) / CGFloat(DSLauncherSizing.pickerColumns))
