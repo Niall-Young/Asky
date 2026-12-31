@@ -6,6 +6,7 @@ struct OnboardingHeroStageView: View {
     let app: AppModel
     let step: OnboardingFlow.Step
     var flow: OnboardingFlow?
+    var visit: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var active = false
 
@@ -25,9 +26,10 @@ struct OnboardingHeroStageView: View {
 
     var body: some View {
         GeometryReader { viewport in
-            let current = flow == nil || flow?.step == step
+            let current = flow == nil || (flow?.step == step && flow?.visit == visit)
             let height = step == .ai ? viewport.size.height : min(viewport.size.height, top + DSLauncherSizing.expanded)
-            OnboardingScene(app: app, step: step, playing: active && !reduceMotion && current)
+            let still = flow?.previewFrame ?? (reduceMotion ? OnboardingFrame.still(for: step) : nil)
+            OnboardingScene(app: app, step: step, playing: active && current && still == nil, still: still)
                 .environment(\.dsGlassOverride, false)
                 .frame(width: step == .ai ? WindowMetrics.agentInitialSize.width : DSLauncherSizing.width)
                 .fixedSize(horizontal: false, vertical: true)
@@ -57,63 +59,44 @@ struct OnboardingScene: View {
     let app: AppModel
     let step: OnboardingFlow.Step
     let playing: Bool
-    @State private var selection = 0
-    @State private var query = ""
-    @State private var started = false
+    var still: OnboardingFrame?
+    @State private var cursor = 0
+    @State private var current: OnboardingFrame?
 
     var body: some View {
-        if step == .ai {
-            OnboardingAIStage(playing: playing)
-        } else {
-            OnboardingLauncherPreview(app: app, step: step, selection: selection, query: query)
-                .task(id: playing) {
-                    do {
-                        guard playing else {
-                            // Reduced motion and offscreen windows show the useful result.
-                            // Once playback starts, losing focus freezes the current frame.
-                            guard step == .shortcut, !started else { return }
-                            try await Task.sleep(for: .milliseconds(150))
-                            query = L10n.text("搜索", table: .onboarding)
-                            return
-                        }
-                        started = true
-                        try await Task.sleep(for: .milliseconds(950))
-                        while !Task.isCancelled { try await cycle() }
-                    } catch { return }
+        let frame = still ?? current ?? initial
+        ZStack {
+            if case .chat(let phase) = frame {
+                OnboardingAIStage(phase: phase, playing: playing)
+            } else {
+                OnboardingLauncherPreview(app: app, step: step, frame: frame, playing: playing)
+                    .id(frame.page)
+                    .transition(.offset(x: frame.page == .launcher ? -32 : 52).combined(with: .opacity))
+            }
+        }
+        .frame(height: step == .ai ? WindowMetrics.agentInitialSize.height : DSLauncherSizing.expanded)
+        .clipShape(DSRadius.shape(DSRadius.window))
+        .onboardingPreviewWindow()
+        .task(id: playing) {
+            guard playing else { return }
+            let cues = OnboardingCue.script(for: step)
+            do {
+                while !Task.isCancelled {
+                    try await Task.sleep(for: cues[cursor].hold)
+                    try Task.checkCancellation()
+                    cursor = (cursor + 1) % cues.count
+                    let next = cues[cursor].frame
+                    withAnimation(next.animation) { current = next }
                 }
+            } catch { return }
         }
     }
 
-    private func cycle() async throws {
+    private var initial: OnboardingFrame {
         switch step {
-        case .welcome:
-            try await browse([1, 2, 3, 2, 1, 0], dwell: 890)
-        case .shortcut:
-            let target = L10n.text("搜索", table: .onboarding)
-            for (index, letter) in target.enumerated().dropFirst(query.count) {
-                try await Task.sleep(for: .milliseconds(index.isMultiple(of: 2) ? 145 : 208))
-                withAnimation(.easeInOut(duration: 0.28)) { query.append(letter) }
-            }
-            try await Task.sleep(for: .milliseconds(800))
-            try await browse([1, 2, 1, 0], dwell: 760)
-            while !query.isEmpty {
-                try await Task.sleep(for: .milliseconds(98))
-                withAnimation(.easeInOut(duration: 0.28)) { _ = query.removeLast() }
-            }
-        case .permissions:
-            try await browse([1, 2, 3, 2, 1, 0], dwell: 1250)
-        case .ready:
-            try await browse([1, 2, 3, 2, 1, 0], dwell: 1320)
-        case .ai: return
-        }
-        try await Task.sleep(for: .milliseconds(1150))
-    }
-
-    private func browse(_ rows: [Int], dwell: Int) async throws {
-        for row in rows {
-            try Task.checkCancellation()
-            withAnimation(.smooth(duration: 0.36)) { selection = row }
-            try await Task.sleep(for: .milliseconds(dwell))
+        case .permissions: .window(.leftHalf)
+        case .ai: .chat(.empty)
+        default: .home(0)
         }
     }
 }

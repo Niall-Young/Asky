@@ -11,6 +11,12 @@ final class OnboardingFlow {
     private(set) var movingForward = true
     private(set) var step: Step = .welcome
     var contentOpacity = 1.0
+    private(set) var visit = 0
+    #if DEBUG
+    var previewFrame: OnboardingFrame?
+    #else
+    var previewFrame: OnboardingFrame? { nil }
+    #endif
 
     func handle(_ action: Action) -> Outcome {
         switch action {
@@ -25,6 +31,10 @@ final class OnboardingFlow {
             movingForward = true
             step = next
         }
+        #if DEBUG
+        previewFrame = nil
+        #endif
+        visit += 1
         return .stay
     }
 }
@@ -243,13 +253,13 @@ struct OnboardingView: View {
             ZStack(alignment: .topLeading) {
                 let step = flow.step
                 ZStack(alignment: .topLeading) {
-                    OnboardingHeroStageView(app: app, step: step, flow: flow)
+                    OnboardingHeroStageView(app: app, step: step, flow: flow, visit: flow.visit)
                     page(step)
                         .frame(width: step == .welcome ? 400 : OnboardingLayout.column, alignment: .leading)
                         .padding(.leading, OnboardingLayout.leading)
                         .padding(.top, OnboardingLayout.top(in: geo.size.height))
                 }
-                .id(step)
+                .id(flow.visit)
                 .transition(OnboardingSlide(flow: flow))
                 header
                 if flow.step != .welcome {

@@ -112,9 +112,23 @@ extension SettingsInteractionRegression {
                 let root = window.contentView!
                 root.layoutSubtreeIfNeeded()
                 try checkNavigationKeys(window, flow: controller.flow)
+                let previous = DSSettingsMeasurement.record
+                var geometry = [String: CGRect]()
+                DSSettingsMeasurement.record = { geometry[$0] = $1 }
+                defer { DSSettingsMeasurement.record = previous }
                 for step in OnboardingFlow.Step.allCases {
                     if step != .welcome { try await click("onboarding-next", root) }
+                    controller.flow.previewFrame = .still(for: step)
                     try await pause(400)
+                    if step == .ready {
+                        for link in OnboardingLink.allCases {
+                            guard let icon = geometry["onboarding-icon-" + link.rawValue],
+                                  let label = geometry["onboarding-label-" + link.rawValue],
+                                  icon.size == CGSize(width: 36, height: 36), abs(icon.midY - label.midY) <= 0.5,
+                                  abs(label.minX - icon.maxX - 10) <= 0.5 else { throw Failure("Link geometry \(link)") }
+                            print("PASS \(link) icon=\(icon) gap=\(label.minX - icon.maxX)")
+                        }
+                    }
                     guard controller.flow.step == step, SurfaceCompatibility.state.liquidGlassEnabled == glass,
                           GlassScope.control.allowsGlass() == SurfaceCompatibility.supportsLiquidGlass,
                           root.bounds.size == OnboardingLayout.size else { throw Failure(name) }
@@ -128,7 +142,13 @@ extension SettingsInteractionRegression {
                     if glass && step == .shortcut { try await checkShortcutPopover(app, root, style) }
                     if glass && !layoutOnly {
                         try await checkTransparentScene(step, app: app, style: style)
-                        if step == .shortcut && style == "light" { try await checkScenePlayback(app) }
+                        if style == "light" {
+                            if step == .shortcut {
+                                try checkScripts(app)
+                                try await checkScenePlayback(app)
+                            }
+                            try await captureCues(step, root, controller.flow)
+                        }
                         if step == .welcome { try await checkOpening(window, flow: controller.flow, style: style) }
                     }
                     if step == .permissions {
@@ -258,26 +278,117 @@ extension SettingsInteractionRegression {
         let target = L10n.text("搜索", table: .onboarding)
         try await wait("Search typing") { !field.stringValue.isEmpty }
         guard target.hasPrefix(field.stringValue), host.intrinsicContentSize == initial else { throw Failure("Typing collapsed") }
+        let partial = field.stringValue
+        host.rootView = OnboardingScene(app: app, step: .shortcut, playing: false).frame(width: DSLauncherSizing.width)
+        try await pause(390)
+        guard partial != target, field.stringValue == partial, host.intrinsicContentSize == initial else {
+            throw Failure("Inactive playback continued typing")
+        }
+        host.rootView = scene.frame(width: DSLauncherSizing.width)
         try await wait("Search results") { field.stringValue == target }
         try await pause(450)
         guard field.window === window, host.intrinsicContentSize == initial else { throw Failure("Search shell changed") }
+        print("PASS fixed-height Launcher search and paused playback")
+    }
+
+    private static func checkScripts(_ app: AppModel) throws {
+        typealias Session = OnboardingLauncherPreview.Session
+        let welcome = OnboardingCue.script(for: .welcome).map(\.frame)
+        var pages = [OnboardingFrame.Page]()
+        for frame in welcome where pages.last != frame.page { pages.append(frame.page) }
+        guard pages == [.launcher, .windows, .launcher, .clipboard],
+              welcome.first == .home(0), welcome.last == .clipboard(2),
+              let push = welcome.firstIndex(of: .window(.leftHalf)), push > 0,
+              welcome[push - 1] == .home(2), welcome.contains(.clipboard(1)) else { throw Failure("Welcome loop") }
+        let home = Session(app: app, step: .welcome, frame: .home(2))
+        let clipboard = Session(app: app, step: .welcome, frame: .clipboard(1))
+        guard home.model.results[home.model.selection].target.identifier == "windowManagement",
+              home.model.results.first?.target.identifier == "clipboard",
+              clipboard.clipboard?.selection == 1, clipboard.clipboard?.items.count == 6,
+              clipboard.clipboard?.hasMore == false else { throw Failure("Welcome destinations") }
+
+        let shortcut = Session(app: app, step: .shortcut, frame: .home(0))
+        var answers = [String]()
+        for cue in OnboardingCue.script(for: .shortcut) {
+            shortcut.display(cue.frame)
+            guard !shortcut.model.results.isEmpty else { throw Failure("Empty search frame") }
+            if let calculation = shortcut.model.calculation { answers.append(calculation.result.replacingOccurrences(of: ",", with: "")) }
+        }
+        guard answers.suffix(2) == ["384", "4096"] else { throw Failure("Calculator \(answers)") }
+
+        let windows = Session(app: app, step: .permissions, frame: .window(.leftHalf))
+        var commands = [WindowTilingCommandID]()
+        for cue in OnboardingCue.script(for: .permissions) {
+            windows.display(cue.frame)
+            guard case .window(let id) = cue.frame,
+                  windows.model.selectedSplitResult?.target.identifier == id.rawValue else { throw Failure("Tiling selection") }
+            commands.append(id)
+        }
+        guard commands.starts(with: [.leftHalf, .rightHalf, .topHalf, .topLeftQuarter]) else { throw Failure("Tiling sequence") }
 
         let chat = OnboardingConversation()
-        let playback = Task { try await chat.stream() }
-        defer { playback.cancel() }
-        try await wait("Streaming") { chat.isGenerating }
-        let first = chat.items.last!
-        try await pause(250)
-        guard chat.items.last?.id == first.id, chat.items.last?.text.hasPrefix(first.text) == true,
-              chat.items.last!.text.count > first.text.count,
-              chat.schedule.resultCard?.kind == .calendarSchedule, chat.schedule.resultCard?.rows.count == 2
-        else { throw Failure("Streaming reply or schedule") }
-        playback.cancel()
-        _ = await playback.result
-        let paused = chat.items
-        try await pause(110)
-        guard chat.items == paused else { throw Failure("Cancelled scene kept playing") }
-        print("PASS fixed-height Launcher search, native calendar card, continuous and cancellable stream")
+        let script = OnboardingCue.script(for: .ai)
+        var prior = ""
+        guard chat.items.isEmpty, chat.draft.isEmpty, script.first?.frame == .chat(.empty),
+              script.last?.frame == .chat(.complete), let sent = script.firstIndex(where: { $0.frame == .chat(.sent) }),
+              sent > 0, sent + 1 < script.count, script[sent - 1].frame == .chat(.draft(chat.prompt.text)),
+              script[sent + 1].frame == .chat(.schedule) else { throw Failure("Chat opening") }
+        for cue in script {
+            guard case .chat(let phase) = cue.frame else { throw Failure("AI timeline") }
+            chat.display(phase)
+            switch phase {
+            case .empty, .draft:
+                guard chat.items.isEmpty, !chat.isRunning else { throw Failure("Premature message") }
+            case .sent:
+                guard chat.items == [chat.prompt], chat.draft.isEmpty, chat.waitingTurn?.taskID == chat.schedule.id else { throw Failure("Send") }
+            case .schedule:
+                guard chat.items == [chat.prompt, chat.schedule], chat.schedule.resultCard?.kind == .calendarSchedule,
+                      chat.schedule.resultCard?.rows.count == 2, chat.waitingTurn == nil else { throw Failure("Schedule") }
+            case .reply(let text):
+                guard chat.isGenerating, chat.items.last?.id == "reply", text.hasPrefix(prior),
+                      text.count > prior.count, chat.items.last?.text == text else { throw Failure("Stream") }
+                prior = text
+            case .complete:
+                guard !chat.isGenerating, prior.contains("10:30"), prior.contains("13:30"),
+                      chat.items.last?.text == prior else { throw Failure("Reply completion") }
+            }
+        }
+        chat.display(.empty)
+        guard chat.items.isEmpty, chat.draft.isEmpty, !chat.isRunning else { throw Failure("Chat reset") }
+        let ready = Session(app: app, step: .ready, frame: .home(0))
+        let ids = ready.model.results.prefix(6).map { $0.target.identifier }
+        guard ids == ["clipboard", "ai", "notepad", "windows", "files", "calculator"],
+              ready.clipboard == nil, !ready.presentation.isClipboard,
+              OnboardingCue.script(for: .ready).allSatisfy({ $0.frame.page == .launcher }) else {
+            throw Failure("Ready \(ids)")
+        }
+        print("PASS all five scripts, nested pages, calculator, quarters, draft to reply and ready commands")
+    }
+
+    private static func captureCues(_ step: OnboardingFlow.Step, _ root: NSView, _ flow: OnboardingFlow) async throws {
+        let frames: [(String, OnboardingFrame)]
+        switch step {
+        case .welcome: frames = [("subpage", .window(.rightHalf)), ("clipboard", .clipboard(1))]
+        case .shortcut: frames = [("calculation", .home(0, "128*32"))]
+        case .permissions: frames = [("quarter", .window(.topLeftQuarter))]
+        case .ai: frames = [("draft", .chat(.draft(OnboardingConversation.question))), ("sending", .chat(.sent)),
+                             ("schedule", .chat(.schedule)), ("complete", .chat(.complete))]
+        case .ready: return
+        }
+        defer { flow.previewFrame = .still(for: step) }
+        let script = OnboardingCue.script(for: step)
+        for (name, frame) in frames {
+            guard script.contains(where: { $0.frame == frame }) else { throw Failure("Unreachable cue " + name) }
+            flow.previewFrame = frame
+            // Let the native greeting finish its reveal in an occluded window.
+            try await pause(name == "draft" ? 2100 : 400)
+            if frame.page == .clipboard && views(ClipboardCardMouseView.self, root).isEmpty { throw Failure("Clipboard rows") }
+            if case .chat(.draft(let text)) = frame {
+                guard let editor = views(ComposerTextView.self, root).first, editor.string == text,
+                      editor.convert(editor.bounds, to: root).minY > 160 else { throw Failure("Draft outside visible composer") }
+            }
+            try await onboardingCapture(root, "onboarding-step\(step.rawValue + 1)-\(name)-light@2x", step: step)
+        }
     }
 
     private static func checkNavigationKeys(_ window: NSWindow, flow: OnboardingFlow) throws {
@@ -357,7 +468,9 @@ extension SettingsInteractionRegression {
             if role == "onboardingScene" { scene = rect }
         }
         defer { DSSettingsMeasurement.record = previous }
-        let host = NSHostingView(rootView: OnboardingHeroStageView(app: app, step: step))
+        let flow = OnboardingFlow()
+        flow.previewFrame = .still(for: step)
+        let host = NSHostingView(rootView: OnboardingHeroStageView(app: app, step: step, flow: flow))
         host.sizingOptions = []
         host.frame = frame
         window.contentView = host
@@ -377,7 +490,8 @@ extension SettingsInteractionRegression {
             ? CGSize(width: WindowMetrics.agentInitialSize.width, height: WindowMetrics.agentInitialSize.height)
             : CGSize(width: WindowMetrics.launcherWidth, height: LauncherLayout.expandedHeight)
         let anchor = CGPoint(x: step == .welcome ? 494 : (step == .ai ? 664 : 592), y: step == .ai ? 60 : 84)
-        guard scene.size == native, scene.origin == anchor, scene.maxX >= frame.maxX + DSRadius.window,
+        let expected = step == .ai ? CGSize(width: 560, height: 680) : CGSize(width: 750, height: 480)
+        guard native == expected, scene.size == native, scene.width / expected.width == 1, scene.origin == anchor, scene.maxX >= frame.maxX + DSRadius.window,
               (image.colorAt(x: image.pixelsWide - 1, y: 480)?.alphaComponent ?? 0) > 0.1 else {
             throw Failure("Expected native \(step) \(native) at \(anchor) bleeding past the right edge, got \(scene)")
         }
@@ -396,9 +510,9 @@ extension SettingsInteractionRegression {
                 current = layer.superlayer
             }
             if step == .ready {
-                let placeholder = field.placeholderAttributedString?.string ?? field.placeholderString
-                guard placeholder == L10n.text("搜索剪贴板内容") else { throw Failure("Unexpected clipboard search field: \(placeholder ?? "")") }
-                guard !views(ClipboardCardMouseView.self, host).isEmpty else { throw Failure("Production clipboard rows") }
+                guard field.stringValue.isEmpty, views(ClipboardCardMouseView.self, host).isEmpty else {
+                    throw Failure("Expected the expanded Launcher home")
+                }
             }
             print("PASS native input \(step) scale=1 backing=\(window.backingScaleFactor) font=\(LauncherLayout.inputFontSize)")
         }

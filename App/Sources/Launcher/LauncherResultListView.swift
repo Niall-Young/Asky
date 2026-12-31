@@ -38,6 +38,7 @@ struct LauncherResultListView: View {
     @Bindable var model: LauncherModel
     let maxHeight: CGFloat
     @State private var pointerSelection: Int?
+    @Environment(\.launcherSelectionMotion) private var selectionMotion
     private var hoverEnabled: Bool {
         !model.isActionsMenuPresented && !model.isAppMenuPresented &&
             !model.typeMenu.isPresented && !model.tagMenu.isPresented
@@ -190,7 +191,7 @@ struct LauncherResultListView: View {
                     // Clicking a visible row selects it in place so a double-click target never shifts.
                     let fromPointer = pointerSelection == s
                     pointerSelection = nil
-                    if fromPointer { return }
+                    if fromPointer || selectionMotion != nil { return }
                     guard model.results.indices.contains(s) else { return }
                     if s == 0 { proxy.scrollTo("launcher-results-origin", anchor: .top) }
                     else { proxy.scrollTo(model.results[s].id, anchor: .center) }
@@ -199,7 +200,8 @@ struct LauncherResultListView: View {
         } detail: {
             if let selected = model.selectedSplitResult {
                 LauncherResultDetailView(model: model, result: selected)
-                    .id(selected.id)
+                    // Keep the display mounted so its placement can interpolate between commands.
+                    .id(selectionMotion != nil && model.filter == .windowManagement ? "tiling" : selected.id)
                     .padding(.bottom, footerHeight)
             }
         }
@@ -340,7 +342,7 @@ struct LauncherResultListView: View {
                 // Clicking a visible row selects it in place so a double-click target never shifts.
                 let fromPointer = pointerSelection == s
                 pointerSelection = nil
-                if fromPointer { return }
+                if fromPointer || selectionMotion != nil { return }
                 guard model.results.indices.contains(s) else { return }
                 if s == 0 { proxy.scrollTo("launcher-results-origin", anchor: .top) }
                 else { proxy.scrollTo(model.results[s].id, anchor: .center) }

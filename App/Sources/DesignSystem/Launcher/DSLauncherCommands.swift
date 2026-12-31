@@ -1,15 +1,28 @@
 import SwiftUI
 import Theme
 
+extension EnvironmentValues {
+    // Opt in only for scripted browsing. Live keyboard selection stays immediate.
+    @Entry var launcherSelectionMotion: Namespace.ID?
+}
+
 struct DSLauncherSelectionBackground: View {
+    @Environment(\.launcherSelectionMotion) private var motion
     let selected: Bool
     var hovered = false
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        DSRadius.shape(DSRadius.launcherRow)
+        let fill = DSRadius.shape(DSRadius.launcherRow)
             .fill(DSColor.Launcher.row(selected: selected, hovered: hovered, enabled: enabled))
             .allowsHitTesting(false)
+        if let motion {
+            if selected {
+                fill.matchedGeometryEffect(id: "selection", in: motion).transition(.identity)
+            }
+        } else {
+            fill
+        }
     }
 }
 

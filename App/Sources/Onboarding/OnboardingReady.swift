@@ -45,11 +45,13 @@ struct OnboardingReady: View {
                             toast.showError(NSLocalizedString("无法打开链接，请检查默认浏览器或邮件应用。", comment: ""))
                         }
                     } label: {
-                        HStack(spacing: 12) {
+                        HStack(alignment: .center, spacing: 10) {
                             Image(link.artwork).renderingMode(.original)
-                                .resizable().frame(width: 36, height: 36)
+                                .resizable().scaledToFit().frame(width: 36, height: 36)
+                                .dsGeometrySample("onboarding-icon-" + link.rawValue)
                                 .accessibilityHidden(true)
                             DSLabel(link.title).dsTextStyle(.dialogTitle)
+                                .dsGeometrySample("onboarding-label-" + link.rawValue)
                             Spacer()
                             Image(mingCute: "arrow.up.right", size: 20)
                                 .foregroundStyle(hovered == link ? DSColor.Icon.primary : DSColor.Icon.tertiary)
