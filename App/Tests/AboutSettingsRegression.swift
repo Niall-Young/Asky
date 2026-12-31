@@ -68,7 +68,10 @@ enum AboutSettingsRegression {
     }
 
     static func verify(_ app: AppModel, language: String, scheme: ColorScheme) async throws {
-        let updater = AppUpdater()
+        let updater = AppUpdater(checkOperation: {
+            try await Task.sleep(for: .milliseconds(720))
+            return nil
+        }, stageOperation: { _, _ in fatalError("Unexpected download") })
         app.replaceUpdaterForTesting(updater)
         let toast = app.settingsToast
         toast.dismiss()
@@ -132,12 +135,13 @@ enum AboutSettingsRegression {
             let divider = (top..<(top + 160)).first { y in
                 abs(bitmap.colorAt(x: bitmap.pixelsWide / 2 - 70, y: y)!.redComponent - bitmap.colorAt(x: inset, y: y)!.redComponent) > 0.02
             }!
-            precondition(divider - top == 112, "\(name) row height \(divider - top) px")
+            let pitch = Int(DSSizing.cellSingleHeight * 2)
+            precondition(divider - top + 1 == pitch, "\(name) row height \(divider - top) px")
             if name == "idle" {
                 let bottom = (0..<bitmap.pixelsHigh).last { abs(bitmap.colorAt(x: inset, y: $0)!.redComponent - base) > 0.015 }!
-                // Include antialiased edge pixels. The author card has four 112 px rows and 1 px dividers.
+                // Include antialiased edge pixels. The author card has four 46 pt rows with overlaid hairlines.
                 func ink(_ row: Int) -> [Int] {
-                    let mid = bottom - 56 - (3 - row) * 113
+                    let mid = bottom - pitch / 2 - (3 - row) * pitch
                     let end = bitmap.pixelsWide - inset
                     return ((end - 90)..<end).filter { x in
                         ((mid - 21)...(mid + 21)).contains { y in
@@ -159,7 +163,7 @@ enum AboutSettingsRegression {
                                  "Link \(row) edge \(edge) vs \(authorEdge), width \(width) px, gap \(gap) px")
                 }
             }
-            print("\(language) \(scheme) \(name) row=\(Double(divider - top)/2) pt")
+            print("\(language) \(scheme) \(name) row=\(Double(divider - top + 1)/2) pt")
         }
 
         try capture("idle")
@@ -168,8 +172,8 @@ enum AboutSettingsRegression {
         precondition(check.height == 24 && repository.height == check.height && check.maxX == repository.maxX)
         precondition(ToolService.currentAppVersion == Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         if language == "zh-Hans" {
-            // Four 14 pt glyphs plus the compact insets and optional GitHub mark.
-            precondition(check.width == 76 && abs(repository.width - 94.5) <= 0.5)
+            // Include the 14 pt spinner slot even at rest.
+            precondition(abs(check.width - 94) <= 0.5 && abs(repository.width - 76) <= 0.5, "check=\(check), repository=\(repository)")
         }
         let shown = toast.presentationCount
         precondition(element("about-check")?.accessibilityPerformPress?() == true)
@@ -202,8 +206,8 @@ enum AboutSettingsRegression {
             try await Task.sleep(for: .milliseconds(state == "ready" ? 740 : 420))
             precondition(element("about-check") == nil && toast.current == nil)
             let control = frame(state == "ready" ? "about-restart" : "about-download")
-            precondition(control.height == (state == "ready" ? 24 : 20) && control.midY == check.midY && control.maxX == check.maxX)
-            precondition(state == "ready" || control.width == 188)
+            precondition(control.height == (state == "ready" ? 24 : 20) && control.midY == check.midY && control.maxX == check.maxX, "\(state) control=\(control), check=\(check)")
+            precondition(state == "ready" || control.width == DSSizing.shortcutColumn + DSSpacing.sm + DSSizing.sliderValue, "progress \(control)")
             print("\(state) control=\(control)")
             try capture(state)
             snapshots.append(state)
@@ -240,13 +244,13 @@ enum AboutSettingsRegression {
         })
         app.replaceUpdaterForTesting(transfer)
         let task = transfer.startCheck()
-        try await Task.sleep(for: .milliseconds(550))
+        try await Task.sleep(for: .milliseconds(210))
         precondition(transfer.status == .downloading("9.9.9", .transferring(percent: 76)) && toast.current == nil)
         await task?.value
         try await Task.sleep(for: .milliseconds(60))
         precondition(toast.current?.kind == .error && toast.presentationCount == count + 2)
         let retry = transfer.startCheck()
-        try await Task.sleep(for: .milliseconds(550))
+        try await Task.sleep(for: .milliseconds(210))
         transfer.cancel()
         await retry?.value
         precondition(transfer.status == .idle && toast.presentationCount == count + 2)

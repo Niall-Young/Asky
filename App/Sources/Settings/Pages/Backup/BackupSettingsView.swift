@@ -6,36 +6,38 @@ import UniformTypeIdentifiers
 
 struct BackupSettingsView: View {
     @Bindable var app: AppModel
+    @State private var exporting = false
     @State private var exportSections = BackupSection.all
     @State private var pinnedExclusion: String?
 
     var body: some View {
-        SettingsPageScaffold(tab: .backup) {
-            SettingsForm {
-                SettingsSection(L10n.text("导出")) {
-                    BackupExportHeader(selection: $exportSections, export: exportConfiguration)
+        ScrollViewReader { proxy in
+            DSSettingsPageTemplate(tab: .backup) {
+                DSFormCardBlock(heading: L10n.text("导出"), followsHero: true) {
+                    BackupExportHeader(selection: $exportSections, exporting: exporting, export: exportConfiguration)
                         .settingsHighlightTarget("general-backup", router: app.settingsRouter)
 
                     LazyVGrid(
-                        columns: [GridItem(.flexible(), spacing: 40), GridItem(.flexible())],
+                        columns: [GridItem(.flexible(), spacing: DSSpacing.xl), GridItem(.flexible())],
                         alignment: .leading,
-                        spacing: 12
+                        spacing: DSSpacing.none
                     ) {
                         ForEach(BackupSection.allCases) { section in
                             BackupToggle(section: section, selection: $exportSections)
                         }
                     }
-                    // 11 pt row inset + 6 pt around each tile, trimmed to match the 16 pt side insets.
-                    .padding(.vertical, -1)
+                    .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+                    .padding(.vertical, DSSpacing.accessoryGap)
+                    .dsRowBoundary()
                 }
 
-                SettingsSection(L10n.text("导入")) {
+                DSFormCardBlock(heading: L10n.text("导入")) {
                     BackupImportRow(app: app, raycastOnly: false)
                     BackupImportRow(app: app, raycastOnly: true)
                         .settingsHighlightTarget("backup-raycast", router: app.settingsRouter)
                 }
 
-                SettingsSection(L10n.text("不包含")) {
+                DSFormCardBlock(heading: L10n.text("不包含"), inset: DSSpacing.cardRowHorizontalPadding) {
                     BackupExclusion(asset: "Settings-clipboard", title: "剪贴板历史",
                                     detail: "仅备份剪贴板设置，复制过的内容留在本机",
                                     pinnedTitle: $pinnedExclusion)
@@ -56,13 +58,14 @@ struct BackupSettingsView: View {
                                     pinnedTitle: $pinnedExclusion)
                 }
             }
+            .environment(\.settingsScrollProxy, proxy)
         }
         .backupExclusionDetailTooltip()
     }
 
     private func exportConfiguration() {
         let selection = exportSections
-        guard !selection.isEmpty else { return }
+        guard !exporting, !selection.isEmpty else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.canCreateDirectories = true
@@ -72,11 +75,19 @@ struct BackupSettingsView: View {
         panel.message = NSLocalizedString("不含 API Key 与本机权限", comment: "")
 
         panel.beginSettingsSelection { url in
-            do {
-                try ConfigurationBackupService.exportToFile(url: url, from: app, sections: selection)
-                app.settingsToast.showSuccess(NSLocalizedString("配置已导出", comment: ""))
-            } catch {
-                app.settingsToast.showError(NSLocalizedString("导出配置失败", comment: "") + " " + error.localizedDescription)
+            guard !exporting else { return }
+            exporting = true
+            let backup = ConfigurationBackupService.makeBackup(from: app)
+            Task {
+                defer { exporting = false }
+                do {
+                    try await Task.detached(priority: .userInitiated) {
+                        try ConfigurationBackupService.writeBackup(backup, to: url, sections: selection)
+                    }.value
+                    app.settingsToast.showSuccess(NSLocalizedString("配置已导出", comment: ""))
+                } catch {
+                    app.settingsToast.showError(NSLocalizedString("导出配置失败", comment: "") + " " + error.localizedDescription)
+                }
             }
         }
     }
@@ -89,24 +100,28 @@ struct BackupImportRow: View {
 
     var body: some View {
         HStack {
-            SettingsIconLabel {
+            SettingsIconLabel(spacing: DSSpacing.sm) {
                 if raycastOnly {
                     Image("Raycast")
                         .renderingMode(.original)
                         .resizable()
-                        .frame(width: SettingsMetrics.listIconSize, height: SettingsMetrics.listIconSize)
+                        .frame(width: DSSizing.cellIconSize, height: DSSizing.cellIconSize)
                         .accessibilityHidden(true)
                 } else {
-                    SettingsSidebarIcon(tab: .settingsPages, size: SettingsMetrics.listIconSize)
+                    SettingsSidebarIcon(tab: .settingsPages, size: DSSizing.cellIconSize)
                 }
-                SettingsRowLabel(title: raycastOnly ? L10n.text("从 Raycast 导入") : L10n.text("导入备份"))
+                DSLabel(raycastOnly ? L10n.text("从 Raycast 导入") : L10n.text("导入备份"))
+                    .dsTextStyle(.cellTitle).settingsRowTitle()
             }
             Spacer()
             BackupImportButton(app: app, raycastOnly: raycastOnly) { begin in
-                SettingsButton(L10n.text("选择文件…"), action: begin)
+                DSButton(title: L10n.text("选择文件…"), action: begin)
             }
             .accessibilityIdentifier(raycastOnly ? "backup-import-raycast" : "general-import-configuration")
         }
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+        .frame(height: DSSizing.cellSingleHeight)
+        .dsRowBoundary()
     }
 }
 
@@ -115,15 +130,27 @@ struct RaycastPasswordDialog: View {
     let unlock: (String) -> Void
     let close: () -> Void
     @State private var password = ""
+    @FocusState private var focused: Bool
+    @State private var hovered = false
 
     var body: some View {
-        SettingsDialogScaffold(
+        DSSettingsDialogTemplate(
             title: L10n.text("从 Raycast 导入"), width: SettingsMetrics.dialogWidthCompact,
-            primaryTitle: L10n.text("解锁"), primaryDisabled: busy,
+            primaryTitle: L10n.text("解锁"), primaryDisabled: busy, primaryLoading: busy,
             primaryAction: { unlock(password) }, cancelTitle: L10n.text("取消"), close: close
         ) {
-            SettingsSecureField(L10n.text("导出密码"), text: $password, prompt: Text(""))
-                .onSubmit { if !busy { unlock(password) } }
+            let title = L10n.text("导出密码")
+            LabeledContent(title) {
+                SecureField(title, text: $password, prompt: Text("")).labelsHidden()
+                    .textFieldStyle(.plain).focused($focused).focusEffectDisabled()
+                    .font(Font(DSTypography.Token.control.font))
+                    .offset(y: DSTypography.editorOffset)
+                    .padding(.horizontal, DSSpacing.sm)
+                    .frame(height: DSSizing.formInputHeight)
+                    .fieldChrome(.settings, focused: focused, hovered: hovered)
+                    .onHover { hovered = $0 }
+                    .onSubmit { if !busy { unlock(password) } }
+            }
         }
     }
 }
@@ -155,9 +182,12 @@ struct BackupImportButton<Label: View>: View {
 
     var body: some View {
         let presented = pendingImportPreview != nil || locked != nil || raycast != nil
-        label(beginImportConfiguration)
+        HStack(spacing: DSSpacing.sm) {
+            DSActivitySlot(busy: operation != nil && !presented)
+            label(beginImportConfiguration)
+        }
             .onChange(of: presented) { _, value in reviewing?.wrappedValue = value }
-            .disabled(operation != nil && locked == nil)
+            .dsInteractionLocked(operation != nil && locked == nil)
             .onDisappear(perform: cancelImport)
             .settingsDialog(isPresented: presented) {
                 if let locked {
@@ -174,14 +204,16 @@ struct BackupImportButton<Label: View>: View {
                     BackupReviewDialog(fileName: fileName, items: rows, raycastSections: Set(raycast.counts.keys),
                         compact: listMaxHeight < ConfigurationImportConfirmDialog.defaultListMaxHeight,
                         mode: $importMode, selection: $importSections, listMaxHeight: CGFloat(rows.count * 60),
-                        onConfirm: { confirmRaycast(raycast) }, close: cancelImport)
+                        applying: operation != nil,
+                        onConfirm: { prepareImport { confirmRaycast(raycast, rollback: $0) } }, close: cancelImport)
                 } else if let preview = pendingImportPreview {
                     ConfigurationImportConfirmDialog(
                         preview: preview,
                         mode: $importMode,
                         selection: $importSections,
                         listMaxHeight: listMaxHeight,
-                        onConfirm: { confirmImportConfiguration(preview) },
+                        applying: operation != nil,
+                        onConfirm: { prepareImport { confirmImportConfiguration(preview, rollback: $0) } },
                         close: cancelImport
                     )
                 }
@@ -189,6 +221,7 @@ struct BackupImportButton<Label: View>: View {
     }
 
     private func beginImportConfiguration() {
+        guard operation == nil, locked == nil, raycast == nil, pendingImportPreview == nil else { return }
         let panel = NSOpenPanel()
         // LaunchServices may assign a different dynamic type to an unregistered .rayconfig.
         panel.delegate = BackupFileFilter.shared
@@ -270,10 +303,21 @@ struct BackupImportButton<Label: View>: View {
         }
     }
 
-    private func confirmRaycast(_ assets: RaycastImport) {
+    private func prepareImport(_ commit: @escaping @MainActor (ConfigurationBackupService.PreparedRollback?) -> Void) {
+        guard operation == nil, !importSections.isEmpty else { return }
+        operation = Task { @MainActor in
+            let rollback = await ConfigurationBackupService.prepareRollback(from: app)
+            guard !Task.isCancelled else { return }
+            operation = nil
+            commit(rollback)
+        }
+    }
+
+    private func confirmRaycast(_ assets: RaycastImport, rollback: ConfigurationBackupService.PreparedRollback?) {
+        guard raycast != nil, !importSections.isEmpty else { return }
         do {
             let result = try ConfigurationBackupService.applyRaycast(assets, mode: importMode,
-                                                                      into: app, selection: importSections)
+                                                                      into: app, selection: importSections, preparedRollback: rollback)
             cancelImport()
             app.settingsToast.showSuccess(result.message, duration: .seconds(5))
             onImported?()
@@ -282,11 +326,14 @@ struct BackupImportButton<Label: View>: View {
         }
     }
 
-    private func confirmImportConfiguration(_ preview: ConfigurationImportPreview) {
+    private func confirmImportConfiguration(_ preview: ConfigurationImportPreview,
+                                            rollback: ConfigurationBackupService.PreparedRollback?) {
+        guard pendingImportPreview != nil, !importSections.isEmpty else { return }
         let selectedMode = importMode
         pendingImportPreview = nil
         do {
-            let result = try ConfigurationBackupService.applyImport(preview.backup, mode: selectedMode, into: app, selection: importSections)
+            let result = try ConfigurationBackupService.applyImport(preview.backup, mode: selectedMode, into: app,
+                                                                    selection: importSections, preparedRollback: rollback)
             app.cloudSync.notifyLocalChange(.snippets)
             app.cloudSync.notifyLocalChange(.settings)
             if result.languageChanged {
@@ -312,6 +359,7 @@ struct ConfigurationImportConfirmDialog: View {
     @Binding var mode: ConfigurationImportMode
     @Binding var selection: Set<BackupSection>
     var listMaxHeight: CGFloat = Self.defaultListMaxHeight
+    var applying = false
     let onConfirm: () -> Void
     let close: () -> Void
 
@@ -320,7 +368,7 @@ struct ConfigurationImportConfirmDialog: View {
                            exportedAt: preview.backup.exportedAt, appVersion: preview.backup.appVersion,
                            languageWillChange: preview.languageWillChange,
                            mode: $mode, selection: $selection, listMaxHeight: listMaxHeight,
-                           onConfirm: onConfirm, close: close)
+                           applying: applying, onConfirm: onConfirm, close: close)
     }
 }
 
@@ -336,6 +384,7 @@ private struct BackupReviewDialog: View {
     @Binding var mode: ConfigurationImportMode
     @Binding var selection: Set<BackupSection>
     let listMaxHeight: CGFloat
+    var applying = false
     let onConfirm: () -> Void
     let close: () -> Void
 
@@ -347,48 +396,49 @@ private struct BackupReviewDialog: View {
     }()
 
     private var fileSummary: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(fileName)
-                .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
-                .foregroundStyle(ThemeColor.kText)
+        VStack(alignment: .leading, spacing: DSSpacing.cellTextGap) {
+            DSLabel(fileName).dsTextStyle(.cellTitle)
                 .fileNameLineLimit(1)
             if exportedAt.timeIntervalSince1970 > 0 || !appVersion.isEmpty {
-                HStack(spacing: 12) {
+                HStack(spacing: DSSpacing.md) {
                     if exportedAt.timeIntervalSince1970 > 0 {
-                        Text(Self.dateFormatter.string(from: exportedAt))
+                        DSLabel(Self.dateFormatter.string(from: exportedAt))
                         Spacer(minLength: 0)
                     }
                     if !appVersion.isEmpty {
-                        Text("Asky \(appVersion)")
+                        DSLabel("Asky \(appVersion)")
                     }
                 }
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(SettingsTextStyle.helper)
+                .dsTextStyle(.cellSubtitle, color: DSColor.Text.tertiary)
                 .lineLimit(1)
             }
         }
     }
 
     var body: some View {
-        SettingsDialogScaffold(
+        DSSettingsDialogTemplate(
             title: raycast ? L10n.text("从 Raycast 导入") : L10n.text("确认导入配置"),
             width: SettingsMetrics.dialogWidthCompact,
             primaryTitle: NSLocalizedString("确认导入", comment: ""),
-            primaryDisabled: selection.isEmpty,
+            primaryDisabled: applying || selection.isEmpty, primaryLoading: applying,
             primaryAction: onConfirm,
             cancelTitle: NSLocalizedString("取消", comment: ""),
             close: close,
-            leadingLink: .backupSelectAll(selection: $selection, available: raycastSections ?? Set(items.map(\.id)))
+            leadingLink: applying ? nil : .backupSelectAll(selection: $selection, available: raycastSections ?? Set(items.map(\.id)))
         ) {
-            VStack(alignment: .leading, spacing: compact ? 8 : 14) {
+            VStack(alignment: .leading, spacing: compact ? DSSpacing.sm : DSSpacing.md) {
                 if compact {
                     fileSummary
                 } else {
-                    fileSummary.settingsCardRow().settingsCardSurface()
+                    DSFormCardBlock {
+                        fileSummary.padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+                            .padding(.vertical, DSSpacing.sm)
+                            .frame(minHeight: DSSizing.cellSingleHeight)
+                    }
                 }
 
                 LabeledContent(NSLocalizedString("恢复方式", comment: "")) {
-                    SettingsChoice(selection: $mode, options: [
+                    DSSelect(selection: $mode, options: [
                         (ConfigurationImportMode.replace, L10n.text("覆盖所选项目")),
                         (ConfigurationImportMode.merge, NSLocalizedString("合并保留本机现有项", comment: "")),
                     ])
@@ -396,37 +446,34 @@ private struct BackupReviewDialog: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 }
 
-                SettingsDialogCard {
-                    SettingsScrollView {
-                        VStack(spacing: 0) {
-                            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                                if index > 0 { SettingsCardDivider() }
-                                BackupToggle(section: item.id, selection: $selection, detail: item.detail,
-                                             title: raycast ? RaycastImport.title(item.id) : nil)
-                                    .disabled(raycastSections?.contains(item.id) == false)
-                                    .settingsCardRow()
-                            }
+                SettingsScrollView {
+                    DSFormCardBlock {
+                        ForEach(items, id: \.id) { item in
+                            BackupToggle(section: item.id, selection: $selection, detail: item.detail,
+                                         title: raycast ? RaycastImport.title(item.id) : nil)
+                                .disabled(raycastSections?.contains(item.id) == false)
+                                .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+                                .dsRowBoundary()
                         }
                     }
                 }
                 .frame(maxHeight: listMaxHeight)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(NSLocalizedString("不会影响已保存的 API Key 与系统权限", comment: ""))
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(SettingsTextStyle.helper)
+                VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+                    DSLabel(NSLocalizedString("不会影响已保存的 API Key 与系统权限", comment: ""))
+                        .dsTextStyle(.cellSubtitle, color: DSColor.Text.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
 
                     if languageWillChange {
-                        Text(NSLocalizedString("导入后需重启 Asky 使语言生效", comment: ""))
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(SettingsTextStyle.helper)
+                        DSLabel(NSLocalizedString("导入后需重启 Asky 使语言生效", comment: ""))
+                            .dsTextStyle(.cellSubtitle, color: DSColor.Text.tertiary)
                             .fixedSize(horizontal: false, vertical: true)
                             .opacity(selection.contains(.general) ? 1 : 0)
                             .accessibilityHidden(!selection.contains(.general))
                     }
                 }
             }
+            .disabled(applying)
         }
     }
 }
@@ -438,47 +485,57 @@ struct BackupToggle: View {
     var title: String?
 
     var body: some View {
-        let selected = Binding(
-            get: { selection.contains(section) },
-            set: { enabled in
-                if enabled { selection.insert(section) } else { selection.remove(section) }
+        let label = title ?? section.title
+        let checked = Binding<DSCheckboxValue>(
+            get: { selection.contains(section) ? .on : .off },
+            set: { value in
+                if value == .on { selection.insert(section) } else { selection.remove(section) }
             }
         )
-        Toggle(isOn: selected) {
-            SettingsIconLabel {
-                if section == .scriptCommands {
-                    SettingsSidebarIcon(tab: section.tab, size: SettingsMetrics.listIconSize)
-                } else {
-                    BackupTile(asset: section.tab.iconAsset)
+        HStack(spacing: DSSpacing.xs) {
+            DSCheckbox(title: label, value: checked)
+                .accessibilityHint(Text(detail ?? ""))
+                .accessibilityIdentifier("backup-section-" + section.rawValue)
+            Button { checked.wrappedValue = checked.wrappedValue.toggled } label: {
+                SettingsIconLabel(spacing: DSSpacing.sm) {
+                    if section == .scriptCommands {
+                        SettingsSidebarIcon(tab: section.tab, size: DSSizing.cellIconSize)
+                    } else {
+                        BackupTile(asset: section.tab.iconAsset)
+                    }
+                    VStack(alignment: .leading, spacing: DSSpacing.cellTextGap) {
+                        DSLabel(label).dsTextStyle(.body).settingsRowTitle()
+                        if let detail, !detail.isEmpty {
+                            DSLabel(detail).dsTextStyle(.cellSubtitle, color: DSColor.Text.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
-                SettingsRowLabel(title: title ?? section.title, subtitle: detail)
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
+            .buttonStyle(.pressless).focusable(false).accessibilityHidden(true)
         }
-        .toggleStyle(SettingsCheckboxStyle(showsLabel: true))
-        .accessibilityLabel(title ?? section.title)
-        .accessibilityHint(Text(detail ?? ""))
-        .accessibilityIdentifier("backup-section-" + section.rawValue)
+        .padding(.vertical, detail == nil ? DSSpacing.none : DSSpacing.sm)
+        .frame(minHeight: detail == nil ? DSSizing.cellCompactRowHeight : DSSizing.cellSingleHeight)
     }
 }
 
 struct BackupExportHeader: View {
     @Binding var selection: Set<BackupSection>
+    var exporting = false
     let export: () -> Void
 
     var body: some View {
-        HStack(spacing: SettingsMetrics.rowSpacing) {
-            SettingsRowLabel(title: L10n.text("导出备份"))
-            Spacer(minLength: 0)
+        DSCell(title: L10n.text("导出备份")) {
             // Reserve both localized widths so changing selection keeps the export controls aligned.
             ZStack(alignment: .trailing) {
                 Text(L10n.text("全选")).hidden()
                 Text(L10n.text("取消全选")).hidden()
                 SettingsDialogLink.backupSelectAll(selection: $selection, available: BackupSection.all)
             }
-            .font(.system(size: SettingsMetrics.rowTitleSize))
+            .font(Font(DSTypography.Token.body.font))
             .fixedSize()
-            SettingsButton(L10n.text("导出…"), action: export)
+            DSButton(title: L10n.text("导出…"), loading: exporting, action: export)
                 .disabled(selection.isEmpty)
                 .accessibilityIdentifier("general-export-configuration")
         }
@@ -494,24 +551,24 @@ extension SettingsDialogLink {
     }
 }
 
-private struct BackupExclusion: View {
+struct BackupExclusion: View {
     let asset: String
     let title: String
     let detail: String
     @Binding var pinnedTitle: String?
 
     var body: some View {
-        HStack(spacing: SettingsMetrics.listIconSpacing) {
-            SettingsIconLabel {
-                BackupTile(asset: asset)
-                Text(L10n.text(title)).settingsRowTitle()
-            }
+        HStack(spacing: DSSpacing.sm) {
+            BackupTile(asset: asset)
+            DSLabel(L10n.text(title)).dsTextStyle(.compactRow)
             Spacer()
             BackupInfoButton(title: L10n.text(title), detail: L10n.text(detail),
                              identifier: "backup-exclusion-info-" + asset,
                              pinnedTitle: $pinnedTitle)
-                .settingsTrailingIcon()
         }
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+        .frame(height: DSSizing.cellCompactRowHeight)
+        .dsRowBoundary()
     }
 }
 
@@ -532,8 +589,8 @@ private struct BackupInfoButton: View {
     private var showsDetail: Bool { isPinned || hoverVisible }
 
     var body: some View {
-        SettingsIconButton(systemImage: "info.circle") {
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
+        DSButton(title: title, style: .iconOnly, icon: "info.circle") {
+            withAnimation(reduceMotion ? nil : DSSizing.feedback) {
                 pinnedTitle = isPinned ? nil : identifier
             }
         }
@@ -548,12 +605,12 @@ private struct BackupInfoButton: View {
                 showTask = Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(120))
                     guard !Task.isCancelled, hovering else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
+                    withAnimation(reduceMotion ? nil : DSSizing.feedback) {
                         hoverVisible = true
                     }
                 }
             } else {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.1)) {
+                withAnimation(reduceMotion ? nil : DSSizing.feedback) {
                     hoverVisible = false
                 }
             }
@@ -609,7 +666,7 @@ private struct BackupExclusionDetailBubble: View {
     let size: CGSize
 
     var body: some View {
-        Color.clear.frame(maxWidth: 320).overlay(alignment: .topLeading) {
+        DSColor.Border.none.frame(maxWidth: 320).overlay(alignment: .topLeading) {
             TooltipBubble(text: text)
                 .alignmentGuide(.leading) { hint in
                     -max(8, min(icon.midX - hint.width / 2, size.width - hint.width - 8))
@@ -628,28 +685,28 @@ private struct BackupTile: View {
     private var tint: Color {
         switch asset {
         case "Settings-data", "Settings-mcp", "Settings-model", "MingCute-chat_2": ToolIconPalette.purple
-        case "Settings-snippets": .brown
-        case "Settings-terminal", "MingCute-lock": .gray
+        case "Settings-snippets": ToolIconPalette.orange
+        case "Settings-terminal", "MingCute-lock": DSColor.Icon.secondary
         case "Settings-windows", "Settings-sources": ToolIconPalette.teal
         case "Settings-plugins": ToolIconPalette.green
         case "Settings-systemActions", "Calculator": ToolIconPalette.orange
         case "Settings-clipboard", "Settings-hotkey": ToolIconPalette.indigo
         case "MingCute-layers": ToolIconPalette.pink
-        case "Settings-advanced", "Settings-about", "Settings-keywords": .gray
+        case "Settings-advanced", "Settings-about", "Settings-keywords": DSColor.Icon.secondary
         default: ToolIconPalette.blue
         }
     }
 
     var body: some View {
-        let size = SettingsMetrics.listIconSize
+        let size = DSSizing.cellIconSize
         Image(asset)
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
             .frame(width: size * 0.8, height: size * 0.8)
-            .foregroundStyle(.white)
+            .foregroundStyle(DSColor.Surface.thumb)
             .frame(width: size, height: size)
-            .background(tint.gradient, in: RoundedRectangle(cornerRadius: size / 4, style: .continuous))
+            .background(tint.gradient, in: DSRadius.shape(DSRadius.xs))
             .accessibilityHidden(true)
     }
 }

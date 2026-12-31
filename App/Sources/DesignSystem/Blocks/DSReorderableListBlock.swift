@@ -30,6 +30,8 @@ struct DSReorderableListBlock: View {
     let addTitle: String
     @Binding var items: [Item]
     let candidates: [Item]
+    var inline = false
+    @State private var menu = SettingsListMenu()
     @Namespace private var space
     @State var hovered: String? = nil
     @FocusState private var focused: String?
@@ -37,45 +39,54 @@ struct DSReorderableListBlock: View {
     @GestureState private var tracking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var next: Item? {
-        candidates.first { candidate in !items.contains { $0.id == candidate.id } }
+    private var available: [Item] {
+        candidates.filter { candidate in !items.contains { $0.id == candidate.id } }
+    }
+
+    private func showChoices() {
+        let choices = available
+        menu.open(choices.map { .init(id: $0.id, title: $0.title, icon: $0.icon) }) { id in
+            if let item = choices.first(where: { $0.id == id }), !items.contains(where: { $0.id == id }) {
+                items.append(item)
+            }
+        }
     }
 
     var body: some View {
-        VStack(spacing: DSSpacing.sm) {
-            DSFormCardBlock(heading: title, inset: DSSpacing.md) {
-                Button { if let next { items.append(next) } } label: {
-                    HStack(spacing: DSSpacing.sm) {
-                        Image(mingCute: "add-square", size: DSSizing.cellIconSize).foregroundStyle(DSColor.Icon.secondary)
-                        DSLabel(addTitle).dsTextStyle(.body)
-                        Spacer()
-                    }
-                    .frame(height: DSSizing.commandRow).padding(.horizontal, DSSpacing.md)
-                    .contentShape(Rectangle())
-                }.buttonStyle(.pressless).dsControlFocus().disabled(next == nil)
-                    .opacity(next == nil ? DSColor.Interaction.disabledOpacity : 1)
-            }
-            if !items.isEmpty {
-                ZStack(alignment: .top) {
-                    ForEach(items) { item in
-                        if let index = items.firstIndex(where: { $0.id == item.id }) {
-                            let floating = drag?.id == item.id
-                            let position = floating ? drag?.position(count: items.count) ?? CGFloat(index) : CGFloat(index)
-                            row(item, floating: floating)
-                                .overlay(alignment: .bottom) {
-                                    if index < items.count - 1 && !floating { DSDivider(inset: DSSpacing.md) }
-                                }
-                                .offset(y: position * DSSizing.commandRow)
-                                .zIndex(floating ? DSSizing.dragLayer : 0)
-                                .animation(floating || reduceMotion ? nil : DSSizing.slide, value: position)
-                        }
+        if inline { rows }
+        else { DSSectionCard(heading: title) { rows } }
+    }
+
+    @ViewBuilder private var rows: some View {
+        DSCell(title: addTitle) {
+            DSButton(title: L10n.text("添加"), style: .iconOnly, icon: "plus", action: showChoices)
+                .settingsListAnchor(menu, open: showChoices)
+                .accessibilityIdentifier("reorder-add-" + addTitle)
+                .dsActionProbe("add:" + addTitle, action: showChoices)
+                .disabled(available.isEmpty)
+        }
+        if items.isEmpty {
+            LauncherCatalogEmpty(message: L10n.text("暂无项目"))
+        } else {
+            ZStack(alignment: .top) {
+                ForEach(items) { item in
+                    if let index = items.firstIndex(where: { $0.id == item.id }) {
+                        let floating = drag?.id == item.id
+                        let position = floating ? drag?.position(count: items.count) ?? CGFloat(index) : CGFloat(index)
+                        row(item, floating: floating)
+                            .overlay(alignment: .bottom) {
+                                if index < items.count - 1 && !floating { DSDivider(inset: DSSpacing.cardRowHorizontalPadding) }
+                            }
+                            .offset(y: position * DSSizing.commandRow)
+                            .zIndex(floating ? DSSizing.dragLayer : 0)
+                            .animation(floating || reduceMotion ? nil : DSSizing.slide, value: position)
                     }
                 }
-                .frame(height: CGFloat(items.count) * DSSizing.commandRow, alignment: .top)
-                .background(DSColor.Surface.card, in: DSRadius.shape(DSRadius.xl))
-                .coordinateSpace(name: space)
-                .onChange(of: tracking) { _, active in if !active { drag = nil } }
             }
+            .frame(height: CGFloat(items.count) * DSSizing.commandRow, alignment: .top)
+            .dsRowBoundary()
+            .coordinateSpace(name: space)
+            .onChange(of: tracking) { _, active in if !active { drag = nil } }
         }
     }
 
@@ -85,7 +96,7 @@ struct DSReorderableListBlock: View {
             if reveal {
                 DSDragHandle(dragging: floating)
             } else {
-                LauncherFunctionIcon(kind: item.icon).frame(width: DSSizing.cellIconSize, height: DSSizing.cellIconSize)
+                LauncherFunctionIcon(kind: item.icon).dsRowIcon()
             }
             DSLabel(item.title).dsTextStyle(.body).lineLimit(1)
             Spacer()
@@ -97,11 +108,14 @@ struct DSReorderableListBlock: View {
                     .focused($focused, equals: item.id)
             }
         }
-        .frame(height: DSSizing.commandRow).padding(.horizontal, DSSpacing.md)
+        .frame(height: DSSizing.commandRow)
+        .padding(.leading, DSSpacing.cardRowHorizontalPadding)
+        .padding(.trailing, DSSpacing.cardRowHorizontalPadding)
         .background {
             if floating { DSRadius.shape(DSRadius.md).fill(DSColor.Surface.card).dsElevation(.card) }
         }
         .contentShape(Rectangle())
+        .dsActionProbe("hover:" + item.id) { hovered = item.id }
         .onHover { inside in
             if inside { hovered = item.id } else if hovered == item.id { hovered = nil }
         }

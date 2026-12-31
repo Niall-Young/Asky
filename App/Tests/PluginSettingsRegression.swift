@@ -77,6 +77,7 @@ private enum PluginSettingsRegression {
         return try JSONDecoder().decode(InstalledPlugin.self, from: record.canonicalData())
     }
     static func main() {
+        DSDialogActionView.isProbing = true
         let offscreen = CommandLine.arguments.contains("--offscreen")
         NSApplication.shared.setActivationPolicy(offscreen ? .prohibited : .accessory)
         let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .leftMouseDown, .leftMouseUp, .mouseMoved]) { _ in nil }
@@ -182,6 +183,17 @@ private enum PluginSettingsRegression {
         let router = app.settingsRouter
         app.preferences.browserSearchEnabled = false
         app.preferences.disabledBuiltInCommands = []
+        try require(BuiltInSearchFeature.browserSearch.settingsCommandIDs == ["bookmark", "tabs", "browserHistory", "link"],
+                    "Browser settings must expose link alongside browser commands")
+        try require(app.isSearchCommandEnabled("link"), "Opening a URL must work with browser search off")
+        app.preferences.commandKeywords["link"] = "openurl"
+        app.preferences.disabledSearchCommands.insert("link")
+        guard let result = SettingsSearchIndex.search("openurl", app: app).first(where: { $0.id == "cmd-search-link" })
+        else { throw CocoaError(.coderValueNotFound) }
+        router.navigate(to: result.destination)
+        try require(router.selectedTab == .chrome && router.highlightTargetID == "command-link" &&
+                    !app.isSearchCommandEnabled("link"), "Disabled link must keep its alias and search target")
+        app.preferences.disabledSearchCommands.remove("link")
         app.preferences.commandKeywords["gh"] = "gitfind"
         app.preferences.settingsPageAliases = ["builtIn": "oldweb", "chrome": "newweb"]
         app.preferences.settingsPageHotKeys["builtIn"] = .init(code: 106, modifiers: 6912, label: "⌃⌥⇧⌘ F16")
@@ -268,6 +280,12 @@ private enum PluginSettingsRegression {
         print("Web commands, legacy settings routes, browser selection, fallback and Quicklinks passed")
     }
 
+    // Settings prewarms hidden window-management and permissions controls behind the active page.
+    static func pageViews(_ root: NSView) -> [NSView] {
+        guard !root.isHidden, root.alphaValue > 0 else { return [] }
+        return [root] + root.subviews.flatMap(pageViews)
+    }
+
     static func captureBrowserSettings() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -313,8 +331,8 @@ private enum PluginSettingsRegression {
                 try await until {
                     view.layoutSubtreeIfNeeded()
                     return picker()?.selectedIndex == index &&
-                        descendants(view).filter { $0 is HotKeyRecorderField }.count ==
-                        BuiltInSearchFeature.browserSearch.commandIDs.count
+                        pageViews(view).filter { $0 is HotKeyRecorderField }.count ==
+                        BuiltInSearchFeature.browserSearch.settingsCommandIDs.count
                 }
                 if id != "missing" { try await capture(id.isEmpty ? "default" : "selected") }
             }
@@ -423,14 +441,16 @@ private enum PluginSettingsRegression {
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let content = NSHostingView(rootView: SettingsView(app: app))
+        let probe = DSActionProbe()
+        let content = NSHostingView(rootView: SettingsView(app: app).environment(\.dsActionProbe, probe))
         window.contentView = content
         content.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(300))
         content.layoutSubtreeIfNeeded()
-        try require(!descendants(content).contains { $0 is SettingsMoreMenuAnchorView },
+        try require(!pageViews(content).contains { $0 is SettingsMoreMenuAnchorView },
                     "Fresh plugin page must have no plugin rows")
-        try require(descendants(content).compactMap { $0 as? NSSwitch }.count == 1,
+        let switches = probe.actions.keys.filter { $0.hasPrefix("switch:") }
+        try require(switches == ["switch:" + L10n.text("启用插件", table: .plugins)],
                     "Fresh plugin page must only show the master plugin switch")
         try require(chromePageAvailable(), "Disabled feature must remain configurable")
         for feature in features {
@@ -440,7 +460,7 @@ private enum PluginSettingsRegression {
                 app.settingsRouter.navigate(to: app.searchCommandDestination(id))
                 try require(app.settingsRouter.selectedTab == feature.module.sidebarTab, "Wrong destination for \(id)")
             }
-            let rowIDs = feature.commandIDs
+            let rowIDs = feature.settingsCommandIDs
             if feature == .browserSearch {
                 window.setContentSize(NSSize(width: width, height: 950))
                 app.settingsRouter.selectTab(.chrome)
@@ -463,17 +483,17 @@ private enum PluginSettingsRegression {
                 // previous page's recorders to leave the hierarchy during the transition.
                 try await until {
                     content.layoutSubtreeIfNeeded()
-                    let views = descendants(content)
+                    let views = pageViews(content)
                     let keywords = views.compactMap { $0 as? NSTextField }.filter(\.isEditable).map(\.stringValue)
                     return views.filter { $0 is HotKeyRecorderField }.count == rowIDs.count
                         && rowIDs.allSatisfy { keywords.contains(app.commandKeyword($0)) }
                 }
                 try require(!window.isVisible && !window.isKeyWindow, "Settings must stay offscreen")
-                let views = descendants(content)
+                let views = pageViews(content)
                 let fields = views.compactMap { $0 as? NSTextField }.filter(\.isEditable)
                 let recorders = views.compactMap { $0 as? HotKeyRecorderField }
                 try require(recorders.count == rowIDs.count, "Unexpected shortcut row")
-                for id in feature.commandIDs {
+                for id in rowIDs {
                     let keyword = app.commandKeyword(id)
                     try require(fields.contains { $0.stringValue == keyword }, "Missing keyword \(keyword)")
                 }
@@ -967,15 +987,9 @@ private enum PluginSettingsRegression {
                                primaryTitle: String, cancelTitle: String) throws {
             targetWindow.contentView?.layoutSubtreeIfNeeded()
             let card = targetOverlay.card.convert(targetOverlay.card.bounds, to: targetWindow.contentView)
-            let dialogButtons = descendants(targetOverlay).compactMap { $0 as? NSButton }
-            guard let closeButton = dialogButtons.first(where: { $0.accessibilityIdentifier() == "settings-dialog-close" }) else {
-                throw NSError(domain: "PluginSettings", code: 5, userInfo: [NSLocalizedDescriptionKey: "Missing circular close button in SettingsDialog"])
-            }
-            let closeFrame = closeButton.convert(closeButton.bounds, to: targetWindow.contentView)
-            try require(abs(closeFrame.width - 28) < 2 && abs(closeFrame.height - 28) < 2,
-                        "close button must keep its 28pt circular size")
-            guard let primary = dialogButtons.first(where: { $0.title == primaryTitle }),
-                  let cancel = dialogButtons.first(where: { $0.title == cancelTitle }) else {
+            guard let primary = SettingsControlRegression.find("settings-dialog-submit", in: targetOverlay),
+                  let cancel = SettingsControlRegression.find("settings-dialog-close", in: targetOverlay),
+                  primary.title == primaryTitle, cancel.title == cancelTitle, cancel.action != nil else {
                 throw NSError(domain: "PluginSettings", code: 5, userInfo: [NSLocalizedDescriptionKey: "Missing primary/cancel dialog buttons"])
             }
             let primaryFrame = primary.convert(primary.bounds, to: targetWindow.contentView)
@@ -984,15 +998,15 @@ private enum PluginSettingsRegression {
                         "dialog action buttons must align horizontally")
             try require(cancelFrame.maxX < primaryFrame.minX,
                         "cancel button must sit to the left of primary action")
-            try require(abs((primaryFrame.minX - cancelFrame.maxX) - AppDialogLayout.cardButtonRowSpacing) < 2,
-                        "horizontal dialog buttons must keep 10pt spacing")
-            try require(abs(primaryFrame.maxX - (card.maxX - 20)) < 2,
+            try require(abs((primaryFrame.minX - cancelFrame.maxX) - DSSpacing.sm) < 2,
+                        "horizontal dialog buttons must keep 8pt spacing")
+            try require(abs(primaryFrame.maxX - (card.maxX - DSSpacing.md)) < 2,
                         "primary dialog button must align to the trailing edge")
             try require(cancelFrame.minX > card.midX,
                         "dialog action buttons must sit compactly in the bottom-right corner rather than spanning full width")
-            try require(abs(primaryFrame.height - SettingsMetrics.buttonHeight) < 2 &&
-                        abs(cancelFrame.height - SettingsMetrics.buttonHeight) < 2,
-                        "dialog action buttons must use the compact 24pt height")
+            try require(abs(primaryFrame.height - DSSizing.formInputHeight) < 2 &&
+                        abs(cancelFrame.height - DSSizing.formInputHeight) < 2,
+                        "dialog action buttons must use the compact 32pt height")
         }
         try checkDialogCenter()
         try checkDialogChrome(in: overlay, in: window,
@@ -1000,9 +1014,7 @@ private enum PluginSettingsRegression {
                               cancelTitle: NSLocalizedString("取消", comment: ""))
         try await until { repositoryField()?.currentEditor() != nil }
         repositoryField()?.currentEditor()?.insertText("https://github.com/example/plugin")
-        try await until { descendants(overlay).compactMap { $0 as? NSButton }.contains {
-            $0.title == NSLocalizedString("安装", comment: "") && $0.isEnabled
-        } }
+        try await until { SettingsControlRegression.find("settings-dialog-submit", in: overlay)?.action != nil }
         for _ in 0..<overlay.keyControls.count + 1 {
             let tab = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                                       windowNumber: window.windowNumber, context: nil, characters: "\t",
@@ -1034,9 +1046,7 @@ private enum PluginSettingsRegression {
             shot.waitUntilExit()
             try require(shot.terminationStatus == 0, "native add-dialog capture must succeed")
         }
-        if let cancel = descendants(window.contentView!).compactMap({ $0 as? NSButton }).first(where: { $0.title == NSLocalizedString("取消", comment: "") }) {
-            cancel.performClick(nil)
-        }
+        SettingsControlRegression.press("settings-dialog-close", in: overlay)
         try await until { repositoryField() == nil }
         try require(window.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == false,
                     "cancel must remove the full-window blocker")
@@ -1067,9 +1077,7 @@ private enum PluginSettingsRegression {
                               primaryTitle: NSLocalizedString("保存", comment: ""),
                               cancelTitle: NSLocalizedString("取消", comment: ""))
         try capture("configuration-dialog", in: configurationWindow)
-        descendants(configurationOverlay).compactMap { $0 as? NSButton }.first {
-            $0.accessibilityIdentifier() == "settings-dialog-close"
-        }?.performClick(nil)
+        SettingsControlRegression.press("settings-dialog-close", in: configurationOverlay)
         try await until { configurationWindow.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == false }
         configurationWindow.close()
         window.makeKeyAndOrderFront(nil)
@@ -1086,9 +1094,7 @@ private enum PluginSettingsRegression {
                               primaryTitle: NSLocalizedString("保存", comment: ""),
                               cancelTitle: NSLocalizedString("取消", comment: ""))
         try capture("alias-dialog")
-        descendants(aliasOverlay).compactMap { $0 as? NSButton }.first {
-            $0.title == NSLocalizedString("取消", comment: "")
-        }?.performClick(nil)
+        SettingsControlRegression.press("settings-dialog-close", in: aliasOverlay)
         try await until { window.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == false }
         window.close()
         store.setCodableSetting("plugins.installed", [ai])

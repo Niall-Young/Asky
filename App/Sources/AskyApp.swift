@@ -294,6 +294,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if id == .global(.voiceInput) { self?.model.voiceInputController.release() }
         }) { [weak self] in self?.performHotKey($0) }
         model.hotKeyManager?.syncAll()
+        model.onBrowserCommandChange = { [weak self] in
+            self?.launcherModel.chromeConfigurationChanged(commandsOnly: true)
+        }
         model.onChromeConfigurationChange = { [weak self] in
             guard let self else { return }
             launcherModel.chromeConfigurationChanged()
@@ -345,7 +348,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 launcherModel.nowPlayingSnapshot = nil
                 launcherModel.systemActionStates = [:]
             }
-            if (launcherModel.filter == .colorHistory && !model.preferences.colorPickerEnabled)
+            if (launcherModel.filter == .files && !model.isSearchCommandEnabled("files"))
+                || (launcherModel.storedInputState.terminal && !model.isSearchCommandEnabled("terminal"))
+                || (launcherModel.filter == .colorHistory && !model.preferences.colorPickerEnabled)
                 || (launcherModel.filter == .contacts && !model.preferences.contactsEnabled)
                 || (launcherModel.filter == .snippets && !model.preferences.snippetsEnabled)
                 || (launcherModel.filter == .notepadSearch && !model.preferences.notepadEnabled)
@@ -465,10 +470,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Task.detached(priority: .utility) { files.refreshIndex() }
             }
         }
-        model.onRebuildFileIndex = { [weak self] in
-            guard let files = self?.launcherModel.files else { return }
-            Task.detached(priority: .userInitiated) { files.rebuildIndex() }
+        let files = launcherModel.files
+        files.localIndex.onBuildStatusChanged = { [weak model, weak index = files.localIndex] in
+            Task { @MainActor in
+                guard let index else { return }
+                model?.fileIndexStatus = index.buildStatus
+            }
         }
+        model.fileIndexStatus = files.localIndex.buildStatus
+        model.onRebuildFileIndex = { files.rebuildIndex() }
+        model.onCancelFileIndex = { files.cancelRebuild() }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let files = self.launcherModel?.files else { return }
@@ -882,7 +893,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .script(let id):
             launcherModel.runScriptHotKey(id) { launcher.showCommand(query: "") }
         case .quicklink(let id):
-            guard let item = model.preferences.quicklinks.first(where: { $0.id == id }) else { return }
+            guard let item = model.preferences.activeQuicklinks.first(where: { $0.id == id }) else { return }
             launcher.showCommand(query: "")
             if item.supportsQuery { launcherModel.enterQuicklink(item, text: "") }
             else { launcherModel.openQuicklink(item, query: "") }
@@ -956,13 +967,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func handleWindowRoomHotKey(_ roomID: UUID) {
         guard model.preferences.windowManagementEnabled,
-              let room = model.preferences.windowRoom(id: roomID) else { return }
+              let room = model.preferences.enabledWindowRoom(id: roomID) else { return }
         restoreWindowRoom(room)
     }
 
     @discardableResult
     private func restoreWindowRoom(_ room: WindowRoom) -> Task<OpenRouteOutcome, Never>? {
-        guard model.preferences.windowManagementEnabled else { return nil }
+        guard model.preferences.windowManagementEnabled, model.preferences.enabledWindowRoom(id: room.id) != nil else { return nil }
         let options = model.preferences.windowTilingOptions
         if launcher.isVisible {
             launcher.hide()

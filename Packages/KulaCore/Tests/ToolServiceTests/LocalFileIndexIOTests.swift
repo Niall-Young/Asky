@@ -16,6 +16,82 @@ import Testing
         try #require(index.hasReadySnapshot)
     }
 
+    @Test func rebuildPublishesCountsCompletionFailureAndRetry() async throws {
+        let root = try workspace()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = root.appending(path: "files")
+        let cache = root.appending(path: "cache")
+        try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+        for n in 0..<600 { try Data().write(to: files.appending(path: "note-\(n).txt")) }
+        let index = LocalFileIndex(cacheDirectory: cache)
+        let events = OSAllocatedUnfairLock(initialState: [LocalFileIndex.BuildStatus]())
+        index.onBuildStatusChanged = { [weak index] in
+            guard let status = index?.buildStatus else { return }
+            events.withLock { $0.append(status) }
+        }
+        #expect(index.buildStatus == .idle)
+        index.configure(scopes: [files], excluded: [], allowProtectedFolders: true)
+        try await waitForIndex(index)
+        guard case .completed(600, let first) = index.buildStatus else {
+            Issue.record("Expected first completed snapshot"); return
+        }
+        #expect(events.withLock { $0.contains(.indexing(indexedCount: 600, progress: 0)) })
+        try FileManager.default.removeItem(at: cache)
+        try Data().write(to: cache)
+        index.rebuild()
+        for _ in 0..<400 where index.buildStatus.isIndexing { try await Task.sleep(for: .milliseconds(10)) }
+        guard case .failed(let message) = index.buildStatus else {
+            Issue.record("Expected a failed write"); return
+        }
+        #expect(!message.isEmpty && index.hasReadySnapshot)
+        try FileManager.default.removeItem(at: cache)
+        index.rebuild()
+        for _ in 0..<400 where index.buildStatus.isIndexing { try await Task.sleep(for: .milliseconds(10)) }
+        guard case .completed(600, let second) = index.buildStatus else {
+            Issue.record("Expected recovery"); return
+        }
+        #expect(second > first)
+        index.configure(scopes: [], excluded: [], allowProtectedFolders: true)
+        guard case .completed(0, _) = index.buildStatus else { Issue.record("Stuck on empty scope"); return }
+    }
+
+    @Test func cancelRebuildPreservesLiveAndDiskSnapshotsAndAllowsRetry() async throws {
+        let root = try workspace()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = root.appending(path: "files"), cache = root.appending(path: "cache")
+        try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+        for n in 0..<600 { try Data().write(to: files.appending(path: "note-\(n).txt")) }
+        let index = LocalFileIndex(cacheDirectory: cache)
+        index.configure(scopes: [files], excluded: [], allowProtectedFolders: true)
+        try await waitForIndex(index)
+        let original = index.buildStatus
+        let url = cache.appending(path: LocalFileSnapshot.fileName)
+        let bytes = try Data(contentsOf: url)
+        for names in [false, true] {
+            let cancelled = OSAllocatedUnfairLock(initialState: false)
+            index.onBuildStatusChanged = { [weak index] in
+                guard let index, case .indexing(let count, let fraction) = index.buildStatus,
+                      count >= 256, (fraction != nil) == names else { return }
+                index.cancelRebuild()
+                cancelled.withLock { $0 = Task.isCancelled }
+            }
+            index.rebuild()
+            for _ in 0..<400 where !cancelled.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(cancelled.withLock { $0 })
+            #expect(index.buildStatus == original)
+            #expect(index.searchCached("note-119", limit: 1)?.first?.title == "note-119.txt")
+            #expect(try Data(contentsOf: url) == bytes)
+        }
+        index.onBuildStatusChanged = nil
+        try Data().write(to: files.appending(path: "watcher-alive.txt"))
+        index.syncDirectories([files.path])
+        #expect(index.searchCached("watcher-alive", limit: 1)?.first?.title == "watcher-alive.txt")
+        index.rebuild()
+        for _ in 0..<400 where index.buildStatus.isIndexing { try await Task.sleep(for: .milliseconds(10)) }
+        guard case .completed(601, _) = index.buildStatus else { Issue.record("Retry failed"); return }
+        #expect(try Data(contentsOf: url) != bytes)
+    }
+
     @Test func corruptedSnapshotTablesAreRejected() throws {
         let root = try workspace()
         defer { try? FileManager.default.removeItem(at: root) }

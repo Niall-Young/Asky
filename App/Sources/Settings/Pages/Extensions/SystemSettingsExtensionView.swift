@@ -8,14 +8,16 @@ import ToolService
 struct SystemSettingsExtensionView: View {
     @Bindable var app: AppModel
     @State private var query = ""
-    @FocusState private var focusedAlias: SystemSettingID?
 
     private var enabled: Bool { app.preferences.systemSettingsEnabled }
 
+    private static let groups = SystemSettingCatalog.grouped()
+
     private var filteredGroups: [(group: SystemSettingGroup, panes: [SystemSettingPane])] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty else { return SystemSettingCatalog.grouped() }
-        return SystemSettingCatalog.grouped().compactMap { section in
+        guard !term.isEmpty else { return Self.groups }
+        return Self.groups.compactMap { section in
+            if L10n.text(section.group.titleKey, table: .systemSettings).localizedStandardContains(term) { return section }
             let matches = section.panes.filter { pane in
                 let localized = L10n.text(pane.titleKey, table: .systemSettings)
                 let alias = app.preferences.systemSettingAlias(pane.id)
@@ -34,115 +36,66 @@ struct SystemSettingsExtensionView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold(tab: .systemSettings,
+        let groups = filteredGroups
+        let search = SettingsCommandSearch(query)
+        let command = search.matchesCommand("systemSettings", app: app)
+        let chords = app.preferences.systemSettingHotKeys.values.map(\.label)
+            + [CommandShortcut.launcher(app, commandID: "systemSettings").label]
+        LauncherCatalogPage(tab: .systemSettings, router: app.settingsRouter,
             search: .init(query: $query, prompt: L10n.text("搜索系统设置项或别名", table: .systemSettings),
-                          identifier: "system-setting-search")) {
-            SettingsForm {
-                if !enabled {
-                    SettingsStatusBadge(title: L10n.text("已停用"), tone: .warning)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-            } content: {
-                Section {
-                    Toggle(
-                        L10n.text("启用系统设置", table: .systemSettings),
-                        isOn: $app.preferences.systemSettingsEnabled
-                    )
-                    .accessibilityIdentifier("system-settings-enabled")
-                }
-
-                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: enabled) {
-                        PanelShortcutRow(app: app, panel: .systemSettings)
-                    }
-                }
-
-                let groups = filteredGroups
-                if groups.isEmpty {
-                    Section {
-                        Text(L10n.text("未找到匹配的系统设置项", table: .systemSettings))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                    }
-                } else {
-                    ForEach(groups, id: \.group) { section in
-                        SettingsSection(L10n.text(section.group.titleKey, table: .systemSettings), rowsEnabled: enabled) {
-                            ForEach(section.panes) { pane in
-                                SystemSettingCommandRow(
-                                    app: app,
-                                    pane: pane,
-                                    featureEnabled: enabled,
-                                    aliasFocus: $focusedAlias
-                                )
-                                .commandLinkMenu(app, .systemSetting, pane.id.rawValue)
-                                .settingsHighlightTarget("sys-setting-\(pane.id.rawValue)", router: app.settingsRouter)
-                            }
-                        }
-                    }
+                          identifier: "system-setting-search"), chords: chords) {
+            DSFormCardBlock {
+                let title = L10n.text("启用系统设置", table: .systemSettings)
+                DSCell(title: title) {
+                    DSSwitch(title: title, isOn: $app.preferences.systemSettingsEnabled)
+                        .accessibilityIdentifier("system-settings-enabled")
                 }
             }
-            .lazyCommandSections(router: app.settingsRouter)
+            if command { LauncherCatalogCommands(app: app, ids: ["systemSettings"]) }
+            if groups.isEmpty && !command {
+                LauncherCatalogEmpty(message: L10n.text("未找到匹配的系统设置项", table: .systemSettings))
+            }
+            ForEach(groups, id: \.group) { section in
+                DSCommandTableBlock.Module(title: L10n.text(section.group.titleKey, table: .systemSettings)) {
+                    ForEach(section.panes) { pane in
+                        SystemSettingCommandRow(app: app, pane: pane)
+                            .commandLinkMenu(app, .systemSetting, pane.id.rawValue)
+                            .settingsHighlightTarget("sys-setting-" + pane.id.rawValue, router: app.settingsRouter)
+                            .id("sys-setting-" + pane.id.rawValue)
+                    }
+                }.disabled(!enabled)
+            }
         }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
     }
+
 }
 
 struct SystemSettingCommandRow: View {
-    @Bindable var app: AppModel
+    let app: AppModel
     let pane: SystemSettingPane
-    let featureEnabled: Bool
-    var aliasFocus: FocusState<SystemSettingID?>.Binding
-
-    private var isEnabled: Bool { app.preferences.isSystemSettingEnabled(pane.id) }
-    private var shortcut: LauncherActionShortcut? { app.preferences.systemSettingHotKey(pane.id) }
-    private var registrationError: String? { app.systemSettingHotKeyErrors[pane.id] }
 
     var body: some View {
-        let title = L10n.text(pane.titleKey, table: .systemSettings)
-        SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == pane.id) {
-            LauncherSystemArtwork.systemSetting(pane)
-                .settingsListIcon()
-            Text(title).lineLimit(1).help(title)
-        } controls: {
-            SettingsAliasField(
-                placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
-                identifier: "system-setting-alias-" + pane.id.rawValue,
-                initialValue: app.preferences.systemSettingAlias(pane.id),
-                width: SettingsMetrics.aliasInputWidth, focus: aliasFocus, focusValue: pane.id
-            ) { app.commandCoordinator.saveAlias($0, for: .systemSetting(pane.id.rawValue)) }
-            .disabled(!featureEnabled || !isEnabled)
-            .opacity((featureEnabled && isEnabled) ? 1 : 0.45)
-
-            HotKeyRecorder(
-                label: shortcut?.label ?? "",
-                allowsPlainKey: false,
-                allowsDoubleTapModifier: false,
-                onClear: { app.shortcutCoordinator.clearSystemSettingHotKey(pane.id) },
-                onRecordingChange: { app.onHotKeyRecordingChange?($0) },
-                apply: { code, modifiers, label in
-                    app.shortcutCoordinator.applySystemSettingHotKey(pane.id, code: code, modifiers: modifiers, label: label)
-                }
-            )
-            .help(registrationError ?? L10n.text("快捷键"))
-            .accessibilityIdentifier("system-setting-hotkey-" + pane.id.rawValue)
-        } checkbox: {
-            Toggle(title, isOn: Binding(
-                get: { isEnabled },
-                set: { visible in
-                    if visible {
-                        app.preferences.disabledSystemSettings.remove(pane.id.rawValue)
-                    } else {
-                        app.preferences.disabledSystemSettings.insert(pane.id.rawValue)
-                    }
-                }
-            ))
-            .toggleStyle(SettingsCheckboxStyle())
-            .disabled(!featureEnabled)
-            .help(L10n.text("在启动器中显示此系统设置项", table: .systemSettings))
-            .accessibilityIdentifier("system-setting-enabled-" + pane.id.rawValue)
-        }
+        let id = pane.id.rawValue
+        let visible = Binding(get: { app.preferences.isSystemSettingEnabled(pane.id) }, set: { value in
+            if value { app.preferences.disabledSystemSettings.remove(id) }
+            else { app.preferences.disabledSystemSettings.insert(id) }
+        })
+        let shortcut = LauncherCatalogShortcut(label: app.preferences.systemSettingHotKey(pane.id)?.label ?? "",
+            identifier: "system-setting-hotkey-" + id, error: app.systemSettingHotKeyErrors[pane.id],
+            clear: { app.shortcutCoordinator.clearSystemSettingHotKey(pane.id) },
+            apply: { app.shortcutCoordinator.applySystemSettingHotKey(pane.id, code: $0, modifiers: $1, label: $2) })
+        return LauncherCatalogRow(app: app, title: L10n.text(pane.titleKey, table: .systemSettings),
+            icon: .systemSetting(pane), aliasID: "system-setting-alias-" + id,
+            alias: app.preferences.systemSettingAlias(pane.id),
+            save: { app.commandCoordinator.saveAlias($0, for: .systemSetting(id)) },
+            shortcut: shortcut, visibility: visible, checkID: "system-setting-enabled-" + id,
+            checkHelp: L10n.text("在启动器中显示此系统设置项", table: .systemSettings),
+            nested: true, editable: visible.wrappedValue) {
+                LauncherSystemArtwork.systemSetting(pane)
+            }
     }
 }
-
 
 struct SystemSettingsExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.systemSettings

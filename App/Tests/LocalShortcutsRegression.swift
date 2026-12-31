@@ -290,7 +290,8 @@ enum LocalShortcutsRegression {
             }
             let prefix = PanelCommand.websites.contains(panel) ? "cmd-builtin-" : "cmd-search-"
             let matches = SettingsSearchIndex.search(label, app: app).filter { $0.id == prefix + panel.id }
-            precondition(matches.count == 1 && matches[0].destination == app.searchCommandDestination(panel.id))
+            let destination = CommandsAndAliasesExtensionDescriptor.destination(panel.id) ?? app.searchCommandDestination(panel.id)
+            precondition(matches.count == 1 && matches[0].destination == destination, "Wrong shortcut search destination for \(panel.id)")
         }
         precondition(registrations == PanelCommand.keywordCommands && app.preferences.calculationHotKeys.isEmpty)
         let ai = PanelCommand.standalone.first { $0.id == "ai" }!
@@ -701,7 +702,7 @@ enum LocalShortcutsRegression {
                 precondition(reloaded.preferences == app.preferences)
                 app.preferences = SettingsPreferences()
                 app.settingsTab = "hotkey"
-                app.settingsRouter.shortcutScope = .local
+                app.settingsRouter.navigate(to: .tab(.shortcuts, highlightID: "hotkey-local-copyFile"))
                 let window = SettingsWindow.make(app: app)
                 window.setContentSize(NSSize(width: 1000, height: 1100))
                 if offscreen { window.contentView?.layoutSubtreeIfNeeded() }
@@ -754,7 +755,7 @@ enum LocalShortcutsRegression {
                 precondition(recorder.recording && app.preferences.shortcut(.copyFile).code == 38,
                              "local shortcut recorder must ignore modifier double-tap")
                 window.makeFirstResponder(nil)
-                app.settingsRouter.shortcutScope = .global
+                app.settingsRouter.navigate(to: .tab(.shortcuts, highlightID: "hotkey-global-launcher"))
                 try await Task.sleep(for: .milliseconds(350))
                 let globalRecorders = views(content).compactMap { $0 as? HotKeyRecorderField }
                 // Global shortcut recorder rejects Shift-only combos and local conflicts with explicit messages.
@@ -808,7 +809,10 @@ enum LocalShortcutsRegression {
                              afterDoubleTap.preferences.hotKeyLabel == "⌥ ⌥")
 
                 // Another global recorder rejects conflicting double-tap Option, but accepts double-tap Shift.
-                guard let agentRecorder = globalRecorders.first(where: { $0.label == "⌃⇧ A" }) else {
+                app.settingsRouter.navigate(to: .tab(.shortcuts, highlightID: "hotkey-global-agent"))
+                try await Task.sleep(for: .milliseconds(480))
+                let expanded = views(content).compactMap { $0 as? HotKeyRecorderField }
+                guard let agentRecorder = expanded.first(where: { $0.label == "⌃⇧ A" }) else {
                     fatalError("Agent global hotkey must have a native editable recorder")
                 }
                 agentRecorder.mouseDown(with: click)

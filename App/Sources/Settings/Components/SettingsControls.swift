@@ -35,15 +35,6 @@ extension ToggleStyle where Self == SettingsSwitchToggleStyle {
     }
 }
 
-/// Give very fast manual refreshes time to register without delaying the request itself.
-struct SettingsRefreshFeedback {
-    private let earliestFinish = ContinuousClock.now + .milliseconds(450)
-
-    func waitIfNeeded() async {
-        try? await Task.sleep(until: earliestFinish, clock: .continuous)
-    }
-}
-
 /// Only mounted while work is in progress. Refresh keeps its own glyph.
 struct SettingsActivityIndicator: View {
     private let refreshImage: Image?
@@ -93,17 +84,20 @@ struct SettingsIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Group {
-                if isLoading {
-                    SettingsActivityIndicator(refresh: systemImage == "arrow.clockwise", size: SettingsMetrics.rowActionGlyphSize)
-                } else {
-                    Image(mingCute: systemImage, size: SettingsMetrics.rowActionGlyphSize)
-                }
+            DSAsyncActivity(busy: isLoading) { visible in
+                Image(mingCute: systemImage, size: SettingsMetrics.rowActionGlyphSize)
+                    .opacity(visible ? 0 : 1)
+                    .overlay {
+                        if visible {
+                            SettingsActivityIndicator(refresh: systemImage == "arrow.clockwise", size: SettingsMetrics.rowActionGlyphSize)
+                        }
+                    }
+                    .dsActivityFade(visible)
             }
             .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
             .foregroundStyle(iconColor ?? ThemeColor.kIconSubtle.color(for: scheme))
             .settingsRowHoverFill(hovered && enabled && !isLoading)
-            .contentShape(Capsule())
+            .contentShape(DSRadius.shape(DSRadius.sm))
         }
         .disabled(isLoading)
         .buttonStyle(.pressScale)
@@ -133,15 +127,10 @@ private struct SettingsRowHoverFillModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
-                Group {
-                    if let shape {
-                        shape.fill(ThemeColor.kInteractionHover)
-                    } else {
-                        Capsule().fill(ThemeColor.kInteractionHover)
-                    }
-                }
-                .opacity(visible ? 1 : 0)
-                .allowsHitTesting(false)
+                (shape ?? DSRadius.shape(DSRadius.sm))
+                    .fill(ThemeColor.kInteractionHover)
+                    .opacity(visible ? 1 : 0)
+                    .allowsHitTesting(false)
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: visible)
     }
@@ -181,15 +170,7 @@ struct SettingsButton: View {
 
         let button = Button(action: action) {
             // Keep the resting label's intrinsic width throughout loading.
-            label
-                .opacity(isLoading ? 0 : 1)
-                .animation(.easeOut(duration: 0.1), value: isLoading)
-                .overlay {
-                    if isLoading {
-                        SettingsActivityIndicator(refresh: systemImage == "arrow.clockwise", size: iconOnly ? 13 : 14)
-                            .foregroundStyle(ThemeColor.kIcon)
-                    }
-                }
+            label.dsActivityOverlay(isLoading)
                 .font(font)
                 .lineLimit(1)
                 .padding(.leading, iconOnly ? 0 : leading)
@@ -257,7 +238,7 @@ private struct SettingsActionStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let state = phase(configuration)
-        let shape = Capsule(style: .continuous)
+        let shape = DSRadius.shape(DSRadius.sm)
         let fill = prominent ? SolidWindowPalette.actionFill(scheme).opacity(state == .idle ? 1 : 0.90)
             : state.fill(scheme, surface: surface ?? .card, opaque: reduceTransparency || contrast == .increased)
         configuration.label

@@ -192,6 +192,14 @@ import Testing
         let overrides = ["$keyword.projects.shoot1": JSONValue.string("shoot"), "$disabled.projects.shoot1":true]
         try await restarted.configure("studio", values: plugin.configuration.merging(overrides) { _, new in new })
         #expect(await restarted.launcherCommands().contains { $0.command.indexedID == "shoot1" && $0.command.keyword == "shoot" })
+        let key = "$disabled.record.projects.shoot1"
+        var changed = plugin.configuration.merging(overrides) { _, new in new }
+        changed[key] = true
+        try await restarted.configure("studio", values: changed)
+        #expect(await restarted.launcherCommands().allSatisfy { $0.command.indexedID != "shoot1" })
+        changed[key] = false
+        try await restarted.configure("studio", values: changed)
+        #expect(await restarted.launcherCommands().contains { $0.command.indexedID == "shoot1" })
         for row in rows { try await restarted.updateSettingsItem(for: plugin, original: row, values: nil) }
         #expect(await restarted.installed().first?.configuration == plugin.configuration)
         #expect(try await restarted.uiSource(command).state["projects"] == [])

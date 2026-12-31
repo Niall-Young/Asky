@@ -24,6 +24,30 @@ extension Binding where Value == String? {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var dsCommandDimmed = false
+}
+
+private struct DSCommandAppearance: ViewModifier {
+    @Environment(\.isEnabled) private var available
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        let dimmed = !available || !enabled
+        // Style the complete row without disabling its checkbox or re-enable menu.
+        content.environment(\.dsCommandDimmed, dimmed)
+            .grayscale(dimmed ? 1 : 0)
+            .opacity(dimmed ? DSColor.Interaction.disabledOpacity : 1)
+            .animation(nil, value: dimmed)
+    }
+}
+
+extension View {
+    func dsCommandAppearance(enabled: Bool) -> some View {
+        modifier(DSCommandAppearance(enabled: enabled))
+    }
+}
+
 struct DSCommandTableBlock: View {
     struct Command: Identifiable {
         let id: String
@@ -70,12 +94,12 @@ struct DSCommandTableBlock: View {
     var body: some View {
         switch content {
         case let .module(heading, commands):
-            DSFormCardBlock(heading: heading, inset: DSSpacing.md) {
+            DSFormCardBlock(heading: heading, inset: DSSpacing.cardRowHorizontalPadding) {
                 rows(commands, nested: false, search: query)
                     .environment(\.dsShortcutWidth, shortcutWidth(commands.wrappedValue))
             }
         case let .groups(groups):
-            VStack(spacing: DSSpacing.sm) {
+            VStack(spacing: DSSpacing.sectionGap) {
                 ForEach(groups.wrappedValue) { section in
                     let search = section.title.localizedCaseInsensitiveContains(query) ? "" : query
                     if search.isEmpty || section.children.contains(where: { $0.matches(search) }) {
@@ -89,13 +113,14 @@ struct DSCommandTableBlock: View {
     private func group(_ section: Binding<Section>, search: String) -> some View {
         let group = section.wrappedValue
         let expanded = query.isEmpty ? section.expanded : .constant(true)
-        return DSFormCardBlock(inset: DSSpacing.md) {
+        return DSFormCardBlock(inset: DSSpacing.cardRowHorizontalPadding) {
             HStack(spacing: DSSpacing.sm) {
                 DSDisclosureTitle(title: group.title, icon: group.icon, expanded: expanded, fillsRow: true)
                 DSCheckbox(title: group.title, value: section.selection, isDisabled: group.children.isEmpty)
             }
+            .dsCommandAppearance(enabled: group.selection != .off)
             .frame(height: DSSizing.commandRow)
-            .padding(.leading, DSSpacing.md).padding(.trailing, DSSizing.checkInset)
+            .padding(.leading, DSSpacing.cardRowHorizontalPadding).padding(.trailing, DSSizing.checkInset)
             DSDisclosureContent(expanded: expanded.wrappedValue) {
                 DSCommandColumns {
                     DSLabel("Name").dsTextStyle(.caption, color: DSColor.Text.tertiary)
@@ -144,7 +169,7 @@ private struct DSCommandColumns<Title: View, Alias: View, Shortcut: View, Check:
             shortcut().frame(width: shortcutWidth, alignment: .leading)
             check().frame(width: DSSizing.iconButtonSize)
         }
-        .padding(.leading, DSSpacing.md).padding(.trailing, DSSizing.checkInset)
+        .padding(.leading, DSSpacing.cardRowHorizontalPadding).padding(.trailing, DSSizing.checkInset)
     }
 }
 
@@ -158,7 +183,7 @@ private struct DSCommandRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DSSpacing.none) {
             DSCommandColumns {
-                title.padding(.leading, nested ? DSSpacing.md : DSSpacing.none)
+                title
             } alias: {
                 DSAliasField(value: $command.alias)
             } shortcut: {
@@ -176,17 +201,17 @@ private struct DSCommandRow: View {
                     drawer($command.instructions.dsText(or: instructions))
                 }
             }
-        }.dsRowBoundary()
+        }.dsCommandAppearance(enabled: command.enabled).dsRowBoundary()
     }
 
     private func drawer(_ instructions: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: DSSpacing.xxs) {
+        VStack(alignment: .leading, spacing: DSSpacing.cellTextGap) {
             DSLabel("Custom Instructions").dsTextStyle(.cellTitle)
-            DSLabel("How should Asky use this command?").dsTextStyle(.cellSubtitle, color: DSColor.Text.secondary)
+            DSLabel("How should Asky use this command?").dsTextStyle(.cellSubtitle, color: DSColor.Text.tertiary)
             DSMultilineField(text: instructions, placeholder: "Add custom instructions…")
                 .padding(.top, DSSpacing.sm)
         }
-        .padding(.leading, (nested ? DSSpacing.xxl : DSSpacing.md) + DSSizing.cellIconSize + DSSpacing.lg)
+        .padding(.leading, DSSpacing.cardRowHorizontalPadding + DSSizing.cellIconSize + DSSpacing.sm)
         .padding(.trailing, DSSpacing.xxl).padding(.bottom, DSSpacing.md)
     }
 
@@ -195,8 +220,7 @@ private struct DSCommandRow: View {
             DSDisclosureTitle(title: command.title, icon: command.icon, expanded: $expanded)
         } else {
             HStack(spacing: DSSpacing.sm) {
-                LauncherFunctionIcon(kind: command.icon).frame(width: DSSizing.cellIconSize, height: DSSizing.cellIconSize)
-                    .accessibilityHidden(true)
+                LauncherFunctionIcon(kind: command.icon).dsRowIcon()
                 DSLabel(command.title).dsTextStyle(.body).lineLimit(1)
             }.help(command.title)
         }
@@ -227,7 +251,7 @@ private struct DSAliasField: View {
                 let edit = { draft = value }
                 Button(action: edit) {
                     DSLabel(value.isEmpty ? "Alias" : value)
-                        .dsTextStyle(.body, color: value.isEmpty ? DSColor.Text.quaternary : DSColor.Text.primary)
+                        .dsTextStyle(.body, color: value.isEmpty ? DSColor.Text.placeholder : DSColor.Text.primary)
                         .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, DSSpacing.sm)
                         .frame(height: DSSizing.buttonHeight).contentShape(Rectangle())
@@ -235,6 +259,7 @@ private struct DSAliasField: View {
             }
         }
         .frame(height: DSSizing.inlineInputHeight)
+        .dsAliasHover(editing: draft != nil)
         .background {
             DSColor.Border.none.fieldChrome(focused: true, hovered: false)
                 .opacity(draft == nil ? 0 : 1)
@@ -246,5 +271,55 @@ private struct DSAliasField: View {
     private func save() {
         if let draft { value = draft.trimmingCharacters(in: .whitespacesAndNewlines) }
         draft = nil
+    }
+}
+
+extension DSCommandTableBlock {
+    struct Module<Rows: View>: View {
+        let title: String
+        var followsHero = false
+        @ViewBuilder var rows: () -> Rows
+
+        var body: some View {
+            DSSectionCard(heading: title, followsHero: followsHero) {
+                LazyVStack(spacing: DSSpacing.none, content: rows)
+            }
+        }
+    }
+
+    /// Production rows retain their own validation and registration callbacks.
+    struct Disclosure<Rows: View>: View {
+        let title: String
+        var sidebar: SettingsTab?
+        @Binding var expanded: Bool
+        var selection: Binding<DSCheckboxValue>?
+        var disabled = false
+        var nested = false
+        @ViewBuilder var rows: () -> Rows
+
+        var body: some View {
+            if nested {
+                branch
+            } else {
+                DSSectionCard { branch }
+            }
+        }
+
+        private var branch: some View {
+            VStack(alignment: .leading, spacing: DSSpacing.none) {
+                HStack(spacing: DSSpacing.sm) {
+                    DSDisclosureTitle(title: title, sidebar: sidebar, expanded: $expanded, fillsRow: true)
+                        .dsGeometrySample(nested ? "nestedHeader" : "groupHeader")
+                    if let selection { DSCheckbox(title: title, value: selection, isDisabled: disabled) }
+                }
+                .dsCommandAppearance(enabled: !disabled && selection?.wrappedValue != .off)
+                .padding(.leading, DSSpacing.cardRowHorizontalPadding)
+                .padding(.trailing, selection == nil ? DSSpacing.cardRowHorizontalPadding : DSSizing.checkInset)
+                .frame(height: DSSizing.commandRow)
+                .dsRowBoundary()
+                DSDisclosureContent(expanded: expanded, content: rows)
+                    .padding(.leading, nested ? DSSpacing.cardRowHorizontalPadding : DSSpacing.none)
+            }
+        }
     }
 }

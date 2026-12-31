@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import Theme
 
 struct ModelPicker: View {
     let title: String
@@ -82,13 +81,13 @@ private struct ModelTags: View {
     let names: [String]
     var focused = false
     let expanded: Bool
-    @Environment(\.colorScheme) private var scheme
+    @State private var hovered = false
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: DSSpacing.xs) {
             Group {
                 if names.isEmpty {
-                    Text(L10n.text("选择模型")).foregroundStyle(ThemeColor.kTextSubtlest).padding(.leading, 6)
+                    DSLabel(L10n.text("选择模型")).dsTextStyle(.control, color: DSColor.Text.placeholder)
                 } else {
                     ViewThatFits(in: .horizontal) {
                         ForEach((1..<min(names.count, 8)).reversed(), id: \.self) { index in
@@ -101,21 +100,22 @@ private struct ModelTags: View {
             .transaction { $0.animation = nil }
             Spacer(minLength: 0)
             SelectChevron(expanded: expanded, slot: 16)
-                .foregroundStyle(ThemeColor.kIconSubtle)
+                .foregroundStyle(DSColor.Icon.secondary)
         }
-        .padding(.trailing, 4)
-        .settingsInputSurface(scheme: scheme, focused: focused || expanded, horizontalPadding: 6)
-        .frame(width: 260)
+        .padding(.horizontal, DSSpacing.sm)
+        .frame(width: SettingsMetrics.standardInputWidth, height: DSSizing.formInputHeight)
+        .fieldChrome(focused: focused || expanded, hovered: hovered)
+        .onHover { hovered = $0 }
         .contentShape(Rectangle())
     }
 
     private func tags(_ count: Int) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: DSSpacing.xs) {
             ForEach(names.prefix(count), id: \.self) { name in
-                SettingsStatusBadge(title: name, allowsTruncation: count == 1)
+                DSTag(title: name).truncationMode(.middle).help(name)
             }
             if names.count > count {
-                SettingsStatusBadge(title: "+\(names.count - count)").fixedSize()
+                DSTag(title: "+\(names.count - count)").fixedSize()
             }
         }
     }
@@ -227,9 +227,9 @@ struct ModelPickerOverlay: View {
             SearchResultsScrollView {
                 LazyVStack(spacing: SettingsChoiceLayout.rowSpacing) {
                     if names.isEmpty && menu.loading {
-                        SettingsActivityIndicator().frame(height: SettingsChoiceLayout.rowHeight)
+                        DSActivitySlot(busy: true).frame(height: SettingsChoiceLayout.rowHeight)
                     } else if names.isEmpty && !menu.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text(L10n.text("无匹配结果")).foregroundStyle(ThemeColor.kTextSubtlest)
+                        DSLabel(L10n.text("无匹配结果")).dsTextStyle(.body, color: DSColor.Text.tertiary)
                             .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .frame(height: SettingsChoiceLayout.rowHeight)
@@ -255,12 +255,10 @@ struct ModelPickerOverlay: View {
         if !menu.selection.options.contains(name) {
             Button { menu.choose(name) } label: {
                 HStack {
-                    Text(L10n.text("添加"))
-                    Text(name).lineLimit(1).truncationMode(.middle)
+                    DSLabel(L10n.text("添加")).dsTextStyle(.body)
+                    DSLabel(name).dsTextStyle(.body).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                 }
-                .font(AgentMenuLayout.rowFont)
-                .foregroundStyle(ThemeColor.kText)
                 .padding(.horizontal, AgentMenuLayout.rowHorizontalPadding)
                 .frame(height: AgentMenuLayout.rowHeight)
             }

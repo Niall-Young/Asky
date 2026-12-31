@@ -132,7 +132,7 @@ public enum WindowRoomEngine {
     ) -> WindowRoomResolvedPlacement? {
         guard let resolved = resolveScreen(for: item.display, in: screens) else { return nil }
         let screen = resolved.screen
-        let safeGap = WindowTilingEngine.sanitizedGap(gap, in: screen.visibleFrame)
+        let safeGap = WindowTilingEngine.sanitizedGap(item.usesPreferredGap ? gap : 0, in: screen.visibleFrame)
         let canvas = WindowTilingEngine.canvas(screen.visibleFrame, gap: safeGap)
         guard canvas.width > 0, canvas.height > 0 else { return nil }
 

@@ -47,6 +47,33 @@ struct AppHotKeyDraft: Identifiable {
     }
 }
 
+private struct CatalogApplicationPicker: View {
+    let path: String
+    let choose: () -> Void
+    var body: some View {
+        DSCell(title: L10n.text("应用")) {
+            if !path.isEmpty {
+                AliasTargetIcon(kind: "app", target: path, size: DSSizing.cellIconSize)
+                DSLabel(AliasDraft.displayName(kind: "app", target: path)).dsTextStyle(.body)
+                    .fileNameLineLimit(1).help(path)
+            }
+            DSButton(title: path.isEmpty ? L10n.text("选择应用…", table: .commands) : L10n.text("更换…"),
+                     action: choose).fixedSize()
+        }
+    }
+}
+
+private struct CatalogAliasInput: View {
+    @Binding var alias: String
+    let save: () -> Void
+    var body: some View {
+        DSInput(text: $alias, placeholder: L10n.text("不能包含空格，不区分大小写。", table: .commands),
+                variant: .settings, submit: save)
+            .accessibilityLabel(L10n.text("别名"))
+            .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
+    }
+}
+
 struct AppHotKeyEditor: View {
     @Bindable var app: AppModel
     @State var draft: AppHotKeyDraft
@@ -63,7 +90,7 @@ struct AppHotKeyEditor: View {
     }
 
     var body: some View {
-        SettingsDialogScaffold(
+        DSSettingsDialogTemplate(
             title: dialogTitle,
             width: SettingsMetrics.dialogWidthCompact,
             primaryTitle: L10n.text("保存"),
@@ -72,54 +99,28 @@ struct AppHotKeyEditor: View {
             cancelTitle: L10n.text("取消"),
             close: close
         ) {
-            VStack(alignment: .leading, spacing: 8) {
-                SettingsDialogCard {
-                    SettingsCardRow {
-                        LabeledContent(L10n.text("应用")) {
-                            SettingsFilePicker(
-                                value: draft.target.isEmpty ? nil : AliasDraft.displayName(kind: "app", target: draft.target),
-                                emptyButtonTitle: L10n.text("选择应用…", table: .commands),
-                                changeButtonTitle: L10n.text("更换…"),
-                                onChoose: chooseApp
-                            ) {
-                                if !draft.target.isEmpty {
-                                    AliasTargetIcon(kind: "app", target: draft.target, size: 22)
-                                }
-                            }
-                        }
-                    }
-                    if draft.addingApplication {
-                        SettingsCardDivider()
-                        SettingsCardRow {
-                            SettingsTextField(L10n.text("别名"), text: $draft.alias,
-                                              prompt: Text(verbatim: L10n.text("不能包含空格，不区分大小写。", table: .commands)))
-                                .onSubmit(save)
-                        }
-                    }
-                    SettingsCardDivider()
-                    SettingsCardRow {
-                        LabeledContent(L10n.text("快捷键")) {
-                            HStack(spacing: 8) {
-                                HotKeyRecorder(
-                                    label: draft.shortcut?.label ?? "",
-                                    allowsPlainKey: false,
-                                    onClear: { draft.shortcut = nil },
-                                    onRecordingChange: { app.onHotKeyRecordingChange?($0) }
-                                ) { code, modifiers, label in
-                                    let result = app.shortcutCoordinator.validateHotKey(
-                                        .applicationHotKey(draft.target), code: code, modifiers: modifiers, movingFrom: draft.originalTarget
-                                    )
-                                    guard result == .accepted else { return result }
-                                    draft.shortcut = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
-                                    return .accepted
-                                }
-                            }
-                        }
-                    }
+            DSFormCardBlock {
+                CatalogApplicationPicker(path: draft.target, choose: chooseApp)
+                if draft.addingApplication { CatalogAliasInput(alias: $draft.alias, save: save) }
+                DSCell(title: L10n.text("快捷键")) {
+                    LauncherCatalogRecorder(app: app, title: AliasDraft.displayName(kind: "app", target: draft.target),
+                        icon: .applications, shortcut: draftShortcut)
+                        .frame(width: max(DSSizing.shortcutColumn,
+                            DSKeycaps.width(for: draftShortcut.label) + DSSizing.shortcutAccessory))
                 }
             }
         }
-        .labeledContentStyle(SettingsLabelStyle())
+    }
+
+    private var draftShortcut: LauncherCatalogShortcut {
+        LauncherCatalogShortcut(label: draft.shortcut?.label ?? "", clear: { draft.shortcut = nil }) { code, modifiers, label in
+            let result = app.shortcutCoordinator.validateHotKey(
+                .applicationHotKey(draft.target), code: code, modifiers: modifiers, movingFrom: draft.originalTarget
+            )
+            guard result == .accepted else { return result }
+            draft.shortcut = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
+            return .accepted
+        }
     }
 
     static func pickApplication(_ selected: @escaping @MainActor (URL) -> Void) {
@@ -193,7 +194,7 @@ struct AliasEditor: View {
     private var dialogTitle: String { L10n.text(draft.isNew ? "添加应用别名" : "编辑应用别名", table: .commands) }
 
     var body: some View {
-        SettingsDialogScaffold(
+        DSSettingsDialogTemplate(
             title: dialogTitle,
             width: SettingsMetrics.dialogWidthCompact,
             primaryTitle: L10n.text("保存"),
@@ -202,34 +203,9 @@ struct AliasEditor: View {
             cancelTitle: L10n.text("取消"),
             close: close
         ) {
-            VStack(alignment: .leading, spacing: 8) {
-                SettingsDialogCard {
-                    SettingsCardRow {
-                        appPicker
-                    }
-                    SettingsCardDivider()
-                    SettingsCardRow {
-                        SettingsTextField(L10n.text("别名"), text: $draft.alias,
-                                          prompt: Text(verbatim: L10n.text("不能包含空格，不区分大小写。", table: .commands)))
-                            .onSubmit(save)
-                    }
-                }
-            }
-        }
-        .labeledContentStyle(SettingsLabelStyle())
-    }
-
-    private var appPicker: some View {
-        LabeledContent(L10n.text("应用")) {
-            SettingsFilePicker(
-                value: draft.target.isEmpty ? nil : AliasDraft.displayName(kind: "app", target: draft.target),
-                emptyButtonTitle: L10n.text("选择应用…", table: .commands),
-                changeButtonTitle: L10n.text("更换…"),
-                onChoose: chooseApp
-            ) {
-                if !draft.target.isEmpty {
-                    AliasTargetIcon(kind: "app", target: draft.target, size: 22)
-                }
+            DSFormCardBlock {
+                CatalogApplicationPicker(path: draft.target, choose: chooseApp)
+                CatalogAliasInput(alias: $draft.alias, save: save)
             }
         }
     }

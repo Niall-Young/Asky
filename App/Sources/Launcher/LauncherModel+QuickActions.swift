@@ -9,7 +9,7 @@ struct QuickActionsLauncherDomain: LauncherDomainHandler {
         let group = L10n.text("快速操作", table: .quickActions)
         let showAll = group.hasPrefix(query) || ["快捷 AI", "快捷AI", "AI", "quick actions"].contains { $0.caseInsensitiveCompare(query) == .orderedSame }
         return settings.actions.compactMap { item in
-            guard item.isValid else { return nil }
+            guard item.enabled, item.isValid else { return nil }
             let exact = [item.title, item.alias].contains { $0.caseInsensitiveCompare(query) == .orderedSame }
             guard exact || showAll || item.title.localizedStandardContains(query)
                     || item.alias.localizedStandardContains(query)

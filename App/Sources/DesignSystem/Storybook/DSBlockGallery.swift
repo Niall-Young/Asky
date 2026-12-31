@@ -69,6 +69,7 @@ struct DSBlockGallery: View {
 
     var body: some View {
         DSSettingsPreview()
+        DSDialogPreview().padding(.vertical, DSSpacing.xxl).frame(maxWidth: .infinity)
         DSCompactListBlock(title: "Search Scopes", subtitle: "Folders included in file search.",
                                  items: folders, empty: "No folders") {
             DSButton(title: "Add Folder", style: .iconOnly, icon: "plus") {
@@ -108,6 +109,41 @@ struct DSBlockGallery: View {
                 if requests.contains(item.name) { DSTag(title: "Connected", tone: .success) }
                 DSButton(title: requests.contains(item.name) ? "Disconnect" : "Connect") {
                     if !requests.insert(item.name).inserted { requests.remove(item.name) }
+                }
+            }
+        }
+    }
+}
+
+struct DSDialogPreview: View {
+    @State private var source = "Detect Language"
+    @State private var target = "English"
+    @State private var output = "Show in Asky"
+    @State private var name = "Translate to English"
+    @State private var savedName = "Translate to English"
+    private let languages = ["English", "French", "Japanese"]
+
+    var body: some View {
+        DSSettingsDialogTemplate(
+            title: "New Translate Command",
+            width: SettingsMetrics.dialogWidthStandard, primaryTitle: "Create Command",
+            primaryDisabled: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            primaryAction: { savedName = name }, cancelTitle: "Cancel", close: { name = savedName }
+        ) {
+            DSSectionCard {
+                DSCell(title: "Translate From", subtitle: "Language to translate from") {
+                    DSSelect(selection: $source, options: (["Detect Language"] + languages).map { ($0, $0) })
+                }
+                DSCell(title: "Translate To", subtitle: "Language to translate to") {
+                    DSSelect(selection: $target, options: languages.map { ($0, $0) })
+                }
+                DSCell(title: "Output Behavior", subtitle: "Where to put the translation") {
+                    DSSelect(selection: $output, options: ["Show in Asky", "Copy to Clipboard"].map { ($0, $0) })
+                }
+            }
+            DSSectionCard {
+                DSCell(title: "Command Name") {
+                    DSInput(text: $name, placeholder: "Command Name").frame(width: DSSizing.ruleField)
                 }
             }
         }
@@ -180,7 +216,7 @@ private struct DSSettingsPreview: View {
                     } else {
                         DSFormCardBlock {
                             DSCell(title: tab.title) { DSSwitch(title: tab.title, isOn: $menu) }
-                            DSCell(title: "Hotkey") { DSHotKeyField(value: $shortcut, reset: { shortcut = "⇧ Q" }) }
+                            DSCell(title: "Hotkey") { DSHotKeyField(value: $shortcut, defaultValue: "⇧ Q", reset: { shortcut = "⇧ Q" }) }
                             DSNavigationCell(title: "Appearance", detail: theme) { subpage = true }
                         }
                     }
@@ -234,7 +270,7 @@ private struct DSSettingsPreview: View {
             DSFormCardBlock {
                 DSCell(title: "Open at Login") { DSSwitch(title: "Open at Login", isOn: $launch) }
                 DSCell(title: "Show in Menu Bar") { DSSwitch(title: "Show in Menu Bar", isOn: $menu) }
-                DSCell(title: "Asky Hotkey") { DSHotKeyField(value: $shortcut, title: "Asky Hotkey", reset: { shortcut = "⇧ Q" }) }
+                DSCell(title: "Asky Hotkey") { DSHotKeyField(value: $shortcut, title: "Asky Hotkey", defaultValue: "⇧ Q", reset: { shortcut = "⇧ Q" }) }
             }
             DSFormCardBlock(heading: "Launcher") {
                 DSCell(title: "Pop to Root Search", subtitle: "Return to the main search after closing the window.") {

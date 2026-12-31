@@ -33,7 +33,6 @@ final class SettingsRouter {
     var extensionPath: [SettingsExtensionRoute] = []
     var dataAndMCPSection: DataAndMCPSection { selectedTab == .mcp ? .mcp : .sources }
     var dataAndMCPPath: [DataAndMCPRoute] = []
-    var shortcutScope: ShortcutScope = .global
     var commandsTab: CommandsAndAliasesTab {
         selectedTab.commandsTab
     }
@@ -109,9 +108,6 @@ final class SettingsRouter {
                 break
             }
             selectedTab = tab
-            if tab == .shortcuts, let highlightID {
-                shortcutScope = highlightID.hasPrefix("hotkey-local-") ? .local : .global
-            }
             triggerHighlight(highlightID)
 
         case .extensionModule(let module, let highlightID):

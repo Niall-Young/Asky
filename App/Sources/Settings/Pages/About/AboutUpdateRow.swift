@@ -5,12 +5,7 @@ import ToolService
 struct AboutUpdateRow: View {
     let updater: AppUpdater
     let toast: SettingsToastModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var action
-    @State private var finished = false
     @State private var feedbackID: UUID?
-
-    private var finishing: Bool { updater.status.isReady && !finished && !reduceMotion }
 
     private var current: String {
         #if DEBUG
@@ -19,8 +14,8 @@ struct AboutUpdateRow: View {
         return ToolService.currentAppVersion
     }
 
-    private var target: String? {
-        switch updater.status {
+    private func target(_ status: AppUpdater.Status) -> String? {
+        switch status {
         case .downloading(let version, _): version
         case .ready(let staged): staged.release.version
         #if DEBUG
@@ -30,34 +25,42 @@ struct AboutUpdateRow: View {
         }
     }
 
-    private var progress: AppUpdateProgress? {
-        if case .downloading(_, let step) = updater.status { return step }
-        if finishing || updater.status == .installing { return .unpacking }
-        return nil
+    var body: some View {
+        DSActivitySnapshot(value: updater.status, busy: updater.isBusy, fallback: .idle) { sample, visible in
+            row(sample).dsActivityFade(visible)
+        }
+        .onChange(of: updater.status) { _, status in
+            switch status {
+            case .upToDate: feedbackID = toast.showSuccess(L10n.text("已是最新版本"))
+            case .failed(let message): feedbackID = toast.showError(message)
+            default: break
+            }
+        }
     }
 
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(verbatim: "v\(current)")
+    private func row(_ sample: AppUpdater.Status) -> some View {
+        HStack(spacing: DSSpacing.sm) {
+            DSLabel("v\(current)").dsTextStyle(.cellTitle)
                 .accessibilityIdentifier("about-version")
-            if let target {
-                Image(mingCute: "arrow.right", size: 14)
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
+            if let target = target(sample) {
+                Image(mingCute: "arrow.right", size: DSSizing.glyph)
+                    .foregroundStyle(DSColor.Icon.tertiary)
                     .accessibilityHidden(true)
-                Text(verbatim: "v\(target)")
+                DSLabel("v\(target)").dsTextStyle(.cellTitle)
             }
             Spacer(minLength: 0)
-            if let progress {
-                AboutUpdateProgressView(step: progress, finishing: finishing)
-                    .matchedGeometryEffect(id: "action", in: action, anchor: .trailing)
-            } else if updater.status.isReady {
-                SettingsButton(L10n.text("重启并更新"), isProminent: true) {
+            if case .downloading(_, let step) = sample {
+                AboutUpdateProgressView(step: step)
+            } else if sample == .installing {
+                AboutUpdateProgressView(step: .unpacking)
+            } else if sample.isReady {
+                DSButton(title: L10n.text("重启并更新"), style: .primaryAccent) {
                     updater.restartToInstall()
                 }
-                .accessibilityIdentifier("about-restart")
-                .matchedGeometryEffect(id: "action", in: action, anchor: .trailing)
+                .disabled(updater.isBusy).accessibilityIdentifier("about-restart")
             } else {
-                SettingsButton(L10n.text("检查更新"), isLoading: updater.status == .checking) {
+                DSButton(title: L10n.text("检查更新"), loading: updater.isBusy,
+                         activityVisible: sample == .checking) {
                     if let feedbackID { toast.dismiss(id: feedbackID) }
                     #if DEBUG
                     if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
@@ -67,26 +70,14 @@ struct AboutUpdateRow: View {
                     #endif
                     updater.startCheck()
                 }
-                .accessibilityLabel(updater.status == .checking ? L10n.text("检查中…") : L10n.text("检查更新"))
+                .accessibilityLabel(sample == .checking ? L10n.text("检查中…") : L10n.text("检查更新"))
                 .accessibilityIdentifier("about-check")
-                .matchedGeometryEffect(id: "action", in: action, anchor: .trailing)
             }
         }
-        .font(.system(size: 14, weight: .medium).monospacedDigit())
-        .foregroundStyle(ThemeColor.kText)
+        .monospacedDigit()
         .lineLimit(1)
-        .animation(reduceMotion ? nil : .spring(response: 0.29, dampingFraction: 0.85), value: progress != nil)
-        .onChange(of: updater.status) { _, status in
-            switch status {
-            case .upToDate: feedbackID = toast.showSuccess(L10n.text("已是最新版本"))
-            case .failed(let message): feedbackID = toast.showError(message)
-            default: break
-            }
-        }
-        .task(id: updater.status.isReady) {
-            guard updater.status.isReady else { finished = false; return }
-            if !reduceMotion { try? await Task.sleep(for: .milliseconds(330)) }
-            if !Task.isCancelled { finished = true }
-        }
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+        .frame(height: DSSizing.cellSingleHeight)
+        .dsRowBoundary()
     }
 }

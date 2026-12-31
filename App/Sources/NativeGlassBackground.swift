@@ -525,7 +525,7 @@ final class LegacyCompatibleButton: NSButton {
 
     private var buttonPath: NSBezierPath {
         if settingsSurface != nil {
-            let shape = Capsule(style: .continuous)
+            let shape = DSRadius.shape(DSRadius.sm)
             return NSBezierPath(cgPath: shape.path(in: bounds).cgPath)
         }
         let radius = legacyRole == .closeCircle ? bounds.height / 2 : SolidActionButtonStyle.cornerRadius

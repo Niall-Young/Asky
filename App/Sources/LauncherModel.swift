@@ -184,7 +184,11 @@ final class LauncherModel {
     var inputState: LauncherInputState {
         get {
             var state = storedInputState
-            state.terminalKeyword = app.settings.terminalCommandKeyword
+            state.terminalKeyword = terminalTrigger
+            if state.terminal && terminalTrigger.isEmpty {
+                state = LauncherInputState()
+                state.terminalKeyword = ""
+            }
             state.tabToken = app.isSearchCommandEnabled("tabs") ? app.commandKeyword("tabs") : ""
             state.browserHistoryToken = canSearchBrowserHistory ? app.commandKeyword("browserHistory") : ""
             state.bookmarkToken = app.isSearchCommandEnabled("bookmark") ? app.commandKeyword("bookmark") : ""
@@ -325,6 +329,7 @@ final class LauncherModel {
     var searchProviderCount = 0
     var searchSources: Set<SearchSource> = []
     private var configuredShowFilesInRootSearch = false
+    private var configuredFileSearch = true
     var remainingSearchProviders = 0
     var batches: [SearchBatch] = []
     var direct: [SearchResult] = []
@@ -438,7 +443,7 @@ final class LauncherModel {
                         return
                     }
                     guard self.filter == .files
-                        || (self.filter == .all && self.app.preferences.showFilesInRootSearch && hasQuery) else {
+                        || (self.filter == .all && self.app.preferences.includesRootFiles && hasQuery) else {
                         return
                     }
                     // Replacing cached file rows in place keeps the selection, scroll position
@@ -509,20 +514,26 @@ final class LauncherModel {
         }
         if searchProviders == nil {
             apps.prewarm()
-            let files = files
-            Task.detached(priority: .userInitiated) {
-                files.refreshIndex()
+            if app.preferences.fileSearchEnabled {
+                let files = files
+                Task.detached(priority: .userInitiated) { files.refreshIndex() }
             }
         }
         rebuildChromeProviders()
     }
 
-    func chromeConfigurationChanged() {
+    func chromeConfigurationChanged(commandsOnly: Bool = false) {
         chromeRevision += 1
         chromeSwitchTask?.cancel()
-        chrome.invalidate()
-        rebuildChromeProviders()
-        BrowserHistoryService.clearCache()
+        if commandsOnly {
+            // st is a command preference. Leave the provider, verified grants
+            // and any in-flight access check intact.
+            configureProviders()
+        } else {
+            chrome.invalidate()
+            rebuildChromeProviders()
+            BrowserHistoryService.clearCache()
+        }
         if let target = actionMenuTarget, [.chromeTab, .bookmark, .browserHistory, .link].contains(target.source) { closeActionsMenu() }
         if isBrowserHistoryScope || (isTabScope && !canSearchTabs) || (isBookmarkScope && !canSearchBookmarks) {
             searchTask?.cancel()
@@ -610,7 +621,7 @@ final class LauncherModel {
         chromeAccessTask = Task { [weak self] in
             guard let self else { return }
             await self.app.refreshBrowserHistoryAccess()
-            guard !Task.isCancelled, self.app.isSearchCommandEnabled("bookmark"), self.chromeAccessOverride == nil else { return }
+            guard !Task.isCancelled, self.app.chromeEnabled, self.chromeAccessOverride == nil else { return }
             let state = await self.app.refreshChromeBookmarkAccess()
             // Standalone launchers may have no AppDelegate to forward the access change.
             if !Task.isCancelled, (state == .authorized) != self.chromeBookmarkAccessAllowed {
@@ -620,6 +631,7 @@ final class LauncherModel {
     }
 
     func configureProviders() {
+        configuredFileSearch = app.preferences.fileSearchEnabled
         coordinator.cancel()
         historyCoordinator?.cancel()
         bookmarkCoordinator?.cancel()
@@ -627,7 +639,7 @@ final class LauncherModel {
         if let searchProviders {
             let history = searchProviders.filter { $0.source == .browserHistory && canSearchBrowserHistory }
             historyCoordinator = history.isEmpty ? nil : SearchCoordinator(providers: history, perProviderLimit: LauncherFilter.categoryLimit)
-            let general = searchProviders.filter { $0.source != .bookmark && $0.source != .browserHistory &&
+            let general = searchProviders.filter { ($0.source != .file || configuredFileSearch) && $0.source != .bookmark && $0.source != .browserHistory &&
                 ($0.source != .chromeTab || canSearchTabs) && ($0.source != .link || canSearchBookmarks) && filter.includes($0.source) }
             let tabs = searchProviders.filter { $0.source == .chromeTab && canSearchTabs }
             tabCoordinator = tabs.isEmpty ? nil : SearchCoordinator(providers: tabs, perProviderLimit: LauncherFilter.categoryLimit)
@@ -666,12 +678,12 @@ final class LauncherModel {
             return ((try? sources.bookmarks(chromeAccess: settings.chromeBookmarkFolderAccess, snapshots: snapshots)) ?? []).map(\.url)
                 + (useTabs ? chrome.cachedURLs : [])
         })
-        configuredShowFilesInRootSearch = app.preferences.showFilesInRootSearch
+        configuredShowFilesInRootSearch = app.preferences.includesRootFiles
         var providers: [any SearchProvider] = [apps, shortcuts]
         if filter.includes(.contact), app.preferences.contactsEnabled {
             providers.append(ContactsSearchProvider(contacts: app.native.contacts, category: filter == .contacts))
         }
-        if filter == .files || configuredShowFilesInRootSearch {
+        if configuredFileSearch && (filter == .files || configuredShowFilesInRootSearch) {
             providers.append(filter == .files ? files.filtered(by: fileType) : files)
         }
         tabCoordinator = useTabs ? SearchCoordinator(providers: [chrome], perProviderLimit: LauncherFilter.categoryLimit) : nil
@@ -854,27 +866,6 @@ final class LauncherModel {
         update()
     }
 
-    var router: IntentRouter {
-        IntentRouter(
-            keywords: app.keywords,
-            terminalKeyword: app.settings.terminalCommandKeyword,
-            defaultCurrencyCode: app.preferences.defaultCurrencyCode,
-            defaultTimeZoneIdentifier: app.preferences.defaultTimeZoneIdentifier,
-            useNumberGroupingSeparator: app.preferences.useNumberGroupingSeparator
-        )
-    }
-
-    var commandInput: (command: KeywordCommand, text: String)? {
-        inputState.command.map { (command: $0, text: inputState.text) }
-    }
-
-    var terminalApplication: LauncherTerminalApplication {
-        app.settings.terminalApplicationID.flatMap(LauncherTerminalApplication.init(rawValue:)) ?? .system
-    }
-
-    var terminalIcon: NSImage? { ToolService.launcherTerminalIcon(terminalApplication) }
-
-    var isTerminalScope: Bool { inputState.terminal }
     var canSearchTabs: Bool { app.isSearchCommandEnabled("tabs") }
     var browserHistoryAccessAllowed: Bool { app.hasBrowserHistory }
     var canSearchBrowserHistory: Bool { browserHistoryAccessAllowed && app.isSearchCommandEnabled("browserHistory") }
@@ -884,6 +875,10 @@ final class LauncherModel {
     /// bookmark/tab data, need the Chrome grant. The standalone `link` command only opens the
     /// URL the user typed, so it stays usable with the Chrome source off or unauthorized.
     func isPermitted(_ result: SearchResult) -> Bool {
+        if result.target.kind == "terminal-command" || result.source == .terminal {
+            return app.isSearchCommandEnabled("terminal")
+        }
+        if result.source == .file && !app.preferences.fileSearchEnabled { return false }
         if result.target.kind == Self.browserHistorySearchKind ||
             (result.target.kind == "search-command" && result.target.identifier == "browserHistory") {
             return canSearchBrowserHistory
@@ -986,7 +981,8 @@ final class LauncherModel {
             apps.setHiddenPaths(appliedHiddenPaths)
         }
         shortcuts.setHiddenNames(app.preferences.hiddenShortcutNames)
-        if searchProviders == nil, configuredShowFilesInRootSearch != app.preferences.showFilesInRootSearch {
+        if configuredFileSearch != app.preferences.fileSearchEnabled
+            || (searchProviders == nil && configuredShowFilesInRootSearch != app.preferences.includesRootFiles) {
             configureProviders()
         }
         inputRevision += 1
@@ -1303,7 +1299,7 @@ final class LauncherModel {
                 direct += handler.rootSearchResults(for: trimmed, pinyinQuery: pinyinQuery, in: self)
             }
         }
-        if filter == .all, app.settings.terminalCommandKeyword.caseInsensitiveCompare(trimmed) == .orderedSame,
+        if filter == .all, !terminalTrigger.isEmpty, terminalTrigger.caseInsensitiveCompare(trimmed) == .orderedSame,
            direct.contains(where: { isExactTrigger($0, query: trimmed) }) || pluginCommands.contains(where: {
                $0.command.keyword?.caseInsensitiveCompare(trimmed) == .orderedSame
            }) {
@@ -1577,7 +1573,7 @@ final class LauncherModel {
         }
         #endif
         if r.target.kind == "terminal-command", action == .open {
-            guard r.target.identifier.caseInsensitiveCompare(app.settings.terminalCommandKeyword) == .orderedSame else { return }
+            guard !terminalTrigger.isEmpty, r.target.identifier.caseInsensitiveCompare(terminalTrigger) == .orderedSame else { return }
             inputState.replaceRawQuery(app.settings.terminalCommandKeyword + " " + pendingCommandArgument, keywords: app.keywords)
             update()
             return
@@ -1601,6 +1597,7 @@ final class LauncherModel {
             return
         }
         if r.target.kind == Self.fileSearchKind {
+            guard app.isSearchCommandEnabled("files") else { return }
             guard app.isSearchCommandEnabled("files") else { return }
             recordSearchCommandUsage(commandID: "files", title: L10n.text("搜索文件"))
             let initial = r.target.identifier.caseInsensitiveCompare(app.commandKeyword("files")) == .orderedSame ? "" : r.target.identifier
@@ -1789,7 +1786,7 @@ final class LauncherModel {
         case .quickLinks:
             guard app.settings.enabledSources.contains(.quicklinks) else { return nil }
             if includingSelection, let r = selectedActionResult, Self.isQuicklinkKind(r.target.kind),
-               let item = app.preferences.quicklinks.first(where: { $0.id.uuidString == r.target.identifier }) {
+               let item = app.preferences.activeQuicklinks.first(where: { $0.id.uuidString == r.target.identifier }) {
                 return AgentCapabilityCatalog.tag(
                     for: .quicklinks,
                     contextTitle: String(item.name.prefix(32)),
@@ -1863,7 +1860,7 @@ final class LauncherModel {
                     )
                 }
                 if Self.isQuicklinkKind(r.target.kind), app.settings.enabledSources.contains(.quicklinks),
-                   let item = app.preferences.quicklinks.first(where: { $0.id.uuidString == r.target.identifier }) {
+                   let item = app.preferences.activeQuicklinks.first(where: { $0.id.uuidString == r.target.identifier }) {
                     return AgentCapabilityCatalog.tag(
                         for: .quicklinks,
                         contextTitle: String(item.name.prefix(32)),

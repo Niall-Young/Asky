@@ -29,6 +29,20 @@ struct WindowRoomTests {
         localizedName: "Dell U2723QE"
     )
 
+    @Test func itemGapOverridePreservesLegacyRooms() throws {
+        let original = WindowRoomItem(bundleIdentifier: "example.app", applicationName: "Example", placement: .relative(.leftHalf))
+        var legacy = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+        legacy.removeValue(forKey: "usesPreferredGap")
+        var item = try JSONDecoder().decode(WindowRoomItem.self, from: JSONSerialization.data(withJSONObject: legacy))
+        #expect(item.usesPreferredGap)
+        let spaced = try #require(WindowRoomEngine.resolvePlacement(for: item, screens: [laptopPrimary], gap: 12))
+        item.usesPreferredGap = false
+        let saved = try JSONDecoder().decode(WindowRoomItem.self, from: JSONEncoder().encode(item))
+        let flush = try #require(WindowRoomEngine.resolvePlacement(for: saved, screens: [laptopPrimary], gap: 12))
+        #expect(flush.frame.minX == 0)
+        #expect(spaced.frame.minX > flush.frame.minX)
+    }
+
     // MARK: - Normalized Relative Coordinates & Cross-Resolution Mapping
 
     @Test func relativeCoordinatesRoundTripAcrossDifferentResolutions() {

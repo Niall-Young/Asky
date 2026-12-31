@@ -20,8 +20,9 @@ struct MCPServerState: Equatable {
     var hasCredential = false
     var authorizing = false
 
+    var busy: Bool { authorizing || status == .connecting }
+
     var loginTitle: String {
-        if authorizing { return L10n.text("授权中") }
         return hasCredential ? L10n.text("重新授权") : L10n.text("授权登录")
     }
 
@@ -70,9 +71,9 @@ extension MCPServerState {
                   supportsOAuth: supportsOAuth, hasCredential: hasCredential, authorizing: authorizing)
     }
 
-    var authorizationTone: SettingsStatusBadge.Tone {
+    var authorizationTone: DSTag.Tone {
         if authorizing || status.authorizationDetail != nil { return .warning }
-        return hasCredential ? .positive : .neutral
+        return hasCredential ? .success : .neutral
     }
 
     var authorizationSummary: String {
@@ -86,21 +87,28 @@ struct ExternalMCPStatusLabel: View {
     let status: ExternalMCPServerStatus
     var authorizing = false
 
-    var presentation: (title: String, tone: SettingsStatusBadge.Tone) {
+    var presentation: (title: String, tone: DSTag.Tone) {
         if authorizing { return (L10n.text("授权中"), .warning) }
         return switch status {
         case .needsAuthorization: (L10n.text("需授权"), .warning)
         case .disabled: (L10n.text("已停用"), .neutral)
         case .disconnected: (L10n.text("未连接"), .neutral)
         case .connecting: (L10n.text("连接中"), .warning)
-        case .failed: (L10n.text("连接失败"), .negative)
-        case .connected: (L10n.text("已连接"), .positive)
+        case .failed: (L10n.text("连接失败"), .danger)
+        case .connected: (L10n.text("已连接"), .success)
         }
     }
 
     var body: some View {
-        let label = presentation
-        SettingsStatusBadge(title: label.title, tone: label.tone)
+        let sample = MCPServerState(status: status, authorizing: authorizing)
+        DSActivitySnapshot(value: sample, busy: sample.busy, fallback: MCPServerState()) { displayed, visible in
+            let label = Self(status: displayed.status, authorizing: displayed.authorizing).presentation
+            HStack(spacing: DSSpacing.sm) {
+                DSTag(title: label.title, tone: label.tone)
+                DSColor.Border.none.frame(width: DSSizing.indicator, height: DSSizing.indicator)
+                    .overlay { if visible { DSLoadingIndicator(ink: DSColor.Icon.secondary) } }
+            }.dsActivityFade(visible)
+        }
     }
 }
 
@@ -129,14 +137,37 @@ extension ExternalMCPServerConfig {
     }
 }
 
+/// Navigation shows only actionable connection information, never the enable switch state.
+private struct MCPNavigationRow<Artwork: View>: View {
+    let title: String
+    var summary: String?
+    let action: () -> Void
+    @ViewBuilder var artwork: () -> Artwork
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: DSSizing.cellIconSpacing) {
+                artwork().frame(width: DSSizing.cellIconSize, height: DSSizing.cellIconSize)
+                    .accessibilityHidden(true)
+                DSLabel(title).dsTextStyle(.cellTitle).lineLimit(1).truncationMode(.middle).help(title)
+                Spacer(minLength: DSSpacing.sm)
+                if let summary { DSLabel(summary).dsTextStyle(.cellTitle, color: DSColor.Text.secondary).fixedSize() }
+                Image(mingCute: "chevron.right", size: DSSizing.glyph).foregroundStyle(DSColor.Icon.tertiary)
+            }
+            .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).frame(height: DSSizing.cellSingleHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressless).dsControlFocus(inset: DSSpacing.xxs)
+        .dsRowBoundary()
+    }
+}
+
 struct AskyMCPRow: View {
     let action: () -> Void
 
     var body: some View {
-        SettingsNavigationRow(L10n.text("Asky MCP"), action: action) {
+        MCPNavigationRow(title: L10n.text("Asky MCP"), action: action) {
             Image("AskyLogo").renderingMode(.original).resizable().scaledToFit()
-                .frame(width: SettingsMetrics.listIconSize, height: SettingsMetrics.listIconSize)
-                .accessibilityHidden(true)
         }
     }
 }
@@ -148,12 +179,12 @@ struct ExternalMCPRow: View {
     @Environment(\.mcpApplicationPaths) private var paths
 
     var body: some View {
-        SettingsNavigationRow(server.name, value: summary,
-                              statusTone: .neutral, action: action) {
+        MCPNavigationRow(title: server.name, summary: summary, action: action) {
             if let path = server.applicationPath(in: paths) {
                 MCPClientIcon(name: server.name, appPath: path)
             } else {
-                SettingsListGlyph(asset: SettingsTab.mcp.iconAsset)
+                Image(SettingsTab.mcp.iconAsset).renderingMode(.template).resizable().scaledToFit()
+                    .foregroundStyle(DSColor.Icon.primary)
             }
         }
         .lineLimit(1)

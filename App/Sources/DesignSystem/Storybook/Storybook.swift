@@ -145,7 +145,7 @@ struct DSStorybook: View {
     }
 
     private func pane(_ scheme: ColorScheme) -> some View {
-        VStack(alignment: .leading, spacing: DSSpacing.xl) {
+        VStack(alignment: .leading, spacing: DSSpacing.sectionGap) {
             HStack {
                 DSLabel(tab == .settings ? settingsPage.rawValue : tab.rawValue).dsTextStyle(.heroTitle)
                 Spacer()

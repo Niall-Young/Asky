@@ -4,26 +4,22 @@ struct CalendarExtensionSettingsView: View {
     @Bindable var app: AppModel
 
     var body: some View {
-        SettingsPageScaffold(tab: .calendar) {
-            SettingsForm {
-                Section {
-                    Toggle(L10n.text("启用日历"), isOn: $app.calendarEnabled)
-                }
-                SettingsSection(L10n.text("系统权限")) {
-                    FeaturePermissionRow(permission: .calendar, toast: app.settingsToast)
-                }
-                SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: app.calendarEnabled) {
-                    ForEach(PanelCommand.calendarCommands) { panel in
-                        PanelShortcutRow(app: app, panel: panel)
-                    }
-                }
+        let ids = PanelCommand.calendarCommands.map(\.id)
+        LauncherCatalogPage(app: app, tab: .calendar, commands: ids) {
+            DSFormCardBlock {
+                FeatureSwitchRow(title: L10n.text("启用日历"), isOn: $app.calendarEnabled)
+            }
+            DSFormCardBlock(heading: L10n.text("系统权限")) {
+                FeaturePermissionCell(permission: .calendar, toast: app.settingsToast)
+            }
+            LauncherCatalogCommands(app: app, ids: ids)
 
-                Section {
-                    SettingsListAddRow(L10n.text("新建日程"), identifier: "calendar-create-button",
-                                       isDisabled: !app.isSearchCommandEnabled(CalendarCommand.create.rawValue)) {
-                        app.onOpenLauncherForm?(.calendar(LauncherCalendar(.create, direct: true)))
-                    }
+            DSFormCardBlock {
+                DSAddActionCell(title: L10n.text("新建日程")) {
+                    app.onOpenLauncherForm?(.calendar(LauncherCalendar(.create, direct: true)))
                 }
+                .accessibilityIdentifier("calendar-create-button")
+                .disabled(!app.isSearchCommandEnabled(CalendarCommand.create.rawValue))
             }
         }
     }

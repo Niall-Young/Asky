@@ -14,8 +14,8 @@ enum MCPToolPermission {
         }
     }
 
-    @MainActor var tag: SettingsTag {
-        SettingsTag(title: title)
+    @MainActor var tag: DSTag {
+        DSTag(title: title)
     }
 }
 
@@ -73,13 +73,14 @@ struct ExternalMCPAuthorizationDialog: View {
     }
 
     var body: some View {
-        SettingsDialogScaffold(
+        DSSettingsDialogTemplate(
             title: L10n.text("授权"),
             width: SettingsMetrics.dialogWidthCompact,
             primaryTitle: state.loginTitle,
             primaryDisabled: !state.enabled || state.authorizing || state.status == .connecting,
+            primaryLoading: state.authorizing || state.status == .connecting,
             primaryAction: { state.authorize(app, id: id) },
-            cancelTitle: state.authorizing ? L10n.text("取消") : L10n.text("关闭"),
+            cancelTitle: L10n.text("取消"),
             close: {
                 if state.authorizing { state.cancelAuthorization(app, id: id) }
                 close()
@@ -89,40 +90,37 @@ struct ExternalMCPAuthorizationDialog: View {
                 action: { state.logout(app, id: id) }
             ) : nil
         ) {
-            SettingsDialogCard {
-                SettingsCardRow {
-                    HStack(spacing: 12) {
-                        Text(state.name).lineLimit(1).help(detail ?? state.name)
-                        Spacer(minLength: 0)
-                        SettingsStatusBadge(title: state.authorizationSummary, tone: state.authorizationTone)
+            DSSectionCard {
+                DSCell(title: state.name) {
+                    DSActivitySnapshot(value: state, busy: state.busy, fallback: MCPServerState()) { sample, visible in
+                        DSTag(title: sample.authorizationSummary, tone: sample.authorizationTone).dsActivityFade(visible)
                     }
-                }
+                }.help(detail ?? state.name)
             }
         }
     }
 }
 
 struct ExternalMCPToolsHeader: View {
-    @State private var refreshing = false
     let app: AppModel
     let state: MCPServerState
     let id: String
 
+    @State private var refreshing = false
+
     var body: some View {
-        SettingsListHeader(title: L10n.text("工具")) {
-            SettingsRefreshButton(title: L10n.text("刷新连接"), isLoading: refreshing || state.status == .connecting) {
-                refreshing = true
-                Task {
-                    let feedback = SettingsRefreshFeedback()
-                    await app.tools.externalMCP.reconnect(id: id)
-                    await MCPServerState.reportFailure(app, id: id)
-                    await feedback.waitIfNeeded()
-                    refreshing = false
-                }
+        DSButton(title: L10n.text("刷新连接"), style: .liquidGlassCircle, icon: "arrow.clockwise",
+                 loading: refreshing || state.status == .connecting) {
+            guard !refreshing, state.status != .connecting else { return }
+            refreshing = true
+            Task {
+                await app.tools.externalMCP.reconnect(id: id)
+                await MCPServerState.reportFailure(app, id: id)
+                refreshing = false
             }
-            .disabled(state.status == .disabled || state.authorizing)
-            .settingsTrailingIcon()
         }
+        .accessibilityIdentifier("external-mcp-refresh")
+        .disabled(state.status == .disabled || state.authorizing)
     }
 }
 
@@ -131,23 +129,58 @@ struct ExternalMCPToolsSection: View, Equatable {
     let state: MCPServerState
     let id: String
 
+    @State private var retrying = false
+    @State private var previousStatus: ExternalMCPServerStatus?
+
+    private var displayStatus: ExternalMCPServerStatus {
+        state.status == .connecting ? previousStatus ?? state.status : state.status
+    }
+
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.app === rhs.app && lhs.id == rhs.id && lhs.state == rhs.state
     }
 
     var body: some View {
-        if case .connected(let tools, let connectedAt) = state.status, !tools.isEmpty {
+        content.onChange(of: state.status, initial: true) { _, status in
+            if status != .connecting { previousStatus = status }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if case .connected(let tools, _) = displayStatus, !tools.isEmpty {
             MCPToolList(tools: tools, disabled: Set(state.disabledTools)) { name, enabled in
                 Task { await MCPServerState.setEnabled(enabled, app: app, id: id, tool: name) }
             }
-            .id(connectedAt)
+            .dsInteractionLocked(state.busy)
+        } else if retrying || failed {
+            VStack(spacing: DSSpacing.md) {
+                SearchEmptyState(title: L10n.text("连接失败，无法加载工具"), symbol: .plugin)
+                    .help(statusDetail)
+                DSButton(title: L10n.text("重试"), loading: retrying || state.busy) {
+                    guard !retrying else { return }
+                    retrying = true
+                    Task {
+                        defer { retrying = false }
+                        await app.tools.externalMCP.reconnect(id: id)
+                        await MCPServerState.reportFailure(app, id: id)
+                    }
+                }
+                .disabled(!state.enabled)
+                .accessibilityIdentifier("external-mcp-retry")
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, DSSpacing.lg)
         } else {
             HStack(spacing: 12) {
                 ExternalMCPStatusLabel(status: state.status, authorizing: state.authorizing)
                     .help(statusDetail)
                 Spacer(minLength: 0)
-            }
+            }.padding(.horizontal, DSSpacing.cardRowHorizontalPadding).frame(height: DSSizing.cellSingleHeight)
         }
+    }
+
+    private var failed: Bool {
+        if case .failed = displayStatus { return true }
+        return false
     }
 
     private var statusDetail: String {
@@ -172,7 +205,6 @@ struct MCPToolList: View {
                            ))
             }
         }
-        .padding(.vertical, -SettingsMetrics.rowVerticalPadding)
     }
 }
 
@@ -183,23 +215,19 @@ private struct MCPToolRow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if divider { SettingsCardDivider().padding(.horizontal, -SettingsMetrics.rowHorizontalPadding) }
-            HStack(spacing: 7) {
-                HStack(spacing: 7) {
-                    Text(tool.remoteName)
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(ThemeColor.kText)
-                        .lineLimit(1).truncationMode(.middle)
-                        .help(tool.remoteName)
-                    tool.permission.tag
-                }
-                .opacity(enabled ? 1 : 0.55)
-                Spacer(minLength: 0)
-                Toggle(tool.remoteName, isOn: $enabled)
-                    .toggleStyle(SettingsCheckboxStyle())
-                    .accessibilityIdentifier("external-mcp-tool-" + tool.exposedToolName)
+            if divider { DSDivider() }
+            HStack(spacing: DSSpacing.sm) {
+                DSLabel(tool.remoteName).dsTextStyle(.body).lineLimit(1).truncationMode(.middle)
+                    .help(tool.remoteName)
+                tool.permission.tag.fixedSize()
+                Spacer(minLength: DSSpacing.sm)
+                DSCheckbox(title: tool.remoteName, value: Binding(
+                    get: { enabled ? .on : .off }, set: { enabled = $0 == .on }
+                )).accessibilityIdentifier("external-mcp-tool-" + tool.exposedToolName)
             }
-            .settingsCardRow(horizontalPadding: 0)
+            .dsCommandAppearance(enabled: enabled)
+            .padding(.leading, DSSpacing.cardRowHorizontalPadding).padding(.trailing, DSSizing.checkInset)
+            .frame(height: DSSizing.cellSingleHeight)
         }
     }
 }

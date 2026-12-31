@@ -17,13 +17,8 @@ func mcpServerSummary(enabled: Bool, status: ExternalMCPServerStatus, authorizin
     }
 }
 
-/// Data sources and MCP share the connection editors.
 struct DataAndMCPSettingsView: View {
     @Bindable var app: AppModel
-    @State private var availableFolders: [NotesFolder] = []
-    @State private var loadingFolders = false
-    @State private var foldersLoaded = false
-
     @State private var external = ExternalMCPSnapshot()
     @State private var credentialIDs: Set<String> = []
     @State private var instances: [MCPInstance] = []
@@ -35,24 +30,27 @@ struct DataAndMCPSettingsView: View {
 
     var body: some View {
         @Bindable var router = app.settingsRouter
-        SettingsSubpageStack(path: $router.dataAndMCPPath) {
+        // An add route opens over the current page. Keep the original path for
+        // deep links and for replacing the route after an OAuth challenge.
+        let pages = Binding(get: { router.dataAndMCPPath.filter { $0 != .addExternalMCP } },
+                            set: { router.dataAndMCPPath = $0 })
+        SettingsSubpageStack(path: pages) {
             rootView
         } detail: { route in
             switch route {
-            case .notesFolders:
-                notesFoldersSubpage
+            case .notesFolders, .addExternalMCP:
+                EmptyView()
             case .askyMCP:
-                SettingsPageScaffold {
-                    SettingsSubpageHeader(title: L10n.text("Asky MCP"), onBack: back)
-                } content: {
-                    SettingsForm { mcpSections }
-                }
-            case .addExternalMCP:
-                ExternalMCPEditor(app: app) {
-                    if router.dataAndMCPPath.last == .addExternalMCP { back() }
+                DSSettingsSubpageTemplate(title: L10n.text("Asky MCP"), back: back) {
+                    mcpSections
                 }
             case .editExternalMCP(let id):
                 ExternalMCPDetail(app: app, id: id, state: serverState(external.servers.first { $0.id == id }), back: back)
+            }
+        }
+        .settingsDialog(isPresented: router.dataAndMCPPath.last == .addExternalMCP) {
+            ExternalMCPEditor(app: app) {
+                if router.dataAndMCPPath.last == .addExternalMCP { back() }
             }
         }
         .environment(\.mcpApplicationPaths, applicationPaths)
@@ -71,61 +69,53 @@ struct DataAndMCPSettingsView: View {
                               hasCredential: credentialIDs.contains(id), authorizing: external.authorizingIDs.contains(id))
     }
 
-    private var rootView: some View {
-        SettingsPageScaffold(tab: app.settingsRouter.dataAndMCPSection == .mcp ? .mcp : .dataAndMCP) {
-            SettingsForm {
-                if app.settingsRouter.dataAndMCPSection == .sources {
-                    sourcesSections
-                } else {
-                    SettingsSection(L10n.text("外部 MCP 服务")) {
-                        SettingsListAddRow(L10n.text("添加 MCP 服务"), identifier: "add-external-mcp") {
-                            app.settingsRouter.dataAndMCPPath.append(.addExternalMCP)
-                        }
-                        if external.servers.isEmpty {
-                            Text(L10n.text("添加服务后，Asky 的 AI 即可使用它提供的工具"))
-                                .foregroundStyle(SettingsTextStyle.helper)
-                        }
-                        ForEach(external.servers) { server in
-                            let state = serverState(server)
-                            ExternalMCPRow(server: server,
-                                           summary: mcpServerSummary(enabled: server.enabled, status: state.status,
-                                                                     authorizing: state.authorizing)) {
-                                app.settingsRouter.dataAndMCPPath.append(.editExternalMCP(id: server.id))
-                            }
-                            .accessibilityIdentifier("edit-external-mcp-" + server.id)
-                        }
+    @ViewBuilder private var rootView: some View {
+        DSSettingsPageTemplate(tab: .mcp) {
+            DSFormCardBlock(heading: L10n.text("外部 MCP 服务"), followsHero: true) {
+                DSAddActionCell(title: L10n.text("添加 MCP 服务")) {
+                    app.settingsRouter.dataAndMCPPath.append(.addExternalMCP)
+                }.accessibilityIdentifier("add-external-mcp")
+                if external.servers.isEmpty {
+                    LauncherCatalogEmpty(message: L10n.text("添加服务后，Asky 的 AI 即可使用它提供的工具"), symbol: .plugin)
+                }
+                ForEach(external.servers) { server in
+                    let state = serverState(server)
+                    DSActivitySnapshot(value: state, busy: state.busy, fallback: MCPServerState()) { sample, visible in
+                        ExternalMCPRow(server: server, summary: mcpServerSummary(
+                            enabled: server.enabled, status: sample.status, authorizing: sample.authorizing)) {
+                            app.settingsRouter.dataAndMCPPath.append(.editExternalMCP(id: server.id))
+                        }.dsActivityFade(visible)
                     }
-                    Section {
-                        AskyMCPRow {
-                            app.settingsRouter.dataAndMCPPath.append(.askyMCP)
-                        }
-                        .accessibilityIdentifier("settings-asky-mcp")
-                    }
+                    .accessibilityIdentifier("edit-external-mcp-" + server.id)
                 }
             }
-            .task(id: app.settingsRouter.dataAndMCPSection) {
-                guard app.settingsRouter.dataAndMCPSection == .mcp else { return }
-                reloadMCP()
-                let manager = app.tools.externalMCP
-                for await update in await manager.updates() {
-                    var ids = Set<String>()
-                    for server in update.servers where server.oauth != nil {
-                        if await manager.hasOAuthCredential(id: server.id) { ids.insert(server.id) }
-                    }
-                    guard !Task.isCancelled else { return }
-                    credentialIDs = ids
-                    external = update
+            DSFormCardBlock {
+                AskyMCPRow { app.settingsRouter.dataAndMCPPath.append(.askyMCP) }
+                    .accessibilityIdentifier("settings-asky-mcp")
+            }
+        }
+        .task(id: app.settingsRouter.dataAndMCPSection) {
+            guard app.settingsRouter.dataAndMCPSection == .mcp else { return }
+            reloadMCP()
+            let manager = app.tools.externalMCP
+            for await update in await manager.updates() {
+                var ids = Set<String>()
+                for server in update.servers where server.oauth != nil {
+                    if await manager.hasOAuthCredential(id: server.id) { ids.insert(server.id) }
                 }
+                guard !Task.isCancelled else { return }
+                credentialIDs = ids
+                external = update
             }
-            .task(id: app.settingsRouter.dataAndMCPSection == .mcp ? app.applicationIndexRevision : nil) {
-                guard app.settingsRouter.dataAndMCPSection == .mcp else { return }
-                let provider = app.launcherApps
-                let paths = await Task.detached(priority: .userInitiated) {
-                    Dictionary(provider.applicationCatalog().map { ($0.name.lowercased(), $0.path) },
-                               uniquingKeysWith: { first, _ in first })
-                }.value
-                if !Task.isCancelled { applicationPaths = paths }
-            }
+        }
+        .task(id: app.settingsRouter.dataAndMCPSection == .mcp ? app.applicationIndexRevision : nil) {
+            guard app.settingsRouter.dataAndMCPSection == .mcp else { return }
+            let provider = app.launcherApps
+            let paths = await Task.detached(priority: .userInitiated) {
+                Dictionary(provider.applicationCatalog().map { ($0.name.lowercased(), $0.path) },
+                           uniquingKeysWith: { first, _ in first })
+            }.value
+            if !Task.isCancelled { applicationPaths = paths }
         }
     }
 
@@ -154,193 +144,9 @@ struct DataAndMCPSettingsView: View {
         (.shortcuts, NSLocalizedString("快捷指令", comment: "")),
     ]
 
-    private static let dataSourcesTabExclusions: Set<DataSourceID> = [.plugins, .web]
-
-    private var notesFoldersSummary: String {
-        if app.settings.notesFolders.isEmpty {
-            return NSLocalizedString("未选文件夹", comment: "")
-        }
-        return String(format: NSLocalizedString("已选 %d 个文件夹", comment: ""), app.settings.notesFolders.count)
-    }
-
-    @ViewBuilder
-    private var sourcesSections: some View {
-        SettingsSection(NSLocalizedString("AI 与工具可使用的来源", comment: "")) {
-            ForEach(Self.sourceLabels.filter {
-                !Self.dataSourcesTabExclusions.contains($0.0)
-                    && ($0.0 != .chrome || app.preferences.browserSearchEnabled)
-            }, id: \.0) { id, label in
-                Toggle(isOn: Binding(
-                    get: { app.settings.enabledSources.contains(id) },
-                    set: { on in
-                        if on { app.settings.enabledSources.insert(id) }
-                        else { app.settings.enabledSources.remove(id) }
-                    }
-                )) {
-                    SettingsIconLabel {
-                        Self.sourceIcon(id).settingsListIcon()
-                        Text(label).settingsRowTitle()
-                    }
-                }
-            }
-        }
-
-        SettingsSection(NSLocalizedString("联网搜索", comment: "")) {
-            Toggle(NSLocalizedString("允许 AI 搜索公开网页", comment: ""), isOn: Binding(
-                get: { app.settings.webSearchEnabled != false },
-                set: { app.settings.webSearchEnabled = $0 }
-            ))
-        }
-
-        SettingsSection(NSLocalizedString("备忘录", comment: "")) {
-            SettingsNavigationRow(
-                NSLocalizedString("授权的备忘录文件夹", comment: ""),
-                value: notesFoldersSummary, statusTone: app.settings.notesFolders.isEmpty ? .neutral : nil
-            ) {
-                app.settingsRouter.dataAndMCPPath.append(.notesFolders)
-            }
-            .accessibilityIdentifier("settings-notes-folders")
-        }
-
-        SettingsSection(NSLocalizedString("情境提醒", comment: "")) {
-            Toggle(NSLocalizedString("主动提醒", comment: ""), isOn: $app.settings.proactiveReminders)
-            Toggle(NSLocalizedString("后台 AI 判断", comment: ""), isOn: $app.settings.backgroundAI)
-        }
-
-        SettingsSection(NSLocalizedString("短信读取", comment: "")) {
-            Toggle(NSLocalizedString("让 AI 读取短信与 iMessage", comment: ""), isOn: Binding(
-                get: { app.settings.advisorReadsMessages ?? false },
-                set: { app.settings.advisorReadsMessages = $0 }
-            ))
-            if app.settings.advisorReadsMessages == true {
-                LabeledContent(NSLocalizedString("读取时间范围", comment: "")) {
-                    SettingsChoice(
-                        selection: Binding(
-                            get: { app.settings.messagesLookback },
-                            set: { app.settings.messagesLookbackDays = $0 }
-                        ),
-                        options: AppSettings.messagesLookbackChoices.map {
-                            ($0, String(format: NSLocalizedString("最近 %d 天", comment: ""), $0))
-                        }
-                    ).fixedSize()
-                }
-            }
-        }
-    }
-
-    private var isNotesConnected: Bool {
-        foldersLoaded || !app.settings.notesFolders.isEmpty
-    }
-
-    private var displayedFolders: [NotesFolder] {
-        availableFolders + app.settings.notesFolders.filter { !availableFolders.contains($0) }
-    }
-
-    private func connectNotes(enableSource: Bool = true, userInitiated: Bool = false) async {
-        guard !loadingFolders else { return }
-        let feedback = userInitiated ? SettingsRefreshFeedback() : nil
-        let wasConnected = isNotesConnected
-        loadingFolders = true
-        let wasEnabled = app.settings.enabledSources.contains(.notes)
-        defer { loadingFolders = false }
-        if enableSource {
-            app.settings.enabledSources.insert(.notes)
-        }
-        let result = await app.tools.submit(ActionRequest(tool: "notes_list_folders", arguments: .object([:]),
-                                                         origin: .launcher, intent: .explicitRequest))
-        await feedback?.waitIfNeeded()
-        guard !Task.isCancelled, app.settings.enabledSources.contains(.notes) else { return }
-        guard result.status == .completed, let output = result.output else {
-            if enableSource && !wasEnabled { app.settings.enabledSources.remove(.notes) }
-            if userInitiated {
-                let message = result.error?.message ?? NSLocalizedString("无法读取备忘录文件夹，请重试", comment: "")
-                app.settingsToast.show(message, kind: .error,
-                                       actionTitle: NSLocalizedString("打开自动化权限设置", comment: "")) { [weak app] in
-                    do { try SystemPermissions.openSettings(.automation) }
-                    catch { app?.settingsToast.showError(error.localizedDescription) }
-                }
-            }
-            return
-        }
-        do {
-            availableFolders = try JSONDecoder().decode([NotesFolder].self, from: output.canonicalData())
-            foldersLoaded = true
-            app.settings.notesFolders = app.settings.notesFolders.map { saved in
-                availableFolders.first(where: { $0.matchesLocation(saved) }) ?? saved
-            }
-            if userInitiated {
-                app.settingsToast.showSuccess(NSLocalizedString(wasConnected ? "已刷新" : "已连接", comment: ""))
-            }
-        } catch {
-            if enableSource && !wasEnabled { app.settings.enabledSources.remove(.notes) }
-            if userInitiated { app.settingsToast.showError(NSLocalizedString("无法读取备忘录文件夹，请重试", comment: "")) }
-        }
-    }
-
     static func foldersRefreshButton(loading: Bool, action: @escaping () -> Void) -> SettingsPageIconAction {
         SettingsPageIconAction(image: Image(mingCute: "arrow.clockwise"), title: L10n.text("刷新文件夹"),
                                identifier: "notes-folders-refresh", isLoading: loading, action: action)
-    }
-
-    private var notesFoldersSubpage: some View {
-        let title = L10n.text("授权的备忘录文件夹")
-        let refresh = Self.foldersRefreshButton(loading: loadingFolders) {
-            Task { await connectNotes(userInitiated: true) }
-        }
-        return SettingsPageScaffold(iconAction: isNotesConnected ? refresh : nil) {
-            SettingsSubpageHeader(title: title, onBack: back)
-        } content: {
-            SettingsForm {
-                let groups = Dictionary(grouping: displayedFolders, by: \.account)
-                let accounts = groups.keys.sorted()
-                if accounts.isEmpty {
-                    Section {
-                        Text(isNotesConnected ? L10n.text("未找到文件夹") : L10n.text("尚未连接备忘录"))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                    } header: {
-                        SettingsListHeader(title: title) {
-                            if !isNotesConnected {
-                                SettingsButton(L10n.text("连接"), systemImage: "link", isLoading: loadingFolders,
-                                               action: refresh.action)
-                                    .accessibilityLabel(L10n.text("连接备忘录"))
-                            }
-                        }
-                    }
-                }
-                ForEach(accounts, id: \.self) { account in
-                    Section {
-                        ForEach(groups[account] ?? [], id: \.self) { folder in
-                            Toggle(isOn: Binding(
-                                get: { app.settings.notesFolders.contains(folder) },
-                                set: { selected in
-                                    app.settings.notesFolders.removeAll { $0 == folder }
-                                    if selected { app.settings.notesFolders.append(folder) }
-                                }
-                            )) {
-                                HStack(spacing: 8) {
-                                    SettingsFolderLabel(title: folder.folder)
-                                    if foldersLoaded && !availableFolders.contains(folder) {
-                                        SettingsStatusBadge(title: NSLocalizedString("未找到", comment: ""),
-                                                            tone: .warning)
-                                            .fixedSize()
-                                    }
-                                }
-                            }
-                            .toggleStyle(.settingsSwitch)
-                            .controlSize(.small)
-                            .accessibilityLabel([account, folder.folder].filter { !$0.isEmpty }.joined(separator: " › "))
-                        }
-                    } header: {
-                        Text(account.isEmpty ? title : account).lineLimit(1)
-                    }
-                }
-            }
-        }
-        .task {
-            if !foldersLoaded && !app.settings.notesFolders.isEmpty && app.settings.enabledSources.contains(.notes) {
-                await connectNotes(enableSource: false)
-            }
-        }
     }
 
     static func sourceIcon(_ source: DataSourceID) -> some View {
@@ -461,23 +267,21 @@ struct DataAndMCPSettingsView: View {
 
     @ViewBuilder
     private var mcpSections: some View {
-        SettingsSection(NSLocalizedString("Asky MCP", comment: "")) {
-            Toggle(isOn: mcpEnabledBinding()) {
-                HStack(spacing: SettingsMetrics.rowSpacing) {
-                    Text(NSLocalizedString("启用 Asky MCP", comment: ""))
-                    SettingsStatusBadge(
-                        title: app.isMCPListening ? NSLocalizedString("监听中", comment: "") : NSLocalizedString("未监听", comment: ""),
-                        tone: app.isMCPListening ? .positive : .neutral
-                    )
+        DSFormCardBlock {
+            let title = L10n.text("启用 Asky MCP")
+            DSCell(title: title) {
+                HStack(spacing: DSSpacing.sm) {
+                    DSTag(title: app.isMCPListening ? L10n.text("监听中") : L10n.text("未监听"),
+                          tone: app.isMCPListening ? .success : .neutral)
+                    DSSwitch(title: title, isOn: mcpEnabledBinding())
                 }
-            }
-            .onAppear(perform: reloadMCP)
+            }.onAppear(perform: reloadMCP)
         }
 
-        Section {
-            SettingsListAddRow(NSLocalizedString("连接应用", comment: ""), identifier: "mcp-connect") {
+        DSFormCardBlock(heading: L10n.text("已连接的应用")) {
+            DSAddActionCell(title: L10n.text("连接应用")) {
                 showingConnectDialog = true
-            }
+            }.accessibilityIdentifier("mcp-connect")
             .settingsDialog(isPresented: showingConnectDialog) {
                 MCPConnectClientDialog(
                     app: app,
@@ -524,40 +328,37 @@ struct DataAndMCPSettingsView: View {
                     }
                 )
             }
-        } header: {
-            SettingsSectionTitle(NSLocalizedString("已连接的应用", comment: ""))
-        } footer: {
-            Text(NSLocalizedString("每个应用拥有独立凭据，可单独切换只读或断开连接；写入操作始终需要原生确认", comment: ""))
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(SettingsTextStyle.helper)
         }
 
         ForEach(Self.capabilityGroups) { group in
             let groupSources = visibleSources(in: group)
             if !groupSources.isEmpty {
-                Section {
+                DSFormCardBlock(heading: NSLocalizedString(group.titleKey, comment: "")) {
                     ForEach(groupSources, id: \.self) { source in
-                        Toggle(isOn: mcpCapabilityBinding(source)) {
-                            SettingsIconLabel {
-                                Self.sourceIcon(source).settingsListIcon()
-                                Text(Self.label(for: source)).settingsRowTitle()
-                            }
-                            #if DEBUG
-                            .background(ChatFormControlMarker(id: "asky-mcp-source-" + source.rawValue))
-                            #endif
+                        let title = Self.label(for: source)
+                        HStack(spacing: DSSizing.cellIconSpacing) {
+                            Self.sourceIcon(source).dsRowIcon(size: DSSizing.cellIconSize)
+                            DSLabel(title).dsTextStyle(.cellTitle).lineLimit(1)
+                            Spacer(minLength: DSSpacing.sm)
+                            DSSwitch(title: title, isOn: mcpCapabilityBinding(source))
                         }
+                        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+                        .frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
+                        #if DEBUG
+                        .background(ChatFormControlMarker(id: "asky-mcp-source-" + source.rawValue))
+                        #endif
                     }
-                } header: {
-                    SettingsSectionTitle(NSLocalizedString(group.titleKey, comment: ""))
-                } footer: {
-                    if let detailKey = group.detailKey {
-                        Text(NSLocalizedString(detailKey, comment: ""))
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(SettingsTextStyle.helper)
-                    }
+                }
+                if let detailKey = group.detailKey {
+                    mcpFootnote(NSLocalizedString(detailKey, comment: ""))
                 }
             }
         }
+    }
+
+    private func mcpFootnote(_ text: String) -> some View {
+        DSLabel(text).dsTextStyle(.caption, color: DSColor.Text.secondary)
+            .fixedSize(horizontal: false, vertical: true).padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
     }
 
     private func connectPreset(_ preset: MCPClientPreset) {
@@ -710,18 +511,18 @@ struct MCPConnectedAppRow: View {
     }
 
     var body: some View {
-        HStack(spacing: SettingsMetrics.listIconSpacing) {
+        HStack(spacing: DSSizing.cellIconSpacing) {
             MCPClientIcon(name: instance.name, appPath: instance.appPath, bundleIdentifier: instance.bundleIdentifier)
-            Text(instance.name)
+            DSLabel(instance.name).dsTextStyle(.body)
                 .lineLimit(1)
                 .truncationMode(.middle)
             if instance.readOnly {
-                SettingsTag(title: NSLocalizedString("只读", comment: ""))
+                DSTag(title: NSLocalizedString("只读", comment: ""))
             }
             Spacer(minLength: 0)
             SettingsRowActions(items: menuItems, rowTitle: instance.name, alwaysUseMenu: true)
-                .settingsTrailingIcon()
         }
-        .frame(minHeight: SettingsMetrics.controlHeight)
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+        .frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
     }
 }

@@ -37,7 +37,7 @@ Search, clipboard, and AI in one native macOS launcher.
 
 #### 原生 AI 助手
 
-Asky 支持 Codex、Claude Code、Cursor、OpenCode 2 和 Antigravity（`agy`）。先在对应的命令行工具中登录，再到「设置 › 模型 › 本机 AI」连接。也可以使用兼容 OpenAI 的模型服务。
+Asky 支持 Codex、Claude Code、Cursor、OpenCode 2 和 Antigravity（`agy`）。先在对应的命令行工具中登录，再到「设置 › 模型配置 › 本机 AI」连接。安装后仍显示「未安装」时，点旁边的「刷新」重新检测。也可以使用兼容 OpenAI 的模型服务。
 
 可以拖入截图、PDF，也可以关联当前窗口。Antigravity 目前仅接收文本。你也可以直接让内置助手截图、贴图、识别剪贴板图片中的文字或查询取色历史。每次截屏或将识别文字交给模型前都需确认。
 
@@ -86,12 +86,16 @@ brew install --cask niall-young/asky/asky
 
 1. **唤起**：从菜单栏或按 `⌥Space` 打开启动器，输入应用名并回车。
 2. **授权**：在「设置 › 系统权限」按需授予辅助功能（自动粘贴、窗口管理）与屏幕录制（截图）权限。
-3. **快捷键**：在「设置 › 快捷键」按名称、别名或按键搜索并自定义全局 / 应用内快捷键与指令别名。点击已绑定的快捷键，再点「⌫ 清除」或按退格键即可解绑。
+3. **快捷键**：在「设置 › 快捷键」按类型多选筛选，再按名称、别名或按键搜索。展开分组即可修改别名和快捷键。带默认值的快捷键始终显示「↺」，改动后可点击恢复。无默认值的快捷键可悬停点击「×」解绑，也可在录制时按退格键。
 4. **连接 AI（可选）**：在「设置 › 智能 › 模型配置」接入本机 CLI 或模型服务。
 
-**应用快捷键**可在「设置 › 快捷键 › 全局快捷键」按应用名搜索。在「启动器 › 应用」可添加其他位置的应用，设置别名和快捷键，选择「切换显隐」或「始终唤出窗口」。有辅助功能权限时可恢复最小化窗口，无窗口或无权限时会请求应用重新打开。
+在设置中，使用文本片段、快捷脚本、快速链接或快速操作的「更多」菜单即可停用或重新启用条目，保留原有内容和快捷键。点系统动作或插件命令名称旁的箭头，可在原位展开配置。
 
-**窗口管理**启用后，可在分屏指令页套用 Rectangle / Magnet 或 Spectacle 预设。连按半屏或四角快捷键可按 ½ → ⅔ → ⅓ 循环，也可搜索六分屏、四等列和居中 ¾。Spectacle 用 `⌃⌥C` 居中，保留 `⌥⌘C` 复制路径。
+在「设置 › 文件搜索 › 本地索引」点「重建索引」可查看进度。点「取消重建」可继续使用原索引。重建完成后会显示更新时间。
+
+**应用快捷键**可在「设置 › 快捷键」按应用名搜索。在「启动器 › 应用」可添加其他位置的应用，设置别名和快捷键，选择「切换显隐」或「始终唤出窗口」。有辅助功能权限时可恢复最小化窗口，无窗口或无权限时会请求应用重新打开。
+
+**窗口管理**启用后，可直接在「设置 › 窗口管理」查看分屏指令、套用 Rectangle / Magnet 或 Spectacle 预设。编辑场景时可预览大小、位置和间距，从场景的「更多」菜单可恢复、编辑、停用、启用或删除场景。连按半屏或四角快捷键可按 ½ → ⅔ → ⅓ 循环，也可搜索六分屏、四等列和居中 ¾。Spectacle 用 `⌃⌥C` 居中，保留 `⌥⌘C` 复制路径。
 
 **拖拽分屏**在启用窗口分屏并授予辅助功能权限后默认生效，可在「设置 › 窗口管理」关闭「拖拽窗口贴边自动分屏」。拖动其他应用的窗口到屏幕边缘，看到预览后松手即可分屏。按 `Esc` 取消。将已分屏的窗口拖离边缘可恢复原尺寸。
 
@@ -194,7 +198,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 
 #### Native AI Assistant
 
-Asky supports Codex, Claude Code, Cursor, OpenCode 2, and Antigravity (`agy`). Sign in through the CLI, then connect it in Settings › Model › Local AI. You can also use any OpenAI-compatible provider.
+Asky supports Codex, Claude Code, Cursor, OpenCode 2, and Antigravity (`agy`). Sign in through the CLI, then connect it in Settings › Model Configuration › Local AI. If the CLI still shows **Not installed**, click **Refresh** to check again. You can also use any OpenAI-compatible provider.
 
 Drop in screenshots or PDFs, or link the active window. Antigravity currently accepts text only. Ask the built-in assistant to capture the screen, pin an image, read text from a clipboard image, or search your color history. Asky asks for approval each time it captures your screen or shares recognized text with the model.
 
@@ -243,12 +247,16 @@ Or download the notarized DMG from [GitHub Releases](https://github.com/Niall-Yo
 
 1. **Launch**: Open Asky from the menu bar or press `⌥Space`, type an app name, and press `Return`.
 2. **Permissions**: Grant Accessibility (auto-paste, window management) and Screen Recording (capture) as needed in **Settings › System Permissions**.
-3. **Shortcuts**: Search and customize global/in-app hotkeys and command aliases in **Settings › Shortcuts**. To remove a shortcut, click its keycaps, then click **⌫ Clear** or press Delete.
+3. **Shortcuts**: In **Settings › Shortcuts**, select one or more categories and search by name, alias, or key combination. Expand a group to edit aliases and configurable shortcuts. Shortcuts with defaults always show **↺**, which becomes available after a change. To remove an optional binding, hover and click **×** or press Delete while recording.
 4. **AI (optional)**: Connect a signed-in local CLI or model provider in **Settings › Intelligence › Model Configuration**.
 
-**App shortcuts** are searchable by app name in **Settings › Shortcuts › Global Shortcuts**. In **Launcher › Application**, add an app from another location, assign an alias or shortcut, and choose **Toggle Visibility** or **Always Show**. Asky can restore minimized windows with Accessibility access and requests a reopen when there are no windows or no access.
+In Settings, use **More** to disable or re-enable a snippet, script command, quicklink, or quick action while keeping its content and shortcuts. Click the arrow beside a system action or plugin command to edit its options inline.
 
-**Window Management** offers Rectangle / Magnet and Spectacle presets on the tiling commands page. Repeat a half-screen or corner shortcut to cycle through ½ → ⅔ → ⅓, or search for sixths, quarter columns, and centered ¾. Spectacle uses `⌃⌥C` for Center to keep `⌥⌘C` available for Copy Path.
+In **Settings › File Search › Local Index**, click **Rebuild Index** to track progress. Click **Cancel Rebuild** to keep using the previous index. The row shows the last successful rebuild time.
+
+**App shortcuts** are searchable by app name in **Settings › Shortcuts**. In **Launcher › Application**, add an app from another location, assign an alias or shortcut, and choose **Toggle Visibility** or **Always Show**. Asky can restore minimized windows with Accessibility access and requests a reopen when there are no windows or no access.
+
+In **Settings › Window Management**, browse tiling commands or apply a Rectangle / Magnet or Spectacle preset. Preview window size, position and spacing in the Window Room editor. Use a room’s **More** menu to restore, edit, disable, enable, or delete it. Repeat a half-screen or corner shortcut to cycle through ½ → ⅔ → ⅓, or search for sixths, quarter columns, and centered ¾. Spectacle uses `⌃⌥C` for Center to keep `⌥⌘C` available for Copy Path.
 
 **Drag to snap** is on by default when window tiling is enabled and Asky has Accessibility access. To turn it off, go to **Settings › Window Management › Snap windows when dragged to screen edges**. Drag another app’s window to an edge and release when the preview appears. Press `Esc` to cancel. Drag a tiled window away from the edge to restore its original size.
 

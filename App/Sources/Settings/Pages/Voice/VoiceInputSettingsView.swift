@@ -1,5 +1,4 @@
 import SwiftUI
-import Theme
 import ToolService
 
 struct VoiceInputSettingsView: View {
@@ -14,36 +13,37 @@ struct VoiceInputSettingsView: View {
     private var profiles: [ModelProfile] { app.voiceProfiles }
 
     var body: some View {
-        SettingsPageScaffold(tab: .voiceInput) {
-            SettingsForm {
-                Section {
-                    Toggle(L10n.text("启用语音输入"), isOn: $app.preferences.voiceInputEnabled)
-                    GlobalShortcutRow(app: app, slot: .voiceInput, title: L10n.text("全局快捷键"))
-                        .disabled(!app.preferences.voiceInputEnabled)
-                        .allowsHitTesting(app.preferences.voiceInputEnabled)
-                        .opacity(app.preferences.voiceInputEnabled ? 1 : 0.5)
-                    FeaturePermissionRow(permission: .microphone, toast: app.settingsToast)
-                    if settings.source == .system {
-                        FeaturePermissionRow(permission: .speechRecognition, toast: app.settingsToast)
-                    }
-                }
-                SettingsSection(L10n.text("语音识别模型")) {
-                    LabeledContent(L10n.text("来源")) {
-                        SettingsChoice(selection: Binding(get: { settings.source }, set: changeSource),
-                                       options: VoiceModelSource.allCases.map { ($0, $0.title) })
-                    }
-                    switch settings.source {
-                    case .system: EmptyView()
-                    case .existing: existingRows
-                    case .dedicated: dedicatedRows
-                    }
-                }
-                Section {
-                    VoiceGlowPicker(selection: $app.preferences.voiceGlowStyle)
-                } footer: {
-                    VoiceGlowPreview(style: app.preferences.voiceGlowStyle)
+        DSSettingsPageTemplate(tab: .voiceInput) {
+            DSFormCardBlock {
+                FeatureSwitchRow(title: L10n.text("启用语音输入"), isOn: $app.preferences.voiceInputEnabled)
+                GlobalShortcutRow(app: app, slot: .voiceInput, title: L10n.text("全局快捷键"))
+                    .environment(\.isShortcutsSettingsPage, true)
+                    .disabled(!app.preferences.voiceInputEnabled)
+                    .allowsHitTesting(app.preferences.voiceInputEnabled)
+                    .opacity(app.preferences.voiceInputEnabled ? 1 : DSColor.Interaction.disabledOpacity)
+                FeaturePermissionCell(permission: .microphone, toast: app.settingsToast)
+                if settings.source == .system {
+                    FeaturePermissionCell(permission: .speechRecognition, toast: app.settingsToast)
                 }
             }
+            DSFormCardBlock(heading: L10n.text("语音识别模型")) {
+                DSCell(title: L10n.text("来源")) {
+                    DSSelect(selection: Binding(get: { settings.source }, set: changeSource),
+                                   options: VoiceModelSource.allCases.map { ($0, $0.title) })
+                }
+                switch settings.source {
+                case .system: EmptyView()
+                case .existing: existingRows
+                case .dedicated: dedicatedRows
+                }
+            }
+            DSFormCardBlock {
+                DSCell(title: L10n.text("语音光效")) {
+                    DSSelect(selection: $app.preferences.voiceGlowStyle,
+                             options: VoiceGlowStyle.allCases.map { ($0, $0.title) })
+                }
+            }
+            VoiceGlowPreview(style: app.preferences.voiceGlowStyle)
         }
         .onAppear { loadDraft() }
         .onChange(of: settings.source) { _, _ in loadDraft() }
@@ -69,8 +69,8 @@ struct VoiceInputSettingsView: View {
     @ViewBuilder private var existingRows: some View {
         let available = profiles
         if available.isEmpty {
-            LabeledContent(L10n.text("尚未配置供应商")) {
-                SettingsButton(L10n.text("模型配置")) { app.settingsRouter.navigate(to: .tab(.model)) }
+            DSCell(title: L10n.text("尚未配置供应商")) {
+                DSButton(title: L10n.text("模型配置")) { app.settingsRouter.navigate(to: .tab(.model)) }
             }
         } else {
             let selected = available.first { $0.id == settings.profileID }
@@ -78,8 +78,8 @@ struct VoiceInputSettingsView: View {
                 let duplicate = available.filter { $0.providerTitle == profile.providerTitle }.count > 1
                 return (profile.id, duplicate ? profile.menuDetails : profile.providerTitle)
             }
-            LabeledContent(L10n.text("供应商")) {
-                SettingsChoice(selection: Binding(get: { selected?.id ?? "" }, set: { id in
+            DSCell(title: L10n.text("供应商")) {
+                DSSelect(selection: Binding(get: { selected?.id ?? "" }, set: { id in
                     guard let profile = available.first(where: { $0.id == id }) else { return }
                     app.preferences.voiceModel.select(profile)
                 }), options: selected == nil ? [("", L10n.text("选择供应商"))] + options : options)
@@ -89,8 +89,8 @@ struct VoiceInputSettingsView: View {
                     VoiceModelField(provider: provider, model: $app.preferences.voiceModel.existingModel)
                     actions
                 } else {
-                    LabeledContent(L10n.text("模型")) {
-                        SettingsStatusBadge(title: L10n.text("不可用"))
+                    DSCell(title: L10n.text("模型")) {
+                        DSTag(title: L10n.text("不可用"))
                     }
                 }
             }
@@ -98,21 +98,21 @@ struct VoiceInputSettingsView: View {
     }
 
     @ViewBuilder private var dedicatedRows: some View {
-        LabeledContent(L10n.text("供应商")) {
-            SettingsChoice(selection: $app.preferences.voiceModel.provider,
+        DSCell(title: L10n.text("供应商")) {
+            DSSelect(selection: $app.preferences.voiceModel.provider,
                            options: VoiceProvider.allCases.map { ($0, $0.title) })
         }
         VoiceModelField(provider: provider, model: $draft.model)
         if provider == .volcengine {
-            SettingsTextField("App ID", text: $draft.appID)
-            SettingsTextField("Resource ID", text: $draft.resourceID)
+            VoiceTextCell(title: "App ID", text: $draft.appID)
+            VoiceTextCell(title: "Resource ID", text: $draft.resourceID)
         }
         if provider == .custom || provider == .volcengine {
-            SettingsTextField(L10n.text("API 地址"), text: $draft.endpoint,
-                              prompt: Text(verbatim: provider == .custom ? "https://example.com/v1/audio/transcriptions" : provider.endpoint))
+            ProviderAddressCell(title: L10n.text("API 地址"), text: $draft.endpoint,
+                              placeholder: provider == .custom ? "https://example.com/v1/audio/transcriptions" : provider.endpoint)
         }
-        SettingsSecureField(provider == .volcengine ? "Access Token" : L10n.text("API Key"), text: $draft.key,
-                            prompt: hasKey && draft.matchesSaved(settings) ? Text(L10n.text("已保存，留空不变")) : nil)
+        ProviderCredentialCell(title: provider == .volcengine ? "Access Token" : L10n.text("API Key"), text: $draft.key,
+                            placeholder: hasKey && draft.matchesSaved(settings) ? L10n.text("已保存，留空不变") : "")
             .task(id: settings) {
                 hasKey = false
                 guard let profile = settings.connection else { return }
@@ -123,14 +123,15 @@ struct VoiceInputSettingsView: View {
     }
 
     private var actions: some View {
-        HStack(spacing: SettingsMetrics.rowSpacing) {
+        HStack(spacing: DSSpacing.sm) {
             Spacer()
-            SettingsButton(L10n.text("测试连接"), isLoading: operation != nil && testing) { run(test: true) }
+            DSButton(title: L10n.text("测试连接"), loading: operation != nil && testing) { run(test: true) }
             if settings.source == .dedicated {
-                SettingsButton(L10n.text("保存"), isLoading: operation != nil && !testing, isProminent: true) { run(test: false) }
+                DSButton(title: L10n.text("保存"), loading: operation != nil && !testing) { run(test: false) }
             }
         }
-        .disabled(operation != nil)
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
+        .dsInteractionLocked(operation != nil)
     }
 
     private func loadDraft() {
@@ -178,12 +179,25 @@ private struct VoiceModelField: View {
 
     var body: some View {
         if provider == .custom {
-            SettingsTextField(L10n.text("模型"), text: $model)
+            VoiceTextCell(title: L10n.text("模型"), text: $model)
         } else {
-            LabeledContent(L10n.text("模型")) {
-                SettingsChoice(selection: Binding(get: { provider.resolvedModel(model) }, set: { model = $0 }),
+            DSCell(title: L10n.text("模型")) {
+                DSSelect(selection: Binding(get: { provider.resolvedModel(model) }, set: { model = $0 }),
                                options: provider.modelPresets.map { ($0, $0) })
             }
+        }
+    }
+}
+
+private struct VoiceTextCell: View {
+    let title: String
+    @Binding var text: String
+
+    var body: some View {
+        DSCell(title: title) {
+            DSInput(text: $text, placeholder: "")
+                .frame(width: SettingsMetrics.standardInputWidth)
+                .accessibilityLabel(title)
         }
     }
 }

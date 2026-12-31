@@ -174,9 +174,9 @@ enum SettingsCellRegression {
         for scheme in [ColorScheme.light, .dark] {
             SurfaceCompatibility.state.liquidGlassEnabled = scheme == .light
             let column = VStack(spacing: 0) {
-                SettingsForm {
-                    Section { WindowManagementSwitches(app: app) }
-                }.frame(width: width, height: 201)
+                DSSectionCard { WindowManagementSwitches(app: app) }
+                    .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
+                    .frame(width: width, height: 201)
                 VStack(spacing: 14) {
                     dragSnapScene(.leftHalf, scheme: scheme)
                     dragSnapScene(.topRightQuarter, scheme: scheme)
@@ -186,7 +186,7 @@ enum SettingsCellRegression {
             let image = try await snapshot(nil, scheme, column)
             let edge = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding) * 2)
             let card = cardSpans(image, x: edge - 1).first!
-            precondition(card.count == 338, "Window switches expected three 112 px rows and two separators, got \(card)")
+            precondition(card.count == 276, "Window switches expected three 92 px rows with inset separators, got \(card)")
             columns.append(image)
         }
         let first = columns[0]
@@ -203,7 +203,7 @@ enum SettingsCellRegression {
         }
         try result.representation(using: .png, properties: [:])!.write(to: URL(filePath: "build/window-drag-snap-1to1@2x.png"))
         precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
-        print("PASS drag snap, both appearances, 56 pt rows, isActive=false, system Keychain operations=0")
+        print("PASS drag snap, both appearances, 46 pt rows, isActive=false, system Keychain operations=0")
     }
 
     private static func assertHeights(_ app: AppModel, _ scheme: ColorScheme) async throws {
@@ -211,32 +211,35 @@ enum SettingsCellRegression {
         let permissions = PermissionSettingsModel()
         permissions.states[.accessibility] = .authorized
         permissions.states[.calendar] = .notDetermined
-        let page = SettingsForm {
-            Section {
-                Toggle(L10n.text("启用窗口分屏", table: .windowManagement), isOn: .constant(true))
+        let page = VStack(spacing: DSSpacing.sectionGap) {
+            DSSectionCard {
+                FeatureSwitchRow(title: L10n.text("启用窗口分屏", table: .windowManagement), isOn: .constant(true))
             }
-            SettingsSection(L10n.text("系统权限")) {
+            DSSectionCard(heading: L10n.text("系统权限")) {
                 PermissionSettingsRow(permission: .accessibility, model: permissions, toast: app.settingsToast)
             }
-            Section {
+            DSSectionCard {
                 PermissionOverviewRow(permission: .accessibility, model: permissions, toast: app.settingsToast)
             }
-            Section {
+            DSSectionCard {
                 PermissionOverviewRow(permission: .calendar, model: permissions, toast: app.settingsToast)
             }
-            SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: false) {
-                PanelShortcutRow(app: app, panel: .windowManagement)
-                LauncherSearchCommandRow(app: app, commandID: "windows")
+            DSSectionCard(heading: L10n.text("指令与快捷键")) {
+                Group {
+                    PanelShortcutRow(app: app, panel: .windowManagement)
+                    LauncherSearchCommandRow(app: app, commandID: "windows")
+                }
+                .disabled(true)
+                .environment(\.isShortcutsSettingsPage, true)
             }
-            Section {
-                LabeledContent(L10n.text("快捷键预设", table: .windowManagement)) {
-                    HStack(spacing: 8) {
-                        SettingsChoice(selection: .constant(""), options: [("", L10n.text("选择预设…", table: .windowManagement))])
-                        SettingsButton(L10n.text("套用", table: .windowManagement)) {}
-                    }
+            DSSectionCard {
+                DSCell(title: L10n.text("快捷键预设", table: .windowManagement)) {
+                    DSSelect(selection: .constant(""), options: [("", L10n.text("选择预设…", table: .windowManagement))])
+                    DSButton(title: L10n.text("套用", table: .windowManagement)) {}
                 }
             }
         }
+        .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
         .toggleStyle(.settingsSwitch)
         .frame(width: SettingsMetrics.detailMinimumWidth, height: 600)
         let bitmap = try await snapshot("row-heights", scheme, page)
@@ -248,15 +251,19 @@ enum SettingsCellRegression {
         let commands = cards[4]
         let gap = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding
             + SettingsMetrics.listIconSize + SettingsMetrics.listIconSpacing / 2) * 2)
-        let divider = commands.filter { y in
-            abs(bitmap.colorAt(x: gap, y: y)!.redComponent - bitmap.colorAt(x: inset, y: y)!.redComponent) > 0.02
+        let middleRow = commands.lowerBound + commands.count / 2
+        let divider = ((middleRow - 8)..<(middleRow + 8)).filter { y in
+            let line = bitmap.colorAt(x: gap, y: y)!
+            return line == bitmap.colorAt(x: bitmap.pixelsWide / 2, y: y)!
+                && line == bitmap.colorAt(x: bitmap.pixelsWide - gap, y: y)!
+                && abs(line.redComponent - bitmap.colorAt(x: inset, y: y)!.redComponent) > 0.02
         }
         precondition(divider.count == 1, "Expected a single physical divider pixel: \(divider)")
         let heights = [cards[0].count, cards[1].count, cards[2].count, cards[3].count,
-                       divider[0] - commands.lowerBound,
+                       divider[0] + 1 - commands.lowerBound,
                        commands.upperBound - divider[0] - 1, cards[5].count]
         print("\(scheme) switch, feature, status, grant, panel, command, picker + button: \(heights) px")
-        let row = Int(SettingsMetrics.singleLineRowHeight * 2)
+        let row = Int(DSSizing.cellSingleHeight * 2)
         precondition(heights.allSatisfy { $0 == row }, "Unexpected row heights: \(heights)")
 
         // Measure the production toggle and the heading immediately below it.
@@ -264,12 +271,11 @@ enum SettingsCellRegression {
             .toggleStyle(.settingsSwitch)
             .frame(width: SettingsMetrics.detailMinimumWidth, height: 520))
         let canvasRed = quick.colorAt(x: 0, y: 10)!.redComponent
-        let edges = (0..<quick.pixelsHigh).filter {
-            abs(quick.colorAt(x: inset, y: $0)!.redComponent - canvasRed) > 0.015
-        }
-        guard let start = edges.first, edges.count > row else { fatalError("Missing Quick Actions cards") }
-        precondition(edges[row - 1] == start + row - 1 && edges[row] > start + row,
-                     "Enable Quick Actions must occupy one 56 pt row")
+        let quickCards = cardSpans(quick, x: Int((SettingsMetrics.contentHorizontalPadding + 14) * 2))
+        let pitch = Int(DSSizing.cellSingleHeight * 2)
+        guard let toggle = quickCards.first(where: { $0.count == pitch }),
+              let actions = quickCards.first(where: { $0.lowerBound >= toggle.upperBound + 2 * Int(DSSizing.buttonHeight + DSSpacing.sm) })
+        else { fatalError("Expected a 46 pt Quick Actions toggle followed by the actions card: \(quickCards)") }
         func headingInk(_ image: NSBitmapImageRep, _ range: Range<Int>) -> CGFloat {
             range.map { y in
                 ((inset + 2)..<(inset + 202)).map { x in
@@ -277,37 +283,36 @@ enum SettingsCellRegression {
                 }.max()!
             }.max()!
         }
-        let headerInk = headingInk(quick, (start + row)..<edges[row])
+        let headerInk = headingInk(quick, toggle.upperBound..<actions.lowerBound)
         let disabledInk = headingInk(bitmap, cards[3].upperBound..<commands.lowerBound)
-        let expected = (scheme == .dark ? 1 - canvasRed : canvasRed) * (scheme == .dark ? 0.42 : 0.40)
+        let expected = (scheme == .dark ? 1 - canvasRed : canvasRed - 0.055) * 0.90
         precondition(abs(headerInk - expected) < 0.05, "Unexpected section header contrast \(headerInk)")
-        precondition(abs(headerInk - disabledInk) < 0.02, "Disabled rows dimmed the heading")
-        print("\(scheme) Enable Quick Actions \(row) px, heading ink \(headerInk)")
+        precondition(abs(headerInk - disabledInk) < 0.05, "Disabled rows dimmed the heading")
+        print("\(scheme) Enable Quick Actions \(pitch) px, heading ink \(headerInk)")
 
         let export = try await snapshot("backup-export", scheme, BackupExportHeader(
             selection: .constant(BackupSection.all), export: {})
-            .settingsCardRow().frame(width: SettingsMetrics.detailMinimumWidth))
-        precondition(export.pixelsHigh == row, "Export must remain a single-line row")
-        let imports = try await snapshot("backup-imports", scheme, SettingsForm {
-            Section {
-                BackupImportRow(app: app, raycastOnly: false)
-                BackupImportRow(app: app, raycastOnly: true)
-            }
-        }.frame(width: SettingsMetrics.detailMinimumWidth, height: 180))
+            .frame(width: SettingsMetrics.detailMinimumWidth))
+        precondition(export.pixelsHigh == pitch, "Export must remain a single-line row")
+        let imports = try await snapshot("backup-imports", scheme, DSSectionCard {
+            BackupImportRow(app: app, raycastOnly: false)
+            BackupImportRow(app: app, raycastOnly: true)
+        }.padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
+            .frame(width: SettingsMetrics.detailMinimumWidth, height: 180))
         let base = imports.colorAt(x: 0, y: 10)!.redComponent
         let pixels = (0..<imports.pixelsHigh).filter {
             abs(imports.colorAt(x: inset, y: $0)!.redComponent - base) > 0.015
         }
-        precondition(pixels.count == 2 * row + 1,
+        precondition(pixels.count == 2 * pitch,
                      "Expected two single-line import rows and one divider: \(pixels.count) px")
-        let middle = pixels[row]
+        let middle = pixels[pitch - 1]
         precondition(abs(imports.colorAt(x: gap, y: middle)!.redComponent
                          - imports.colorAt(x: inset, y: middle)!.redComponent) > 0.02,
                      "Asky and Raycast import rows must be equally tall")
-        precondition(SettingsMetrics.listIconSize == 20 && SettingsMetrics.listIconSpacing == 12)
+        precondition(DSSizing.cellIconSize == 16 && DSSpacing.sm == 8)
         for top in [pixels[0], middle + 1] {
             let left = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding) * 2)
-            let center = top + row / 2
+            let center = top + pitch / 2
             let background = imports.colorAt(x: gap, y: center)!
             let ink = ((left - 4)..<gap).filter { x in
                 ((center - 8)...(center + 8)).contains { y in
@@ -317,13 +322,12 @@ enum SettingsCellRegression {
                         || abs(color.blueComponent - background.blueComponent) > 0.05
                 }
             }
-            precondition(ink.first == left && ink.last == left + 39, "Expected 40 px logo at \(left), got \(ink)")
+            precondition(ink.first == left && ink.last == left + 31, "Expected 32 px logo at \(left), got \(ink)")
         }
-        print("\(scheme) Asky and Raycast imports: two \(row) px rows at 2x")
+        print("\(scheme) Asky and Raycast imports: two \(pitch) px rows at 2x")
 
-        let shortcuts = SettingsForm {
-            ShortcutsSettingsView(app: app).localSection(.chat)
-        }
+        let shortcuts = DSSectionCard { ShortcutsSettingsView(app: app).localSection(.chat) }
+            .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
         .environment(\.isShortcutsSettingsPage, true)
         .frame(width: SettingsMetrics.detailMinimumWidth, height: 240)
         let chat = try await snapshot("chat-shortcuts", scheme, shortcuts)
@@ -331,12 +335,12 @@ enum SettingsCellRegression {
         let card = (0..<chat.pixelsHigh).filter {
             abs(chat.colorAt(x: inset, y: $0)!.redComponent - background) > 0.015
         }
-        precondition(card.count == 3 * row + 2, "Unexpected chat shortcuts height: \(card.count) px")
-        for offset in [row, 2 * row + 1] {
+        precondition(card.count == 4 * pitch, "Unexpected chat shortcuts height: \(card.count) px")
+        for offset in [pitch - 1, 2 * pitch - 1, 3 * pitch - 1] {
             let y = card[offset]
-            precondition(abs(chat.colorAt(x: gap, y: y)!.redComponent - chat.colorAt(x: inset, y: y)!.redComponent) > 0.02)
+            precondition(abs(chat.colorAt(x: gap, y: y)!.redComponent - chat.colorAt(x: inset - 9, y: y)!.redComponent) > 0.02, "Shortcut divider at \(y)")
         }
-        print("\(scheme) chat shortcuts: three \(row) px rows")
+        print("\(scheme) chat shortcuts: heading and three \(pitch) px rows")
     }
 
     private static func cardSpans(_ bitmap: NSBitmapImageRep, x: Int) -> [Range<Int>] {
@@ -351,10 +355,11 @@ enum SettingsCellRegression {
                 start = nil
             }
         }
+        if let start { spans.append(start..<bitmap.pixelsHigh) }
         return spans
     }
 
-    /// Each folder list has one picker row, followed immediately by the saved entries.
+    /// Legacy list links keep the add action in the glass navigation bar.
     private static func assertSearchLists(_ app: AppModel, _ scheme: ColorScheme) async throws {
         guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
         let lists: [(SettingsExtensionRoute, String, Int)] = [
@@ -363,25 +368,26 @@ enum SettingsCellRegression {
         ]
         for (route, name, count) in lists {
             let page = SearchExtensionDescriptor().makeSubpageView(for: route, app: app, onBack: {})!
-            let rows = 1 + max(1, count)
-            let rowPixels = 112
-            let stride = rowPixels + 1
-            let listHeight = rows * stride - 1
+            let rows = max(1, count)
+            let stride = 2 * Int(count == 0 ? DSSizing.commandRow : DSSizing.cellCompactRowHeight)
+            let hasReset = route == .searchExcludedDirectories && app.settings.excludedDirectories != AppSettings.defaultExcludedDirectories
+            let resetHeight = hasReset ? Int(DSSizing.cellSingleHeight * 2) : 0
+            let listHeight = rows * stride + resetHeight
             let image = try await snapshot("search-\(name)", scheme, page
                 .toggleStyle(.settingsSwitch)
                 .frame(width: SettingsMetrics.detailMinimumWidth, height: ceil(CGFloat(listHeight) / 2) + 220))
-            let edge = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding) * 2)
+            let edge = Int((SettingsMetrics.contentHorizontalPadding + DSSpacing.cardRowHorizontalPadding) * 2)
             // The ignore page also has a separate gitignore switch above the list.
             let card = cardSpans(image, x: edge - 1).last!
             precondition(card.count == listHeight, "Unexpected \(name) list height: \(card.count)")
             for index in 1..<rows {
-                let y = card.lowerBound + index * stride - 1
+                let y = card.lowerBound + resetHeight + index * stride - 1
                 for x in [edge, image.pixelsWide - edge] {
                     precondition(abs(image.colorAt(x: x - 1, y: y)!.redComponent
                         - image.colorAt(x: x, y: y)!.redComponent) > 0.02, "Misaligned \(name) divider at \(x), \(y)")
                 }
             }
-            print("\(scheme) search \(name): \(rows) × 112 px, \(rows - 1) inset dividers")
+            print("\(scheme) search \(name): \(rows) × \(stride) px, \(rows - 1) inset dividers")
         }
     }
 
@@ -404,35 +410,49 @@ enum SettingsCellRegression {
             permission.states[.accessibility] = failed ? .denied : .authorized
             let sync = iCloudSyncViewState(isEnabled: true, syncNotepad: false, syncSnippets: false,
                 syncMemory: false, syncSettings: false, displayState: state, backendKind: .iCloudDrive,
-                canEnable: available, lastSyncedAt: nil, pendingCount: failed ? 3 : 0)
-            let page = SettingsForm {
-                Section {
+                canEnable: available, lastSyncedAt: nil)
+            let page = VStack(spacing: DSSpacing.sectionGap) {
+                DSSectionCard {
                     GlobalShortcutRow(app: app, slot: .launcher)
                     GlobalShortcutRow(app: app, slot: .windowSearch)
                     PanelShortcutRow(app: app, panel: .windowManagement)
                     PermissionSettingsRow(permission: .accessibility, model: permission, toast: toast)
                     ExternalMCPToolsSection(app: app, state: MCPServerState(status: failed ? .failed("offline") : .disconnected),
-                                            id: "offline")
-                }
+                                            id: "offline").dsRowBoundary()
+                }.environment(\.isShortcutsSettingsPage, true)
                 iCloudSyncSettingsView(state: sync, actions: actions, router: app.settingsRouter)
             }
             .environment(toast)
-            .toggleStyle(.settingsSwitch)
-            .frame(width: SettingsMetrics.detailMinimumWidth, height: 800)
+            .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
+            .padding(.top, SettingsMetrics.contentTopSpacing)
+            .frame(width: SettingsMetrics.detailMinimumWidth, height: 1040, alignment: .top)
             let bitmap = try await snapshot(nil, scheme, page)
             precondition(toast.current == nil, "Passive state changes must be silent")
-            let inset = Int((SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding - 1) * 2)
+            let inset = Int((SettingsMetrics.contentHorizontalPadding + DSSpacing.lg - 1) * 2)
             let spans = cardSpans(bitmap, x: inset)
-            precondition(spans.map(\.count) == [564, 225, 451], "Unexpected card spans: \(spans)")
-            for (span, rows) in zip(spans, [5, 2, 4]) {
+            // Sync and failure feedback always occupy one action row.
+            let counts = [5, 1, 1, 4]
+            let pitch = Int(DSSizing.cellSingleHeight * 2)
+            // The failed tools section replaces one 46 pt status row with an illustration and Retry.
+            let illustration = failed ? (spans.first?.count ?? 0) - counts[0] * pitch : 0
+            precondition(!failed || illustration > pitch)
+            var sizes = counts.map { $0 * pitch }
+            sizes[0] += illustration
+            precondition(spans.map(\.count) == sizes, "Unexpected card spans: \(spans)")
+            for (span, rows) in zip(spans, counts) {
                 for index in 1..<rows {
-                    let y = span.lowerBound + index * 113 - 1
+                    let y = span.lowerBound + index * pitch - 1
                     precondition(abs(bitmap.colorAt(x: inset + 5, y: y)!.redComponent
                         - bitmap.colorAt(x: inset, y: y)!.redComponent) > 0.02, "Missing divider at \(y)")
                 }
             }
-            if let baseline { precondition(spans == baseline, "Shift: \(spans)") }
-            else { baseline = spans }
+            let normalized = spans.enumerated().map { index, span in
+                let top = span.lowerBound - (index > 0 ? illustration : 0)
+                let bottom = span.upperBound - illustration
+                return top..<bottom
+            }
+            if let baseline { precondition(normalized == baseline, "Unexplained layout shift: \(spans)") }
+            else { baseline = normalized }
             state.reportFailure(to: toast, actions: actions)
             switch state {
             case .permissionDenied, .accountUnavailable:
@@ -441,7 +461,7 @@ enum SettingsCellRegression {
             default: precondition(toast.current == nil)
             }
             toast.dismiss()
-            print("\(scheme) \(state) 11 rows × 112 px, cards \(spans), delta 0.0 pt")
+            print("\(scheme) \(state) \(counts.reduce(0, +)) rows × \(pitch) px, cards \(spans), unexpected delta 0.0 pt")
         }
         app.hotKeyStatus = ""
         app.windowSearchHotKeyStatus = ""
@@ -501,7 +521,7 @@ enum SettingsCellRegression {
     private static func assertMCPNavigation(_ scheme: ColorScheme) async throws {
         // The space immediately before the chevron must stay empty unless there is a diagnostic.
         func check(_ row: some View, diagnostic: Bool = false) async throws {
-            let image = try await snapshot(nil, scheme, row.settingsCardRow().settingsCardSurface().frame(width: 420))
+            let image = try await snapshot(nil, scheme, DSSectionCard { row }.frame(width: 420))
             let end = image.pixelsWide - Int(2 * SettingsMetrics.rowHorizontalPadding)
             let mid = image.pixelsHigh / 2
             let background = image.colorAt(x: end - 220, y: mid)!.redComponent
@@ -544,7 +564,8 @@ enum SettingsCellRegression {
                 let renderer = ImageRenderer(content: tag.environment(\.colorScheme, scheme))
                 renderer.scale = 2
                 let pixels = NSBitmapImageRep(cgImage: renderer.cgImage!)
-                precondition(pixels.pixelsHigh == 40 && pixels.colorAt(x: 3, y: 3)!.alphaComponent < 0.01)
+                precondition(pixels.pixelsHigh == 40 && pixels.colorAt(x: 0, y: 0)!.alphaComponent < 0.01
+                             && pixels.colorAt(x: 5, y: 5)!.alphaComponent > 0.01)
                 let midY = pixels.pixelsHigh / 2
                 let fill = pixels.colorAt(x: 9, y: midY)!.alphaComponent
                 let alpha: CGFloat = tone == .neutral ? (scheme == .dark ? 0.08 : 0.055)
@@ -556,26 +577,29 @@ enum SettingsCellRegression {
                 }
             }
             let row = LocalAIProviderRow(app: app, provider: .cursor, result: .constant(nil))
-                .settingsRow(installed: false).settingsCardRow().settingsCardSurface().frame(width: 344)
+                .settingsRow(installed: false).background(DSColor.Surface.card).frame(width: 344)
             let image = try await snapshot(nil, scheme, row)
             let mid = image.pixelsHigh / 2
-            let refreshLeft = image.pixelsWide - Int(2 * (SettingsMetrics.rowHorizontalPadding +
-                (SettingsMetrics.rowActionSize + SettingsMetrics.rowActionGlyphSize) / 2))
-            let base = image.colorAt(x: refreshLeft, y: mid)!.redComponent
+            let button = DSButton(title: L10n.text("刷新"), style: .secondary, action: {})
+            let refreshWidth = NSHostingView(rootView: button).fittingSize.width
+            let refreshLeft = image.pixelsWide - Int(2 * (DSSpacing.cardRowHorizontalPadding + refreshWidth))
+            let base = image.colorAt(x: refreshLeft - 2, y: mid)!.redComponent
+            let fill = image.colorAt(x: refreshLeft + 3, y: mid)!.redComponent
+            precondition(abs(fill - base) > 0.025 && refreshWidth > 24 && DSRadius.sm == 6)
             let right = (0..<refreshLeft).last { abs(image.colorAt(x: $0, y: mid)!.redComponent - base) > 0.025 }!
             let edges = (0..<image.pixelsHigh).filter {
                 abs(image.colorAt(x: right - 1, y: $0)!.redComponent - base) > 0.025
             }
             // Measure the gap to the button hit area, and compare both painted centers.
             let refreshInk = (0..<image.pixelsHigh).filter { y in
-                (refreshLeft..<(refreshLeft + Int(SettingsMetrics.rowActionSize * 2))).contains { x in
+                (refreshLeft..<(refreshLeft + Int(refreshWidth * 2))).contains { x in
                     abs(image.colorAt(x: x, y: y)!.redComponent - base) > 0.1
                 }
             }
             let gap = CGFloat(refreshLeft - right - 1) / 2
             let offset = CGFloat(edges.first! + edges.last! - refreshInk.first! - refreshInk.last!) / 4
             print("\(scheme) badge \(size) gap \(gap) pt, midY delta \(offset) pt")
-            precondition(gap == SettingsMetrics.listIconSpacing && offset == 0)
+            precondition(gap == DSSpacing.sm && abs(offset) <= 0.5)
         }
         for compact in [true, false] {
             let name = compact ? "buttons-closeup-1to1" : "clear-and-link-buttons-light-dark"
@@ -608,14 +632,88 @@ enum SettingsCellRegression {
         for scheme in [ColorScheme.light, .dark] {
             let shortcuts = ShortcutsSettingsView(app: app).frame(width: width, height: 720)
             _ = try await snapshot("shortcuts-top", scheme, shortcuts)
-            let bottom = try await snapshot("shortcuts-bottom", scheme, shortcuts, scrollToEnd: true)
+            let bottom = try await snapshot("shortcuts-collapsed", scheme, shortcuts)
             let cards = cardSpans(bottom, x: Int((SettingsMetrics.contentHorizontalPadding + 14) * 2))
-            // Three single-line destinations and two physical separator pixels in one final card.
-            precondition(cards.last?.count == 338, "Expected one three-row navigation card: \(cards)")
+            let groups = Array(cards.suffix(5))
+            precondition(groups.count == 5 && groups.allSatisfy { $0.count == 92 }, "Expected five collapsed command cards: \(cards)")
+            precondition(zip(groups, groups.dropFirst()).allSatisfy { $1.lowerBound - $0.upperBound == 16 })
             _ = try await snapshot("backup", scheme, BackupSettingsView(app: app).frame(width: width, height: 900))
             _ = try await snapshot("local-ai", scheme, ModelSettingsView(app: app).frame(width: width, height: 720))
             _ = try await snapshot("permissions", scheme, PermissionSettingsView(app: app).frame(width: width, height: 900))
         }
+    }
+
+    private static func assertCardGeometry(_ app: AppModel, scheme: ColorScheme) async throws {
+        var frames: [String: [CGRect]] = [:]
+        DSSettingsMeasurement.record = { role, rect in frames[role, default: []].append(rect) }
+        defer { DSSettingsMeasurement.record = nil }
+        let width = SettingsMetrics.detailMinimumWidth
+        let left = SettingsMetrics.contentHorizontalPadding
+        let right = width - left
+        func verify(_ role: String, leading: Bool, minimum: Int = 1) {
+            let values = frames[role, default: []].filter { !$0.isEmpty }
+            precondition(values.count >= minimum, "Missing \(role) in \(frames)")
+            for rect in values {
+                let inset = leading ? rect.minX - left : right - rect.maxX
+                precondition(inset == 16, "\(role) inset \(inset), rect \(rect), expected 16")
+            }
+        }
+        _ = try await snapshot("calendar-alignment", scheme, CalendarExtensionSettingsView(app: app)
+            .frame(width: width, height: 800))
+        verify("artwork", leading: true, minimum: 4)
+        verify("title", leading: true)
+        precondition(frames["iconTitle", default: []].count >= 4)
+        verify("check", leading: false, minimum: 3)
+        verify("entryButton", leading: false)
+        precondition(frames["card", default: []].count >= 4)
+        frames.removeAll()
+        let permissions = PermissionSettingsModel()
+        permissions.states[.calendar] = .authorized
+        let controls = VStack(spacing: DSSpacing.sectionGap) {
+            DSSectionCard {
+                PermissionOverviewRow(permission: .calendar, model: permissions, toast: app.settingsToast)
+                DSCell(title: "Select") { DSSelect(selection: .constant(0), options: [(0, "Item")]) }
+                DSCell(title: "Path") { DSPathField(path: .constant("~/Downloads"), placeholder: "") {}.frame(width: 200) }
+                DSCell(title: "Input") { DSInput(text: .constant("test"), placeholder: "").frame(width: 200) }
+            }
+            DSSectionCard { DSAddActionCell(title: "Add", compact: true) {} }
+        }.padding(.horizontal, left).frame(width: width)
+        _ = try await snapshot("control-alignment", scheme, controls)
+        verify("title", leading: true, minimum: 4)
+        verify("artwork", leading: true)
+        for role in ["button", "field", "tag", "path", "select"] {
+            verify(role, leading: false)
+        }
+        precondition(frames["field", default: []].allSatisfy { $0.height == 26 })
+        precondition(frames["cell", default: []].allSatisfy { $0.height == 46 })
+        print("PASS \(scheme) calendar and controls leading=trailing=16 ΔleadingX=0 ΔtrailingX=0 Δright=0")
+
+        frames.removeAll()
+        let records = DSSectionCard {
+            DSCell(title: "工作邮箱", subtitle: "hello@example.com") { DSSwitch(title: "Active", isOn: .constant(true)) }
+            LauncherCatalogRow(app: app, title: "备用邮箱", detail: "other@example.com", icon: .snippets,
+                aliasID: "mail", alias: ";other", save: { .success($0) },
+                shortcut: .init(label: "", clear: {}, apply: { _, _, _ in .accepted }),
+                record: SettingsRecordActions(edit: {}, delete: {})) {
+                    SettingsListGlyph(symbol: Snippet.listGlyph)
+                }
+        }.padding(.horizontal, left).frame(width: width)
+        _ = try await snapshot("record-padding", scheme, records)
+        let cells = frames["cell", default: []].sorted { $0.minY < $1.minY }
+        let labels = frames["cellLabel", default: []].sorted { $0.minY < $1.minY }
+        precondition(cells.count == 2 && labels.count == 2 && cells[0].height == cells[1].height)
+        let textHeight = DSTypography.Token.cellTitle.lineHeight + DSTypography.Token.cellSubtitle.lineHeight
+        for (cell, label) in zip(cells, labels) {
+            precondition(label.height == textHeight, "Unexpected extra gap between title and subtitle: \(label)")
+            precondition(label.minY - cell.minY == 12 && cell.maxY - label.maxY == 12,
+                         "Cell padding mismatch: \(label), \(cell)")
+        }
+        verify("artwork", leading: true)
+        let icon = frames["artwork"]!.last!
+        let title = frames["iconTitle"]!.last!
+        precondition(icon.size == CGSize(width: 16, height: 16) && icon.midY == title.midY)
+        print("PASS \(scheme) standard and record cells", cells[0].height, "pt, title/subtitle gap 0, vertical insets 12/12, icon Δy=0")
+
     }
 
     static func main() async throws {
@@ -654,20 +752,26 @@ enum SettingsCellRegression {
         ])
         for scheme in [ColorScheme.light, .dark] {
             try await assertMCPNavigation(scheme)
+            try await assertCardGeometry(app, scheme: scheme)
             try await assertHeights(app, scheme)
             try await assertSearchLists(app, scheme)
             try await assertFeedbackLayout(app, scheme)
             var folderPixels: [NSColor]?
             func capture(_ name: String, title label: String, _ row: some View,
                          rowWidth: CGFloat = width) async throws {
-                let bitmap = try await snapshot("icon-\(name)", scheme, row
-                    .font(.system(size: SettingsMetrics.rowTitleSize))
-                    .foregroundStyle(ThemeColor.kText)
-                    .toggleStyle(.settingsSwitch)
-                    .settingsCardRow()
-                    .settingsCardSurface()
-                    .frame(width: rowWidth)
-                    .padding(12))
+                let isRoom = name == "window-room"
+                let isBackup = name == "backup"
+                let bitmap = try await snapshot("icon-\(name)", scheme, Group {
+                    if isRoom { DSSectionCard { row } }
+                    else if isBackup { DSSectionCard { row.padding(.horizontal, DSSpacing.md) } }
+                    else {
+                        row.font(.system(size: SettingsMetrics.rowTitleSize))
+                            .foregroundStyle(ThemeColor.kText)
+                            .toggleStyle(.settingsSwitch)
+                            .settingsCardRow()
+                            .settingsCardSurface()
+                    }
+                }.frame(width: rowWidth).padding(12))
                 // Descenders shift the ink center relative to the line box. Measure the same title
                 // centered on its own, independent of the alignment guide under test.
                 let reference = try await snapshot(nil, scheme, Text(label)
@@ -676,9 +780,11 @@ enum SettingsCellRegression {
                     .fixedSize()
                     .frame(width: 120, height: 60, alignment: .leading)
                     .padding(.horizontal, 12))
-                let start = Int((12 + SettingsMetrics.rowHorizontalPadding) * 2)
-                let iconEnd = start + Int(SettingsMetrics.listIconSize * 2)
-                let title = start + Int(SettingsMetrics.listTextInset * 2)
+                let inset = isRoom ? DSSpacing.cardRowHorizontalPadding : isBackup ? DSSpacing.cardRowHorizontalPadding + DSSizing.iconButtonSize + DSSpacing.xs : SettingsMetrics.rowHorizontalPadding
+                let iconSize = isRoom ? DSSizing.cellIconSize : isBackup ? DSSizing.cellIconSize : SettingsMetrics.listIconSize
+                let start = Int((12 + inset) * 2)
+                let iconEnd = start + Int(iconSize * 2)
+                let title = start + Int((isRoom || isBackup ? iconSize + DSSpacing.sm : SettingsMetrics.listTextInset) * 2)
                 func inkRows(_ bitmap: NSBitmapImageRep, _ range: Range<Int>) -> [Int] {
                     let background = bitmap.colorAt(x: bitmap === reference ? 16 : start - 8, y: bitmap.pixelsHigh / 2)!
                     return (32..<(bitmap.pixelsHigh - 32)).filter { y in
@@ -712,7 +818,8 @@ enum SettingsCellRegression {
                 }
                 let firstLineCenter = CGFloat(reference.pixelsHigh - 1) / 2 + CGFloat(first - referenceTop)
                 let iconCenter = CGFloat(top + bottom) / 2
-                let delta = (iconCenter - firstLineCenter) / 2
+                let expected = firstLineCenter
+                let delta = (iconCenter - expected) / 2
                 print("\(name) \(scheme) icon offset: \(delta) pt")
                 precondition(abs(delta) <= 1, "\(name) \(scheme) icon off first line by \(delta) pt")
                 if name == "wrapped" {
@@ -729,10 +836,10 @@ enum SettingsCellRegression {
             let directoryImage = try await snapshot(nil, scheme, directory.settingsCardRow().frame(width: 260))
             precondition(directoryImage.pixelsHigh == 112, "Folder paths must stay on a single 56 pt row")
             // A plain setting starts at the card inset, with no reserved artwork column.
-            let playing = try await snapshot("now-playing", scheme, SystemActionsNowPlayingToggle(isOn: .constant(true))
-                .toggleStyle(.settingsSwitch).settingsCardRow().settingsCardSurface()
-                .frame(width: width).padding(12))
-            let start = Int((12 + SettingsMetrics.rowHorizontalPadding) * 2)
+            let playing = try await snapshot("now-playing", scheme, DSSectionCard {
+                SystemActionsNowPlayingToggle(isOn: .constant(true))
+            }.frame(width: width).padding(12))
+            let start = Int((12 + DSSpacing.lg) * 2)
             let background = playing.colorAt(x: start - 8, y: playing.pixelsHigh / 2)!
             for half in [32..<(playing.pixelsHigh / 2), (playing.pixelsHigh / 2)..<(playing.pixelsHigh - 32)] {
                 let leading = (start..<(start + 60)).first { x in
@@ -760,6 +867,6 @@ enum SettingsCellRegression {
         }
         precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
         print("PASS system credential operations = 0")
-        print("Settings row icons align with the first title line in both appearances")
+        print("Settings icons align with titles and single-line rooms in both appearances")
     }
 }

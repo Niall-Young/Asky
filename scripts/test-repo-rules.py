@@ -59,7 +59,7 @@ class SettingsTagShapeTests(unittest.TestCase):
                 'SettingsButton(title) { doWork() }.disabled(busy).frame(width: 72)',
                 'Button { save() } label: { Text(title).frame(minWidth: 88) }',
                 'SettingsStatusBadge(title: value).overlay { shape.strokeBorder(color) }',
-                'SettingsTag(title: source).frame(minWidth: 99)',
+                'DSTag(title: source).frame(minWidth: 99)',
                 'struct CustomBadge: View { Text(title).background(fill) }',
                 'struct SettingsStatusBadge: View { Text(title).overlay(shape.stroke(tint)) }',
                 'struct SettingsMetrics { static let badgeHeight: CGFloat = 26 }',
@@ -78,29 +78,30 @@ class SettingsTagShapeTests(unittest.TestCase):
     def test_shared_controls_reject_rims_wrong_shapes_and_inconsistent_metrics(self):
         for name, changes in {
             'SettingsControls': [
-                ('Capsule(style: .continuous)', 'RoundedRectangle(cornerRadius: 7)'),
+                ('DSRadius.shape(DSRadius.sm)', 'RoundedRectangle(cornerRadius: 7)'),
                 ('.background(fill, in: shape)', '.overlay { shape.strokeBorder(fill) }'),
                 ('.background(fill, in: shape)', '.frame(width: 72)'),
                 ('SettingsActionStyle(prominent:', 'OldStyle(prominent:'),
             ],
             'SettingsMetrics': [
-                ('Capsule(style: .continuous)', 'RoundedRectangle(cornerRadius: 6)'),
+                ('DSRadius.shape(DSRadius.sm)', 'RoundedRectangle(cornerRadius: 6)'),
                 ('badgeInset: CGFloat = 8.5', 'badgeInset: CGFloat = 8'),
                 ('buttonInset: CGFloat = 12', 'buttonInset: CGFloat = 10'),
                 ('buttonIconInset: CGFloat = 10', 'buttonIconInset: CGFloat = 8.5'),
                 ('badgeHeight: CGFloat = 20', 'badgeHeight: CGFloat = 22'),
                 ('buttonHeight: CGFloat = 24', 'buttonHeight: CGFloat = 28'),
             ],
-            'SettingsDialog': [('sizing: .settings', 'sizing: .flexible()')],
+            'DSSettingsDialogTemplate': [('style: .dialogCancel', 'style: .secondary'),
+                                         ('style: .dialogSubmit', 'style: .primaryAccent'),
+                                         ('modifiers: .command', 'modifiers: []')],
         }.items():
-            path = f'Settings/Components/{name}.swift'
+            path = (f'DesignSystem/Blocks/{name}.swift' if name == 'DSSettingsDialogTemplate'
+                    else f'Settings/Components/{name}.swift')
             source = (SCRIPTS_DIR.parent / 'App/Sources' / path).read_text()
             self.assertEqual([], self.errors(source, path))
             if name in ('SettingsControls', 'SettingsMetrics'):
-                migrated = source.replace('Capsule(style: .continuous)', 'DSRadius.shape(DSRadius.sm)')
-                self.assertNotEqual(source, migrated)
-                self.assertEqual([], self.errors(migrated, path))
-                self.assertTrue(self.errors(migrated.replace('DSRadius.sm', 'DSRadius.md'), path))
+                self.assertTrue(self.errors(source.replace('DSRadius.sm', 'DSRadius.md'), path))
+                self.assertTrue(self.errors(source.replace('DSRadius.shape(DSRadius.sm)', 'Capsule(style: .continuous)'), path))
             for old, new in changes:
                 with self.subTest(name=name, change=new):
                     self.assertIn(old, source)
@@ -110,7 +111,7 @@ class SettingsTagShapeTests(unittest.TestCase):
         path = 'NativeGlassBackground.swift'
         source = (SCRIPTS_DIR.parent / 'App/Sources' / path).read_text()
         self.assertEqual([], self.errors(source, path))
-        self.assertTrue(self.errors(source.replace('Capsule(style: .continuous)', 'RoundedRectangle(cornerRadius: 7)'), path))
+        self.assertTrue(self.errors(source.replace('DSRadius.shape(DSRadius.sm)', 'RoundedRectangle(cornerRadius: 7)'), path))
         self.assertTrue(self.errors(source.replace('borderColor = nil', 'borderColor = .black'), path))
 
     def test_action_outline_overrides_are_forbidden(self):
@@ -127,7 +128,7 @@ class SettingsTagShapeTests(unittest.TestCase):
         self.assertTrue(self.errors(field.replace('SettingsPageSearch', 'NewBadge'), path))
         self.assertTrue(self.errors(field.replace('}', 'Text(title).background(fill, in: Capsule()) }'), path))
         button = 'struct SettingsIconButton: View { Image(name).contentShape( Capsule() ) }'
-        self.assertEqual([], self.errors(button, 'Settings/Components/SettingsControls.swift'))
+        self.assertTrue(self.errors(button, 'Settings/Components/SettingsControls.swift'))
         self.assertEqual([], self.errors('Text(message).background(fill, in: Capsule())', 'ClipboardStatusToast.swift'))
 
     def test_about_progress_bars_do_not_exempt_status_tags(self):
@@ -143,7 +144,7 @@ class SettingsTagShapeTests(unittest.TestCase):
     def test_allows_tags_native_controls_literals_and_comments(self):
         self.assertEqual([], self.errors("""
             SettingsStatusBadge(title: status, tone: .positive)
-            SettingsTag(title: source)
+            DSTag(title: source)
             Toggle(title, isOn: $enabled).toggleStyle(.settingsSwitch)
             Circle().fill(tint)
             Text("Capsule()").background(color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -332,7 +333,9 @@ class ScrollEdgeFadeTests(unittest.TestCase):
         for replacement in ('', '.clipped()', '.mask { Color.black }', '// ' + mask):
             self.reject('FadingScrollIndicator.swift', mask, replacement)
         self.reject('Launcher/LauncherScrollView.swift', '.scrollEdgeFade(metrics.fade, leadingInset: fadeLeadingInset)', '.mask { Color.black }')
-        self.reject('Settings/Components/SettingsForm.swift', '.scrollEdgeFade(fade)', '.clipped()')
+        self.reject('Settings/Components/SettingsForm.swift',
+                    '.scrollEdgeFade(fade)',
+                    '.clipped()')
 
     def test_variable_blur_and_fade_cannot_be_separated(self):
         name = 'ScrollEdgeBlur.swift'
@@ -369,7 +372,9 @@ class ScrollEdgeFadeTests(unittest.TestCase):
                     'compact: compact, fadesBottom: false)')
         self.reject('ScrollEdgeBlur.swift', 'fadesBottom && bottomProgress', 'bottomProgress')
         self.reject('ScrollEdgeBlur.swift', 'fadesBottom: Bool = true', 'fadesBottom: Bool = false')
-        self.reject('ScrollEdgeBlur.swift', 'clearEnd: min(end, blurSpec.topFadeEnd * 0.06)', 'clearEnd: 88')
+        self.reject(settings, '.scrollEdgeFade(fade)', '.scrollEdgeFade(fade, clearTop: topInset)')
+        self.reject('ScrollEdgeBlur.swift', 'clearEnd: min(end, blurSpec.topFadeEnd * 0.06)',
+                    'clearEnd: 88')
 
     def test_nested_or_adjacent_viewports_cannot_borrow_a_mask(self):
         (self.app / 'Launcher/Detail.swift').write_text("""

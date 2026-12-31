@@ -3,7 +3,6 @@ import SwiftUI
 import Contracts
 import LocalStore
 import Memory
-import Theme
 import ToolService
 
 /// Subpages other windows can reveal directly, such as the chat header menu.
@@ -68,8 +67,7 @@ struct AgentSettingsView: View {
     }
 
     private var rootView: some View {
-        SettingsPageScaffold(tab: .agent) {
-            SettingsForm {
+        LauncherCatalogPage(app: app, tab: .agent, commands: ["newChat", "ai"]) {
             AgentIdentityCardsRow(
                 soulDateText: soulDateText,
                 memoryDateText: memoryDateText,
@@ -78,18 +76,22 @@ struct AgentSettingsView: View {
                 onOpenSoul: openSoul,
                 onOpenMemory: openMemory
             )
-        } content: {
-            Section {
+            DSFormCardBlock(heading: L10n.text("指令与快捷键"), inset: DSSpacing.cardRowHorizontalPadding) {
                 GlobalShortcutRow(app: app, slot: .agent)
+                LauncherSearchCommandRow(app: app, commandID: "ai")
+            }
+            .environment(\.isShortcutsSettingsPage, true)
+
+            DSFormCardBlock {
                 AgentReplyNotificationRow(app: app)
                     .settingsHighlightTarget("agent-reply-notifications", router: app.settingsRouter)
             }
 
             AgentPersonalizationSection(app: app)
 
-            SettingsSection(NSLocalizedString("执行权限", comment: "")) {
-                LabeledContent(NSLocalizedString("访问权限", comment: "")) {
-                    SettingsChoice(selection: Binding(
+            DSFormCardBlock(heading: NSLocalizedString("执行权限", comment: "")) {
+                DSCell(title: NSLocalizedString("访问权限", comment: "")) {
+                    DSSelect(selection: Binding(
                         get: { app.settings.approvalMode ?? .autoReview },
                         set: { app.settings.approvalMode = $0 }
                     ), options: [
@@ -100,30 +102,26 @@ struct AgentSettingsView: View {
                 .settingsHighlightTarget("agent-data-control", router: app.settingsRouter)
             }
 
-            SettingsSection(NSLocalizedString("数据控制", comment: "")) {
-                HStack(spacing: SettingsMetrics.rowSpacing) {
-                    Text(NSLocalizedString("开启记忆", comment: ""))
-                    Spacer(minLength: 8)
+            DSFormCardBlock(heading: NSLocalizedString("数据控制", comment: "")) {
+                DSCell(title: L10n.text("开启记忆")) {
                     if shouldShowMemoryHealthRow {
                         AgentMemoryHealthActions(app: app, health: app.memoryMaintenanceHealth)
                     }
-                    Toggle(NSLocalizedString("开启记忆", comment: ""), isOn: Binding(
+                    DSSwitch(title: L10n.text("开启记忆"), isOn: Binding(
                         get: { !app.settings.memoryExtractionPaused },
                         set: { app.settings.memoryExtractionPaused = !$0 }
                     ))
-                    .labelsHidden()
-                    .toggleStyle(.settingsSwitch(showsLabel: false))
                 }
                 .settingsHighlightTarget("agent-memory-enabled", router: app.settingsRouter)
-                LabeledContent(NSLocalizedString("保留时间", comment: "")) {
-                    HStack(spacing: 12) {
-                        SettingsChoice(selection: $app.settings.conversationRetention, options: [
+                DSCell(title: NSLocalizedString("保留时间", comment: "")) {
+                    HStack(spacing: DSSpacing.md) {
+                        DSSelect(selection: $app.settings.conversationRetention, options: [
                             (.sevenDays, NSLocalizedString("7 天", comment: "")),
                             (.thirtyDays, NSLocalizedString("30 天", comment: "")),
                             (.ninetyDays, NSLocalizedString("90 天", comment: "")),
                             (.forever, NSLocalizedString("永久", comment: ""))
                         ]).fixedSize()
-                        SettingsButton(L10n.text("清空"), isLoading: app.isCleaningConversationHistory) {
+                        DSButton(title: L10n.text("清空"), loading: app.isCleaningConversationHistory) {
                             Task {
                                 switch await app.clearConversationHistory() {
                                 case .cancelled:
@@ -141,17 +139,17 @@ struct AgentSettingsView: View {
                     }
                 }
 
-                LabeledContent(NSLocalizedString("生成文件目录", comment: "")) {
-                    SettingsOutputDirectoryPicker(
-                        title: L10n.text("生成文件目录"),
-                        directory: app.settings.resolvedGeneratedFilesDirectory,
-                        defaultDirectory: FileCreateTool.defaultOutputDirectory
-                    ) { path in
-                        app.settings.generatedFilesDirectory = path
-                        app.settingsToast.showSuccess(path == nil ? L10n.text("已恢复默认") : L10n.text("已保存"))
+                DSCell(title: NSLocalizedString("生成文件目录", comment: "")) {
+                    let defaultURL = FileCreateTool.defaultOutputDirectory
+                    FeatureDirectoryField(title: L10n.text("生成文件目录"),
+                                          value: PathInputMode.display(app.settings.resolvedGeneratedFilesDirectory),
+                                          mode: .output(defaultURL)) { value in
+                        let path = PathInputMode.absolute(value)
+                        let isDefault = path == defaultURL.standardizedFileURL.path
+                        app.settings.generatedFilesDirectory = isDefault ? nil : path
+                        app.settingsToast.showSuccess(isDefault ? L10n.text("已恢复默认") : L10n.text("已保存"))
                     }
                 }
-            }
             }
         }
     }
@@ -244,43 +242,22 @@ private struct AgentMemoryHealthActions: View {
 
 private struct AgentReplyNotificationRow: View {
     @Bindable var app: AppModel
-    @State private var permission: PermissionState?
+    @State private var permissions = PermissionSettingsModel()
     @State private var requesting = false
 
     var body: some View {
         let title = L10n.text("AI 回复完成时通知我")
-        HStack(spacing: 0) {
-            PermissionSettingsLabel(title: title, state: permission)
-            Spacer(minLength: 8)
-            HStack(spacing: SettingsMetrics.rowSpacing) {
-                if permission == .denied || permission == .restricted {
-                    SettingsButton(L10n.text("去授权")) {
-                        do { try SystemPermissions.openSettings(.notifications) }
-                        catch { app.settingsToast.showError(error.localizedDescription) }
-                    }
-                } else if permission == .notDetermined && app.settings.agentReplyNotifications == true {
-                    // A restored preference does not grant permission on this Mac.
-                    SettingsButton(L10n.text("去授权")) { setEnabled(true) }
-                        .disabled(requesting)
-                }
-                Toggle(title, isOn: Binding(
-                    get: { app.settings.agentReplyNotifications == true },
-                    set: setEnabled
-                ))
-                .labelsHidden().toggleStyle(.settingsSwitch(showsLabel: false))
-                .disabled(requesting)
-            }
-            .fixedSize()
-        }
-        .onPermissionRefresh(poll: false) {
-            guard !requesting else { return }
-            let status = await SystemPermissions.state(.notifications)
-            guard !Task.isCancelled, !requesting else { return }
-            permission = status
+        FeaturePermissionRow(permission: .notifications, toast: app.settingsToast, model: permissions)
+        DSCell(title: title) {
+            DSActivitySlot(busy: requesting)
+            DSSwitch(title: title, isOn: Binding(
+                get: { app.settings.agentReplyNotifications == true }, set: setEnabled
+            )).dsInteractionLocked(requesting)
         }
     }
 
     private func setEnabled(_ enabled: Bool) {
+        guard !requesting else { return }
         guard enabled else {
             app.settings.agentReplyNotifications = false
             return
@@ -290,7 +267,7 @@ private struct AgentReplyNotificationRow: View {
             defer { requesting = false }
             do {
                 let status = try await SystemPermissions.request(.notifications)
-                permission = status
+                permissions.states[.notifications] = status
                 app.settings.agentReplyNotifications = status == .authorized
                 if status != .authorized {
                     app.settingsToast.showError(NSLocalizedString(status.rawValue, comment: ""))

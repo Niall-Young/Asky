@@ -30,8 +30,8 @@ enum ConfigurationBackupRegression {
             do {
                 try require(Keychain().isIsolated, "Backup regression requires isolated credentials")
                 try await run()
-                try require(Keychain.systemOperationCount == 0, "Backup regression called Security")
-                print("PASS backup system credential operations = 0")
+                try require(!application.isActive && Keychain.systemOperationCount == 0, "Backup regression isolation failed")
+                print("PASS backup isActive=false Keychain.systemOperationCount=0")
                 print("ConfigurationBackup native regression passed")
                 exit(0)
             } catch {
@@ -493,6 +493,7 @@ enum ConfigurationBackupRegression {
         srcPrefs.terminalHotKey = .init(code: 22, modifiers: 4608, label: "⌃⇧ 6")
         srcPrefs.systemActionHotKeys = [SystemActionID.darkMode.rawValue: .init(code: 26, modifiers: 4608, label: "⌃⇧ 7")]
         srcPrefs.disabledBuiltInCommands = ["bd", "wb"]
+        srcPrefs.disabledRecords = [.quicklink(srcPrefs.quicklinks[0].id)]
         srcPrefs.settingsPageAliases = ["builtIn": "webcommands", "chrome": "browser"]
         srcPrefs.settingsPageHotKeys["builtIn"] = .init(code: 106, modifiers: 6912, label: "⌃⌥⇧⌘ F16")
         srcPrefs.disabledSearchCommands = ["tabs"]
@@ -606,6 +607,7 @@ enum ConfigurationBackupRegression {
                         snapshot.preferences.scriptAliases == srcPrefs.scriptAliases && snapshot.preferences.scriptHotKeys == srcPrefs.scriptHotKeys,
                         "lost script or bindings")
             try require(snapshot.preferences.disabledBuiltInCommands == srcPrefs.disabledBuiltInCommands &&
+                        snapshot.preferences.disabledRecords == srcPrefs.disabledRecords &&
                         snapshot.preferences.commandKeywords == srcPrefs.commandKeywords &&
                         snapshot.preferences.searchCommandHotKeys == srcPrefs.searchCommandHotKeys, "lost web commands")
             try require(snapshot.aiCapabilities == skills, "lost skills")
@@ -664,7 +666,10 @@ enum ConfigurationBackupRegression {
         try require(preview.languageWillChange, "preview must detect language change from system to english")
         try checkOnboardingPreview(preview)
 
-        let replaceResult = try ConfigurationBackupService.applyImport(preview.backup, mode: .replace, into: targetApp)
+        let rollback = await ConfigurationBackupService.prepareRollback(from: targetApp)
+        try require(rollback != nil, "Background rollback encoding failed")
+        let replaceResult = try ConfigurationBackupService.applyImport(preview.backup, mode: .replace, into: targetApp,
+                                                                       preparedRollback: rollback)
         try require(replaceResult.mode == .replace, "result must report replace mode")
         try require(replaceResult.languageChanged, "result must report language change")
         try require(replaceResult.rollbackSnapshotURL != nil, "rollback snapshot file must be created")
@@ -787,6 +792,7 @@ enum ConfigurationBackupRegression {
         mergeApp.preferences.searchCommandHotKeys = ["files": .init(code: 19, modifiers: 4608, label: "⌃⇧ 2")]
         mergeApp.preferences.calculationHotKeys["conversion"] = .init(code: 32, modifiers: 4608, label: "⌃⇧ U")
         mergeApp.preferences.quicklinks = [localQuicklink]
+        mergeApp.preferences.disabledRecords = [.quicklink(localQuicklink.id)]
         mergeApp.preferences.windowRooms = [localRoom]
         mergeApp.upsertSnippet(Snippet(id: "local-snip", name: "Local Sig", content: "Local", keyword: ";sig"))
         mergeApp.modelProfileCatalog = ModelProfileCatalog(
@@ -809,6 +815,8 @@ enum ConfigurationBackupRegression {
         try require(Set(mergeApp.preferences.calculationHotKeys.keys) == ["currency", "conversion"], "merge must preserve independent tool bindings")
         try require(optionalSlots.allSatisfy { mergeApp.preferences[keyPath: $0] == localKey }, "merge lost optional bindings")
         try require(disabledSets.allSatisfy { mergeApp.preferences[keyPath: $0].contains("local") }, "merge lost disabled commands")
+        try require(mergeApp.preferences.disabledRecords == srcPrefs.disabledRecords.union([.quicklink(localQuicklink.id)]),
+                    "merge lost disabled records")
         try require(mergeApp.preferences.pluginHotKeys == srcPrefs.pluginHotKeys.merging(["sample/local": localKey]) { _, new in new },
                     "merge must preserve local plugin commands and prefer imported bindings")
         try require(mergeApp.preferences.snippetLayoutSettings == ["local": "saved", "preview": "expanded"], "merge lost layout")
@@ -835,6 +843,15 @@ enum ConfigurationBackupRegression {
         }
         """
         let minimalApp = try AppModel(root: minimalRoot)
+        let prepared = await ConfigurationBackupService.prepareRollback(from: minimalApp)
+        let dock = minimalApp.preferences.showDockIcon
+        minimalApp.preferences.showDockIcon.toggle()
+        guard let prepared, let updated = ConfigurationBackupService.writeRollbackSnapshotIfPossible(
+            from: minimalApp, prepared: prepared) else { throw SimulatedCommitError() }
+        let snapshot = try ConfigurationBackupCodec.decodeAndValidate(Data(contentsOf: updated))
+        try require(snapshot.preferences.showDockIcon == !dock, "A stale rollback must capture the latest preferences")
+        minimalApp.preferences.showDockIcon = dock
+        print("PASS prepared rollback and concurrent settings change")
         let minimalPreview = try ConfigurationBackupService.previewImport(
             from: Data(minimalJSON.utf8),
             sourceFileName: "legacy-minimal.json",

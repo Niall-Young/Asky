@@ -1,7 +1,6 @@
 import AgentHost
 import Contracts
 import SwiftUI
-import Theme
 
 private struct ModelProfileEditorTarget: Identifiable {
     let id = UUID()
@@ -20,76 +19,76 @@ struct ModelSettingsView: View {
 
     var body: some View {
         let catalog = app.modelProfileCatalog
-        SettingsPageScaffold(tab: .model) {
-            SettingsForm {
-                SettingsSection(NSLocalizedString("本机 AI", comment: "")) {
-                    ForEach(LocalAIProvider.allCases, id: \.self) { provider in
-                        LocalAIProviderRow(app: app, provider: provider, result: $app.localCatalogs[provider])
+        LauncherCatalogPage(app: app, tab: .model, commands: []) {
+            DSFormCardBlock(heading: L10n.text("本机 AI"), followsHero: true) {
+                ForEach(LocalAIProvider.allCases, id: \.self) { provider in
+                    LocalAIProviderRow(app: app, provider: provider, result: $app.localCatalogs[provider])
+                }
+            }
+            .settingsHighlightTarget("model-local", router: app.settingsRouter)
+
+            LauncherCatalogSection(title: L10n.text("已配置供应商")) {
+                DSAddActionCell(title: L10n.text("添加 API 供应商")) {
+                    editor = ModelProfileEditorTarget(profileID: nil)
+                }
+                .accessibilityIdentifier("model-profile-add")
+                .settingsHighlightTarget("model-config", router: app.settingsRouter)
+                .settingsDialog(isPresented: editor != nil) {
+                    if let target = editor {
+                        ModelProfileEditorDialog(
+                            app: app,
+                            initialProfileID: target.profileID,
+                            onSaved: { saved in
+                                editor = nil
+                                app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
+                                #if DEBUG
+                                if app.keychain.isIsolated, ModelProfileEditorDialog.offlineFixture != nil { return }
+                                #endif
+                                Task { await probeCapabilities(for: saved) }
+                            },
+                            close: { editor = nil }
+                        )
+                        .id(target.id)
                     }
                 }
-                .settingsHighlightTarget("model-local", router: app.settingsRouter)
-                SettingsSection(NSLocalizedString("已配置供应商", comment: "")) {
-                    SettingsListAddRow(identifier: "model-profile-add") {
-                        editor = ModelProfileEditorTarget(profileID: nil)
+                .appDialog(
+                    NSLocalizedString("删除此供应商配置？", comment: ""),
+                    isPresented: Binding(
+                        get: { pendingDelete != nil },
+                        set: { if !$0 { pendingDelete = nil } }
+                    ),
+                    message: pendingDelete.map {
+                        $0.configuration.localProvider != nil
+                        ? $0.providerDisplayName + "\n" + $0.modelDisplayName
+                        : String(
+                            format: NSLocalizedString("将移除「%@」（%@）及其保存在钥匙串中的 API Key", comment: ""),
+                            $0.configuration.modelName,
+                            $0.providerDisplayName
+                        )
+                    } ?? "",
+                    buttons: [
+                        NSLocalizedString("删除", comment: ""),
+                        NSLocalizedString("取消", comment: ""),
+                    ]
+                ) { response in
+                    let target = pendingDelete
+                    pendingDelete = nil
+                    if response == 0, let target {
+                        Task { await deleteProfile(target) }
                     }
-                    .settingsHighlightTarget("model-config", router: app.settingsRouter)
-                    .settingsDialog(isPresented: editor != nil) {
-                        if let target = editor {
-                            ModelProfileEditorDialog(
-                                app: app,
-                                initialProfileID: target.profileID,
-                                onSaved: { saved in
-                                    editor = nil
-                                    app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
-                                    #if DEBUG
-                                    if app.keychain.isIsolated, ModelProfileEditorDialog.offlineFixture != nil { return }
-                                    #endif
-                                    Task { await probeCapabilities(for: saved) }
-                                },
-                                close: { editor = nil }
-                            )
-                            .id(target.id)
-                        }
-                    }
-                    .appDialog(
-                        NSLocalizedString("删除此供应商配置？", comment: ""),
-                        isPresented: Binding(
-                            get: { pendingDelete != nil },
-                            set: { if !$0 { pendingDelete = nil } }
-                        ),
-                        message: pendingDelete.map {
-                            $0.configuration.localProvider != nil
-                            ? $0.providerDisplayName + "\n" + $0.modelDisplayName
-                            : String(
-                                format: NSLocalizedString("将移除「%@」（%@）及其保存在钥匙串中的 API Key", comment: ""),
-                                $0.configuration.modelName,
-                                $0.providerDisplayName
-                            )
-                        } ?? "",
-                        buttons: [
-                            NSLocalizedString("删除", comment: ""),
-                            NSLocalizedString("取消", comment: ""),
-                        ]
-                    ) { response in
-                        let target = pendingDelete
-                        pendingDelete = nil
-                        if response == 0, let target {
-                            Task { await deleteProfile(target) }
-                        }
-                    }
-                    if catalog.profiles.isEmpty {
-                        Text(NSLocalizedString("尚未配置供应商", comment: ""))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                    } else {
-                        ForEach(catalog.profiles) { profile in
-                            ModelProfileRow(
-                                profile: profile,
-                                checking: checks[profile.id] != nil,
-                                onCheck: { Task { await probeCapabilities(for: profile, manual: true) } },
-                                onEdit: { editor = ModelProfileEditorTarget(profileID: profile.id) },
-                                onDelete: { pendingDelete = profile }
-                            )
-                        }
+                }
+            } content: {
+                if catalog.profiles.isEmpty {
+                    LauncherCatalogEmpty(message: L10n.text("尚未配置供应商"))
+                } else {
+                    ForEach(catalog.profiles) { profile in
+                        ModelProfileRow(
+                            profile: profile,
+                            checking: checks[profile.id] != nil,
+                            onCheck: { Task { await probeCapabilities(for: profile, manual: true) } },
+                            onEdit: { editor = ModelProfileEditorTarget(profileID: profile.id) },
+                            onDelete: { pendingDelete = profile }
+                        )
                     }
                 }
             }
@@ -121,9 +120,7 @@ struct ModelSettingsView: View {
         guard !manual || checks[profile.id] == nil else { return }
         checks[profile.id] = token
         let name = profile.modelDisplayName
-        let loading = manual ? app.settingsToast.showLoading(name + "\n" + L10n.text("检查中…")) : nil
         defer {
-            if let loading { app.settingsToast.dismiss(id: loading) }
             if checks[profile.id] == token { checks[profile.id] = nil }
         }
         func showError(_ message: String) {
@@ -232,14 +229,14 @@ struct ModelProfileRow: View {
     }
 
     var body: some View {
-        HStack(spacing: SettingsMetrics.listIconSpacing) {
-            ModelProviderIcon(image: profile.providerIcon, size: SettingsMetrics.listIconSize)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-            Text(profile.providerTitle).lineLimit(1).truncationMode(.middle)
+        HStack(spacing: DSSizing.cellIconSpacing) {
+            ModelProviderIcon(image: profile.providerIcon, size: DSSizing.cellIconSize)
+                .foregroundStyle(DSColor.Icon.secondary)
+            DSLabel(profile.providerTitle).dsTextStyle(.cellTitle).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
+            DSActivitySlot(busy: checking)
             SettingsRowActions(items: actions, rowTitle: profile.providerTitle, alwaysUseMenu: true)
-                .settingsTrailingIcon()
         }
-        .frame(minHeight: SettingsMetrics.controlHeight)
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
     }
 }

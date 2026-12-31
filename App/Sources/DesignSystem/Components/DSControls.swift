@@ -1,20 +1,41 @@
 import SwiftUI
 
 struct DSButton: View {
-    enum Style: CaseIterable { case secondary, primaryAccent, destructive, iconOnly, liquidGlassCircle }
+    enum Style: CaseIterable {
+        case secondary, primaryAccent, destructive, iconOnly, liquidGlassCircle, dialogCancel, dialogSubmit
+
+        private var isDialogAction: Bool { self == .dialogSubmit || self == .dialogCancel }
+        var height: CGFloat { isDialogAction ? DSSizing.formInputHeight : DSSizing.buttonHeight }
+        var radius: CGFloat { isDialogAction ? DSRadius.md : DSRadius.sm }
+    }
     let title: String
     var style: Style = .secondary
     var icon: String?
-    var loading = false
+    // nil leaves synchronous buttons content-sized. An async button measures
+    // both labels even at rest, without running a hidden animation.
+    var loading: Bool?
+    var busyTitle: String?
+    var alternateTitle: String?
+    // A row with multiple indicators drives all of them from one timeline.
+    var activityVisible: Bool?
+    var locked = false
     let action: () -> Void
     @State private var hovered = false
     @State private var pressed = false
+    @Environment(\.dsCommandDimmed) private var rowDimmed
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.dsInteractionLocked) private var interactionLocked
     @Environment(\.colorScheme) private var scheme
 
     private var iconOnly: Bool { style == .iconOnly || style == .liquidGlassCircle }
+    private var iconSize: CGFloat { icon == "arrow.counterclockwise" ? DSSizing.shortcutHeight : DSSizing.iconButtonSize }
+    static func infoInk(hovered: Bool) -> Color {
+        hovered ? DSColor.Icon.secondary : DSColor.Icon.tertiary
+    }
+
     private var ink: Color {
-        switch style {
+        if icon == "info.circle" { return Self.infoInk(hovered: enabled && hovered) }
+        return switch style {
         case .primaryAccent: DSColor.Surface.onBrand(scheme)
         case .destructive: DSColor.Text.danger
         default: DSColor.Text.primary
@@ -22,54 +43,102 @@ struct DSButton: View {
     }
 
     private var fill: Color {
-        switch style {
+        if icon == "info.circle" { return .clear }
+        return switch style {
         case .primaryAccent: DSColor.Surface.brand(scheme)
         case .destructive: DSColor.Surface.tagDanger
+        case .dialogCancel: hovered && enabled ? DSColor.Interaction.hover : .clear
+        case .dialogSubmit where pressed: DSColor.Interaction.controlPressedFill
+        case .dialogSubmit: hovered && enabled ? DSColor.Surface.controlFill : DSColor.Surface.dialogAction
+        case .iconOnly: hovered && enabled ? DSColor.Interaction.controlHoverFill : DSColor.Surface.action
         case .secondary where pressed: DSColor.Interaction.controlPressedFill
         default: hovered && enabled ? DSColor.Interaction.controlHoverFill : DSColor.Surface.controlFill
         }
     }
 
-    var body: some View {
-        Button(action: action) {
-            let label = HStack(alignment: .center, spacing: DSSpacing.buttonGap) {
-                if loading {
-                    DSLoadingIndicator(ink: ink).frame(width: DSSizing.glyph, height: DSSizing.glyph)
-                } else if iconOnly, let icon {
-                    Image(mingCute: icon, size: DSSizing.glyph)
-                        .frame(width: DSSizing.glyph, height: DSSizing.glyph, alignment: .center)
-                        .foregroundStyle(ink)
-                }
-                if !iconOnly { DSLabel(title).dsTextStyle(.button, color: ink).lineLimit(1) }
+    private func label(_ text: String, spinner: Bool) -> some View {
+        HStack(spacing: DSSpacing.buttonGap) {
+            if spinner {
+                DSColor.Border.none.frame(width: DSSizing.glyph, height: DSSizing.glyph)
+            } else if iconOnly, let icon {
+                Image(mingCute: icon, size: DSSizing.glyph)
+                    .frame(width: DSSizing.glyph, height: DSSizing.glyph)
+                    .foregroundStyle(ink)
+                    .animation(icon == "info.circle" ? DSSizing.feedback : nil, value: hovered)
             }
+            if !iconOnly { DSLabel(text).dsTextStyle(.button, color: ink).lineLimit(1) }
+            if style == .dialogSubmit {
+                DSKeycaps(shortcut: "⌘ ↩").padding(.leading, DSSpacing.xs).accessibilityHidden(true)
+            }
+        }
+        .padding(.leading, iconOnly ? DSSpacing.none : spinner ? DSSpacing.buttonIconInset : DSSpacing.buttonInset)
+        .padding(.trailing, iconOnly ? DSSpacing.none : DSSpacing.buttonInset)
+    }
 
+    private func face(_ visible: Bool) -> some View {
+        let shape = DSRadius.shape(style.radius)
+        let labels = ZStack {
+            label(title, spinner: false).opacity(visible ? 0 : 1)
+            if let alternateTitle { label(alternateTitle, spinner: false).hidden() }
+            if loading != nil {
+                label(busyTitle ?? title, spinner: true)
+                    .overlay(alignment: .leading) {
+                        if visible {
+                            DSLoadingIndicator(ink: ink).frame(width: DSSizing.glyph, height: DSSizing.glyph)
+                                .padding(.leading, iconOnly ? DSSpacing.none : DSSpacing.buttonIconInset)
+                        }
+                    }
+                    .opacity(visible ? 1 : 0).accessibilityHidden(true)
+            }
+        }
+        return Group {
             if style == .liquidGlassCircle {
-                label.frame(width: DSSizing.headerButton, height: DSSizing.headerButton)
+                labels.frame(width: DSSizing.headerButton, height: DSSizing.headerButton)
                     .dsBackdropBlur(.liquidGlassControl, in: Circle()).contentShape(Circle())
             } else {
-                let shape = DSRadius.shape(DSRadius.sm)
-                let leading = !loading ? DSSpacing.buttonInset : DSSpacing.buttonIconInset
-                label.padding(.leading, iconOnly ? DSSpacing.none : leading)
-                    .padding(.trailing, iconOnly ? DSSpacing.none : DSSpacing.buttonInset)
-                    .frame(width: iconOnly ? DSSizing.iconButtonSize : nil, height: DSSizing.buttonHeight)
-                    .background(fill, in: shape)
+                labels.frame(width: iconOnly ? iconSize : nil, height: iconOnly ? iconSize : style.height)
+                    .dsGeometrySample("button")
+                    .background { shape.fill(fill).dsElevation(style == .dialogSubmit ? .subtle : .none) }
                     .overlay {
-                        if loading { DSLoadingSheen().clipShape(shape) }
-                        if !loading && hovered && enabled && (style == .primaryAccent || style == .destructive) {
+                        if visible { DSLoadingSheen().clipShape(shape) }
+                        if !visible && hovered && enabled && (style == .primaryAccent || style == .destructive) {
                             shape.fill(DSColor.Interaction.hover)
                         }
                     }
                     .contentShape(shape)
             }
         }
+        .dsActivityFade(visible)
+    }
+
+    var body: some View {
+        let shape = DSRadius.shape(style.radius)
+        Button(action: action) {
+            if let activityVisible {
+                face(activityVisible)
+            } else if let loading {
+                DSAsyncActivity(busy: loading) { visible in face(visible) }
+            } else {
+                face(false)
+            }
+        }
         .buttonStyle(PressTrackingButtonStyle(isPressed: $pressed))
         .buttonPressScale(pressed)
-        .dsControlFocus()
+        .dsControlFocus(in: shape)
         .onHover { hovered = $0 }
-        .disabled(loading)
-        .opacity(enabled ? 1 : DSColor.Interaction.disabledOpacity)
+        .disabled(loading == true || locked)
+        .opacity(enabled || rowDimmed || interactionLocked ? 1 : DSColor.Interaction.disabledOpacity)
         .accessibilityLabel(title).help(title)
         .dsMetrics()
+    }
+}
+
+struct DSResetButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        DSButton(title: L10n.text("恢复默认"), style: .iconOnly, icon: "arrow.counterclockwise", action: action)
+            .help(L10n.text("恢复默认"))
     }
 }
 
@@ -77,6 +146,7 @@ struct DSSwitch: View {
     let title: String
     @Binding var isOn: Bool
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.dsInteractionLocked) private var interactionLocked
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered = false
@@ -85,8 +155,33 @@ struct DSSwitch: View {
     var body: some View {
         let toggle = { isOn.toggle() }
         Button(action: toggle) {
-            DSRadius.pill.fill(isOn ? DSColor.Surface.brand(scheme) : DSColor.Surface.track)
-                .overlay { if hovered && enabled { DSRadius.pill.fill(DSColor.Interaction.hover) } }
+            DSSwitchGlyph(isOn: isOn, hovered: hovered && enabled, pressed: pressed,
+                          tint: DSColor.Surface.brand(scheme), reduceMotion: reduceMotion)
+                .equatable()
+                .transaction { $0.animation = nil }
+                .dsGeometrySample("switch")
+                .contentShape(Rectangle().inset(by: -DSSpacing.xs))
+        }
+        .buttonStyle(PressTrackingButtonStyle(isPressed: $pressed)).dsControlFocus(in: DSRadius.pill)
+        .onHover { hovered = $0 }
+        .opacity(enabled || interactionLocked ? 1 : DSColor.Interaction.disabledOpacity)
+        .accessibilityRepresentation { Toggle(title, isOn: $isOn) }
+        .dsActionProbe("switch:" + title, action: toggle)
+        .dsMetrics()
+    }
+
+    /// Keep bindings and actions live. Only compare the immutable drawing inputs,
+    /// so an unrelated preference write cannot restart the knob animation.
+    private struct DSSwitchGlyph: View, Equatable {
+        let isOn: Bool
+        let hovered: Bool
+        let pressed: Bool
+        let tint: Color
+        let reduceMotion: Bool
+
+        var body: some View {
+            DSRadius.pill.fill(isOn ? tint : DSColor.Surface.track)
+                .overlay { if hovered { DSRadius.pill.fill(DSColor.Interaction.hover) } }
                 .overlay(alignment: isOn ? .trailing : .leading) {
                     DSRadius.pill.fill(DSColor.Surface.thumb)
                         .frame(width: DSSizing.thumbWidth + (pressed ? DSSpacing.xxs : 0), height: DSSizing.thumbHeight)
@@ -96,14 +191,7 @@ struct DSSwitch: View {
                 .frame(width: DSSizing.switchWidth, height: DSSizing.switchHeight)
                 .animation(reduceMotion ? nil : DSSizing.spring, value: isOn)
                 .animation(reduceMotion ? nil : DSSizing.feedback, value: pressed)
-                .contentShape(Rectangle().inset(by: -DSSpacing.xs))
         }
-        .buttonStyle(PressTrackingButtonStyle(isPressed: $pressed)).dsControlFocus(in: DSRadius.pill)
-        .onHover { hovered = $0 }
-        .opacity(enabled ? 1 : DSColor.Interaction.disabledOpacity)
-        .accessibilityRepresentation { Toggle(title, isOn: $isOn) }
-        .dsActionProbe("switch:" + title, action: toggle)
-        .dsMetrics()
     }
 }
 
@@ -125,6 +213,7 @@ struct DSTag: View {
     var body: some View {
         DSLabel(title).dsTextStyle(.tag, color: tone.colors.ink).lineLimit(1)
             .padding(.horizontal, DSSpacing.tagInset).frame(height: DSSizing.tagHeight)
+            .dsGeometrySample("tag")
             .background(tone.colors.fill, in: DSRadius.shape(DSRadius.sm)).dsMetrics()
     }
 }
@@ -142,6 +231,7 @@ struct DSSegmentedControl<Value: Hashable>: View {
     let options: [(Value, String)]
     var style: Style = .text
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.dsInteractionLocked) private var interactionLocked
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovered: Value?
 
@@ -193,7 +283,7 @@ struct DSSegmentedControl<Value: Hashable>: View {
             }.allowsHitTesting(false)
         }
         .background(DSColor.Surface.controlFill, in: DSRadius.shape(DSRadius.md))
-        .opacity(enabled ? 1 : DSColor.Interaction.disabledOpacity)
+        .opacity(enabled || interactionLocked ? 1 : DSColor.Interaction.disabledOpacity)
         .dsMetrics()
     }
 }
@@ -203,6 +293,8 @@ struct DSSegmentedControl<Value: Hashable>: View {
 /// Allow offscreen regressions to invoke the exact actions attached to buttons.
 @MainActor final class DSActionProbe {
     var actions: [String: () -> Void] = [:]
+    var frames: [String: CGRect] = [:]
+    var mounts: [String: Int] = [:]
 }
 
 extension EnvironmentValues {
@@ -214,8 +306,16 @@ private struct DSProbeModifier: ViewModifier {
     let name: String
     let action: () -> Void
     func body(content: Content) -> some View {
-        content.onAppear { probe?.actions[name] = action }
-            .onDisappear { probe?.actions.removeValue(forKey: name) }
+        if let probe {
+            content.onAppear {
+                probe.actions[name] = action
+                probe.mounts[name, default: 0] += 1
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probe.frames[name] = $0 }
+            .onDisappear { probe.actions.removeValue(forKey: name) }
+        } else {
+            content
+        }
     }
 }
 #endif

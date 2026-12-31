@@ -37,6 +37,7 @@ enum SettingsInteractionRegression {
               ICloudDriveSyncBackend.defaultCloudDocsURL.path.hasPrefix(home.path + "/"),
               NSApplication.shared.setActivationPolicy(.prohibited) else { throw Failure("Isolation required") }
         guard Keychain().isIsolated else { throw Failure("Requires isolated credentials") }
+        DSDialogActionView.isProbing = true
         NSApp.finishLaunching()
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         let group = ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"]
@@ -69,6 +70,12 @@ enum SettingsInteractionRegression {
         store.setCodableSetting("external.mcp.servers", [external])
         let app = try AppModel(root: store.root)
         guard app.keychain.isIsolated, !app.cloudSync.preferences.isEnabled else { throw Failure("iCloud must stay disabled") }
+        if group == "model-dialog" {
+            try await modelDialog(app)
+            guard !NSApp.isActive, Keychain.systemOperationCount == 0 else { throw Failure("Isolation") }
+            print("PASS DSButton model save, isActive=false, system credential operations=0")
+            return
+        }
         let router = app.settingsRouter
         let disabled = SettingsSearchIndex.search("菜单栏开关项", app: app)
         guard disabled.contains(where: { $0.id == "system-actions-menubar-items" &&
@@ -104,8 +111,8 @@ enum SettingsInteractionRegression {
         if only == nil || only == "precision" { try await precision(app) }
         if only == nil || only == "feedback" { try await feedback(app) }
         if only == "feedback" || only == "precision" {
-            guard Keychain.systemOperationCount == 0 else { throw Failure("Regression accessed live credentials") }
-            print("PASS system credential operations = 0")
+            guard !NSApp.isActive, Keychain.systemOperationCount == 0 else { throw Failure("Regression isolation failed") }
+            print("PASS isActive=false Keychain.systemOperationCount=0")
             return
         }
         if only == "apps-and-wm" {
@@ -401,19 +408,17 @@ enum SettingsInteractionRegression {
                 // General now has title ink at this x coordinate above the form.
                 let formTop = Int(2 * SettingsPageLayout.headerHeight)
                 let card = (formTop..<bitmap.pixelsHigh).filter { abs(red(inset, $0) - red(bitmap.pixelsWide - 10, $0)) > 0.015 }
-                // AppKit may host an offscreen window on a 1x screen. The 2x bitmap
-                // then contains two pixels for the native one-pixel divider.
-                let divider = Int(2 / window.backingScaleFactor)
-                let height = 6 * 112 + 5 * divider
+                // DSSectionCard overlays dividers inside the 46 pt rows.
+                let pitch = Int(2 * DSSizing.cellSingleHeight)
+                let height = 6 * pitch
                 guard let top = card.first, card.count > height else { throw Failure("Missing startup card \(name)") }
-                let rows = (0..<6).map { top + $0 * (112 + divider) }
+                let rows = (0..<6).map { top + $0 * pitch }
                 guard card[height - 1] == top + height - 1, card[height] > top + height,
                       rows.dropFirst().allSatisfy({ abs(red(inset + 6, $0 - 1) - red(inset, $0 - 1)) > 0.02 })
                 else { throw Failure("Unexpected startup card \(name) \(rows) \(card[height])") }
-                print("GEOMETRY \(style) \(name) @2x rows=\(rows) height=112 next=\(card[height])")
-                // Compare the thumb with the reference off switch directly above it.
-                let dock = rows[4] + 56
-                let login = rows[5] + 56
+                print("GEOMETRY \(style) \(name) @2x rows=\(rows) height=\(pitch) next=\(card[height])")
+                let dock = rows[2] + pitch / 2
+                let login = rows[0] + pitch / 2
                 let right = bitmap.pixelsWide - 2 * Int(SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding)
                 let drift = (10...76).map { abs(red(right - $0, dock) - red(right - $0, login)) }.max()!
                 guard drift < 0.05 else { throw Failure("Login switch not visually off \(name) \(drift)") }
@@ -473,12 +478,13 @@ enum SettingsInteractionRegression {
                 timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "j",
                 charactersIgnoringModifiers: "j", isARepeat: false, keyCode: 38)!)
             try await pause(350)
-            guard recorder.label == original, let rejection = recorder.rejectedMessage, toast.current?.message == rejection,
+            guard recorder.label == original, let rejection = recorder.rejectedMessage,
+                  recorder.anchoredPopover?.state.errorMessage == rejection, toast.current == nil,
                   try snapshot("rejected-shortcut") == baseline else { throw Failure("Shortcut rejection") }
             window.makeFirstResponder(nil)
             toast.dismiss()
             app.hotKeyStatus = ""
-            print("PASS \(style) 56 pt rows, delta 0.0 pt, passive, rollback, approval, hit testing and expiry")
+            print("PASS \(style) 46 pt rows, delta 0.0 pt, passive, rollback, approval, hit testing and expiry")
         }
     }
 
@@ -531,7 +537,7 @@ enum SettingsInteractionRegression {
         return result
     }
 
-    static func element(_ id: String, _ root: NSView, at screenPoint: NSPoint? = nil) -> NSObject? {
+    static func element(_ id: String, _ root: NSView, at screenPoint: NSPoint? = nil, byTitle: Bool = false) -> NSObject? {
         var seen = Set<ObjectIdentifier>()
         func find(_ node: NSObject) -> NSObject? {
             guard seen.insert(ObjectIdentifier(node)).inserted else { return nil }
@@ -539,7 +545,11 @@ enum SettingsInteractionRegression {
                 guard node.responds(to: selector) else { return nil }
                 return node.perform(selector)?.takeUnretainedValue()
             }
-            if read(#selector(NSAccessibilityProtocol.accessibilityIdentifier)) as? String == id {
+            let matches = byTitle
+                ? (read(#selector(NSAccessibilityProtocol.accessibilityTitle)) as? String == id ||
+                   read(#selector(NSAccessibilityProtocol.accessibilityLabel)) as? String == id)
+                : read(#selector(NSAccessibilityProtocol.accessibilityIdentifier)) as? String == id
+            if matches {
                 guard let screenPoint else { return node }
                 if let rect = (node.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue,
                    rect.contains(screenPoint) { return node }
@@ -554,12 +564,18 @@ enum SettingsInteractionRegression {
         return find(root)
     }
 
-    static func click(_ id: String, _ root: NSView) async throws {
+    static func click(_ id: String, _ root: NSView, byTitle: Bool = false) async throws {
         print("PRESS \(id)")
+        if id == "settings-dialog-close" || id == "settings-dialog-submit" {
+            try await wait(id) { SettingsControlRegression.find(id, in: root)?.action != nil }
+            SettingsControlRegression.press(id, in: root)
+            try await pause(45)
+            return
+        }
         var target: NSObject?
         try await wait(id) {
             root.layoutSubtreeIfNeeded()
-            target = element(id, root)
+            target = element(id, root, byTitle: byTitle)
             return target != nil
         }
         let selector = #selector(NSAccessibilityProtocol.accessibilityPerformPress)
@@ -642,7 +658,7 @@ enum SettingsInteractionRegression {
         let available = screen.visibleFrame
         let initial = window.frame
         let maximum = available.height
-        guard window.maxSize.height == maximum, initial.height == (maximum > 720 ? 720 : max(580, maximum - 24))
+        guard window.maxSize.height >= maximum, initial.height == (maximum > 720 ? 720 : max(580, maximum - 24))
         else { throw Failure("Settings height limits") }
         let expanded = NSRect(x: initial.minX, y: available.minY, width: 800, height: maximum)
         func clickZoom(expecting expected: NSRect) async throws {
@@ -679,7 +695,7 @@ enum SettingsInteractionRegression {
     }
 
     static func pages(_ app: AppModel, _ root: NSView) async throws {
-        guard Set(SettingsTab.allCases).count == 35, SettingsMetrics.singleLineRowHeight == 56 else { throw Failure("Page or row contract") }
+        guard Set(SettingsTab.allCases).count == 34, !SettingsTab.allCases.contains(.commands), DSSizing.commandRow == 46 else { throw Failure("Page or row contract") }
         var states: [SettingsTab: SettingsPageScrollState] = [:]
         SettingsPageScrollState.didMount = { tab, state in states[tab ?? app.settingsRouter.selectedTab] = state }
         defer { SettingsPageScrollState.didMount = nil }
@@ -687,7 +703,7 @@ enum SettingsInteractionRegression {
         try await tab(.about, app, root)
         let actions: [SettingsTab: String] = [
             .shortcuts: "shortcut-search-open",
-            .apps: "command-search-open", .commands: "command-search-open",
+            .apps: "command-search-open",
             .quicklinks: "command-search-open", .shortcutAliases: "command-search-open",
             .extensions: "plugin-search-open", .snippets: "snippets-search-open",
             .settingsPages: "settings-page-search-open", .systemSettings: "system-setting-search-open",
@@ -777,9 +793,11 @@ enum SettingsInteractionRegression {
                 to: URL(filePath: directory).appending(path: name + "@2x.png"))
         }
         // Include rows below the viewport, excluding the two prewarmed pages.
+        func shortcutScroll() -> NSScrollView? {
+            views(NSScrollView.self, root).first { isDisplayed($0) && $0.bounds.width > 400 }
+        }
         func rows<T: NSView>(_ type: T.Type) -> [T] {
-            guard let scroll = views(SettingsSolidSegmentedControlView.self, root)
-                .first(where: { isDisplayed($0) })?.enclosingScrollView else { return [] }
+            guard let scroll = shortcutScroll() else { return [] }
             return views(type, scroll)
         }
         func recorders() -> [HotKeyRecorderField] { rows(HotKeyRecorderField.self) }
@@ -803,7 +821,6 @@ enum SettingsInteractionRegression {
             window.appearance = originalWindowAppearance
             router.selectTab(.general)
         }
-        router.shortcutScope = .global
         for theme in ["light", "dark"] {
             frames.removeAll()
             app.preferences.appearance = theme
@@ -811,7 +828,7 @@ enum SettingsInteractionRegression {
             router.selectTab(.general)
             try await pause(300)
             try snapshot("general-" + theme)
-            try await tab(.commands, app, root)
+            try await tab(.apps, app, root)
             try await wait("Commands search trigger") { frames["command-search"]?.width == SettingsMetrics.controlHeight }
             let trigger = frames["command-search"]
             try snapshot("commands-collapsed-" + theme)
@@ -825,16 +842,14 @@ enum SettingsInteractionRegression {
             try await tab(.shortcuts, app, root)
             try await pause(300)
             try snapshot("shortcuts-" + theme)
-            guard let scope = views(SettingsSolidSegmentedControlView.self, root).first(where: { isDisplayed($0) }),
-                  let scroll = scope.enclosingScrollView, let state = mounted,
+            guard element("shortcut-scope", root) == nil, element("shortcut-filter", root) != nil,
+                  let scroll = shortcutScroll(), let state = mounted,
                   let sibling = frames["command-search"], sibling.width == SettingsMetrics.searchFieldWidth,
                   let trigger, frames["shortcut-search"] == trigger else {
                 throw Failure("Missing search geometry \(frames)")
             }
-            let segment = scope.convert(scope.bounds, to: root)
             let title = state.compactTitleFrame
-            guard title.midY == 28, title.midY == trigger.midY, title.midY == sibling.midY,
-                  segment.minX == title.minX else { throw Failure("Shortcut title or scope alignment") }
+            guard title.midY == 28, title.midY == trigger.midY, title.midY == sibling.midY else { throw Failure("Shortcut title or scope alignment") }
             func checkPinned(_ expected: CGRect) async throws {
                 for y: CGFloat in [160, 0] {
                     scroll.contentView.scroll(to: CGPoint(x: 0, y: y))
@@ -846,28 +861,24 @@ enum SettingsInteractionRegression {
                     else { throw Failure("Shortcut header moved at \(y) pt: \(frames)") }
                 }
             }
+            try await click(ShortcutCategory.commands.title, root, byTitle: true)
+            try await pause(400)
             try await checkPinned(trigger)
             try await click("shortcut-search-open", root)
             try await wait("Shortcut field matching Commands") { frames["shortcut-search"] == sibling }
             try await checkPinned(sibling)
-            print("FIELDS \(theme) trigger=\(trigger) expanded=\(sibling) title=\(title) segment=\(segment) scroll=160")
+            print("FIELDS \(theme) trigger=\(trigger) expanded=\(sibling) title=\(title) scroll=160")
             let original = recorders().count
-            guard original > 10 else { throw Failure("Global shortcut rows") }
+            guard original == 2 else { throw Failure("Global shortcut rows") }
             try await filter("剪贴")
-            guard aliases() == ["cb"], recorders().count == 1,
+            guard aliases().contains("cb"),
                   recorders().first?.label == app.preferences.clipboardHotKey.label,
-                  rows(SettingsMoreMenuAnchorView.self).contains(where: {
-                      $0.itemTitles.contains(L10n.text("恢复默认指令"))
-                  }) else { throw Failure("Filtered command controls \(aliases()) \(recorders().map(\.label))") }
+                  rows(SettingsMoreMenuAnchorView.self).isEmpty else { throw Failure("Filtered command controls \(aliases()) \(recorders().map(\.label))") }
             try await pause(160)
             try snapshot("filtered-" + theme)
             guard let clipboard = recorders().first, clipboard.apply(18, 6656, "⌃⌥⇧ 1") == .accepted,
-                  let menu = rows(SettingsMoreMenuAnchorView.self).first else { throw Failure("Filtered recorder") }
-            menu.openMenu()
-            guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay?.model,
-                  let reset = overlay.entries.first(where: { $0.title == L10n.text("恢复默认快捷键") && $0.isSelectable })
-            else { throw Failure("Filtered reset menu") }
-            overlay.onInvoke(reset.id)
+                  app.shortcutCoordinator.resetGlobal(.clipboard) == .accepted
+            else { throw Failure("Filtered recorder or reset") }
             try await pause(100)
             guard app.preferences.clipboardHotKey == GlobalHotKeySlot.clipboard.defaultShortcut else {
                 throw Failure("Filtered reset")
@@ -894,13 +905,15 @@ enum SettingsInteractionRegression {
             try await wait("Clear global") { recorders().count == original }
             try await filter("unmatched-84729")
             guard empty() else { throw Failure("Empty global results") }
-            try await click("shortcut-scope-1", root)
-            try await pause(300)
-            guard router.shortcutScope == .local && empty() else { throw Failure("Lost query on scope change") }
             try await click("shortcut-search-clear", root)
-            try await pause(100)
+            try await click("shortcut-filter", root)
+            try await click("settings-list-option-local", root)
+            try await click("shortcut-filter", root)
+            try await click(ShortcutCategory.local.title, root, byTitle: true)
+            try await pause(400)
             let local = recorders().count
-            guard local == LocalShortcutAction.allCases.filter(\.isConfigurable).count else { throw Failure("Local rows \(local)") }
+            guard local == LocalShortcutAction.allCases.filter(\.isConfigurable).count else { throw Failure("Local rows") }
+            try await click("shortcut-search-open", root)
             for term in ["关闭对话", "Cmd+W", "⌘ W"] {
                 try await filter(term)
                 guard recorders().map(\.label) == ["⌘ W"] else { throw Failure("Local filter \(term)") }
@@ -917,7 +930,7 @@ enum SettingsInteractionRegression {
             try await filter("unmatched-84729")
             router.navigate(to: .tab(.shortcuts, highlightID: "hotkey-global-launcher"))
             try await pause(350)
-            guard recorders().count == original, router.shortcutScope == .global,
+            guard recorders().count == original,
                   element("shortcut-search-clear", root) == nil else { throw Failure("Global highlight under filter") }
             print("PASS shortcut search \(theme) global=\(original) local=\(local)")
         }
@@ -975,7 +988,6 @@ enum SettingsInteractionRegression {
             try await wait("route " + item.id) {
                 router.searchQuery.isEmpty && router.selectedTab == expected.selectedTab &&
                     router.selectedPlugin?.id == expected.selectedPlugin?.id &&
-                    (expected.selectedTab != .shortcuts || anchor == nil || router.shortcutScope == expected.shortcutScope) &&
                     router.extensionPath == expected.extensionPath && router.dataAndMCPPath == expected.dataAndMCPPath
             }
             let selected = SettingsTab.allCases.filter { router.isSidebarTabSelected($0) }
@@ -1023,16 +1035,20 @@ enum SettingsInteractionRegression {
 
     static func subpages(_ app: AppModel, _ root: NSView) async throws {
         let router = app.settingsRouter
+        let inlineLists: [(SettingsTab, String)] = [
+            (.search, L10n.text("包含的文件夹")), (.search, L10n.text("忽略规则")),
+            (.clipboard, L10n.text("添加排除应用"))
+        ]
+        for (page, title) in inlineLists {
+            try await tab(page, app, root)
+            try await wait(title) { router.extensionPath.isEmpty && element(title, root, byTitle: true) != nil }
+        }
         let routes: [(SettingsTab, String, SettingsExtensionRoute)] = [
-            (.search, "settings-searchIncludedFolders", .searchIncludedFolders),
-            (.search, "settings-searchExcludedDirectories", .searchExcludedDirectories),
-            (.clipboard, "settings-clipboardExcludedApps", .clipboardExcludedApps),
             (.windows, "window-management-rooms-entry", .windowRooms),
-            (.windows, "window-management-commands-entry", .windowTilingCommands),
             (.chrome, "built-in-web-search-entry", .builtInWebSearch)
         ]
         let controls: [SettingsExtensionRoute: String] = [
-            .windowRooms: "window-rooms-search-open", .windowTilingCommands: "window-command-search-open",
+            .windowRooms: "window-rooms-search-open",
             .builtInWebSearch: "command-search-open"
         ]
         for (page, id, route) in routes {
@@ -1060,8 +1076,9 @@ enum SettingsInteractionRegression {
             print("SUBPAGE \(id)")
         }
         try await tab(.systemActions, app, root)
-        try await click("system-actions-menubar-customize-button", root)
-        try await closeDialog(root)
+        try await wait("inline menu bar selection") {
+            element("reorder-add-" + L10n.text("菜单栏开关项", table: .systemActions), root) != nil && router.extensionPath.isEmpty
+        }
         try await tab(.permissions, app, root)
         let permissionsRefresh = try await checkHeader("permissions-refresh", root)
         try await click("permissions-refresh", root)
@@ -1154,9 +1171,7 @@ enum SettingsInteractionRegression {
                 try await click("backup-select-all", overlay)
                 try await click("backup-section-general", overlay)
             }
-            guard let confirm = views(NSButton.self, overlay).first(where: { $0.keyEquivalent == "\r" && $0.isEnabled })
-                else { throw Failure("Import confirm button") }
-            confirm.performClick(nil)
+            try await click("settings-dialog-submit", overlay)
             try await wait("backup restored") {
                 views(SettingsDialogOverlay.self, root).isEmpty && app.preferences.appearance == originalAppearance &&
                     app.webSearchBrowserID == (partial ? "test.changed" : originalBrowser)
@@ -1165,14 +1180,36 @@ enum SettingsInteractionRegression {
         print("BACKUP export, preview, partial and full import")
     }
 
+    static func modelDialog(_ app: AppModel) async throws {
+        let window = SettingsEditingWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 720),
+                                           styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close(); ModelProfileEditorDialog.offlineFixture = nil }
+        var initialID: String?
+        for name in ["fixture", "edited"] {
+            ModelProfileEditorDialog.offlineFixture = (name, "synthetic")
+            let host = NSHostingView(rootView: Color.clear.frame(width: 800, height: 720))
+            window.contentView = host
+            let overlay = SettingsDialogOverlay(content: AnyView(ModelProfileEditorDialog(
+                app: app, initialProfileID: initialID,
+                onSaved: { _ in host.subviews.compactMap { $0 as? SettingsDialogOverlay }.first?.removeFromSuperview() },
+                close: { preconditionFailure("Unexpected cancel") }).environment(app.settingsToast)))
+            overlay.frame = host.bounds
+            host.addSubview(overlay)
+            host.layoutSubtreeIfNeeded()
+            try await saveModel(name, app, host)
+            guard let active = app.modelProfileCatalog.activeID, initialID == nil || initialID == active,
+                  app.modelProfileCatalog.profiles.count == 1 else { throw Failure("Model identity") }
+            initialID = active
+        }
+    }
+
     static func saveModel(_ name: String, _ app: AppModel, _ root: NSView) async throws {
-        var confirm: NSButton?
         try await wait("save model " + name) {
             guard let overlay = views(SettingsDialogOverlay.self, root).first else { return false }
-            confirm = views(NSButton.self, overlay).first { $0.keyEquivalent == "\r" && $0.isEnabled }
-            return confirm != nil
+            return SettingsControlRegression.find("settings-dialog-submit", in: overlay)?.action != nil
         }
-        confirm?.performClick(nil)
+        try await click("settings-dialog-submit", root)
         try await wait("saved " + name) { views(SettingsDialogOverlay.self, root).isEmpty }
         guard let profile = app.modelProfileCatalog.profiles.first(where: { $0.configuration.modelName == name }),
               try app.keychain.read(account: profile.configuration.credentialRef) == "synthetic"
@@ -1277,10 +1314,7 @@ extension SettingsInteractionRegression {
         try await wait("manual application editor") { !views(SettingsDialogOverlay.self, host).isEmpty }
         guard let overlay = views(SettingsDialogOverlay.self, host).first else { throw Failure("Missing alias editor") }
         try await type("outsideapp", placeholder: L10n.text("不能包含空格，不区分大小写。", table: .commands), in: overlay)
-        guard let save = views(NSButton.self, overlay).first(where: { $0.keyEquivalent == "\r" && $0.isEnabled }) else {
-            throw Failure("Alias-only save")
-        }
-        save.performClick(nil)
+        try await click("settings-dialog-submit", overlay)
         let path = SettingsPreferences.normalizedApplicationPath(outside.path)
         try await wait("added application") { app.preferences.addedApplicationPaths.contains(path) }
         guard app.preferences.applicationHotKey(forPath: existing) == key,

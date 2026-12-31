@@ -271,7 +271,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "voiceModel", "voiceInputEnabled", "voiceInputHotKey", "voiceGlowStyle", "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
         case .commands:
             ["aliases", "contactsEnabled", "pluginHotKeys", "pluginsEnabled", "pluginsHotKey", "applicationHotKeys", "applicationHotKeyMode", "addedApplicationPaths", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
-             "disabledBuiltInCommands", "disabledSearchCommands", "screenColorFormat", "colorPickerEnabled", "browserSearchEnabled",
+             "disabledBuiltInCommands", "disabledSearchCommands", "disabledRecords", "screenColorFormat", "colorPickerEnabled", "browserSearchEnabled",
              "screenshotBeautifySettings", "screenshotEnabled", "screenshotExportFormat", "screenshotSaveDirectoryPath", "screenshotDefaultAction",
              "screenshotIncludeWindowShadow", "screenshotIncludeCursor", "screenshotShowPreviewOverlay",
              "screenshotPreviewPosition", "screenshotPreviewAutoDismissSeconds",
@@ -286,10 +286,10 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "windowCommandAliases", "windowRooms", "windowManagementHotKey"]
         case .scriptCommands: ["scriptAliases", "scriptHotKeys"]
         case .quicklinks: ["quicklinks", "quicklinkHotKeys"]
-        case .terminal: ["terminalHotKey"]
+        case .terminal: ["terminalEnabled", "terminalHotKey"]
         case .snippets: ["snippetsEnabled", "snippetLayoutSettings", "snippetHotKeys", "snippetAutoExpandEnabled", "snippetsHotKey", "snippetCreateHotKey", "snippetManageHotKey"]
         case .clipboard: []
-        case .search: ["folderBackspaceBehavior", "showFilesInRootSearch"]
+        case .search: ["fileSearchEnabled", "folderBackspaceBehavior", "showFilesInRootSearch"]
         case .calculator: ["defaultCurrencyCode", "defaultTimeZoneIdentifier", "useNumberGroupingSeparator", "calculationHotKeys"]
         case .agent: ["quickActions", "agentAvatar", "customAgentAvatar"]
         case .models: ["provider"]
@@ -793,6 +793,14 @@ enum ConfigurationBackupCodec {
         }
 
         try validateStringSet(preferences.disabledBuiltInCommands, field: "preferences.disabledBuiltInCommands")
+        try validateCollectionCount(preferences.disabledRecords.count, field: "preferences.disabledRecords")
+        for record in preferences.disabledRecords {
+            switch record {
+            case .snippet(let id), .quickAction(let id):
+                try validateShortString(id, field: "preferences.disabledRecords", allowEmpty: false)
+            case .script, .quicklink: break
+            }
+        }
         try validateStringSet(preferences.disabledSearchCommands, field: "preferences.disabledSearchCommands")
         try validateStringSet(preferences.disabledWindowCommands, field: "preferences.disabledWindowCommands")
         try validateStringSet(preferences.disabledSystemActions, field: "preferences.disabledSystemActions")
@@ -990,6 +998,10 @@ enum ConfigurationBackupService {
         sections: Set<BackupSection> = BackupSection.all
     ) throws -> Data {
         let backup = makeBackup(from: app, exportedAt: exportedAt, appVersion: appVersion)
+        return try validatedData(backup, sections: sections)
+    }
+
+    nonisolated private static func validatedData(_ backup: AskyConfigurationBackup, sections: Set<BackupSection>) throws -> Data {
         let data = try ConfigurationBackupCodec.encode(backup, sections: sections)
         _ = try ConfigurationBackupCodec.decodeAndValidate(data)
         return data
@@ -1000,7 +1012,11 @@ enum ConfigurationBackupService {
         from app: AppModel,
         sections: Set<BackupSection> = BackupSection.all
     ) throws {
-        let data = try exportData(from: app, sections: sections)
+        try writeBackup(makeBackup(from: app), to: url, sections: sections)
+    }
+
+    nonisolated static func writeBackup(_ backup: AskyConfigurationBackup, to url: URL, sections: Set<BackupSection>) throws {
+        let data = try validatedData(backup, sections: sections)
         try data.write(to: url, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
@@ -1082,6 +1098,7 @@ enum ConfigurationBackupService {
         mode: ConfigurationImportMode,
         into app: AppModel,
         selection: Set<BackupSection>? = nil,
+        preparedRollback: PreparedRollback? = nil,
         beforeCommit: (() throws -> Void)? = nil
     ) throws -> ConfigurationImportResult {
         try ConfigurationBackupCodec.validate(backup)
@@ -1138,7 +1155,7 @@ enum ConfigurationBackupService {
             throw ConfigurationBackupError.persistenceFailed(error.localizedDescription)
         }
 
-        let rollbackURL = writeRollbackSnapshotIfPossible(from: app)
+        let rollbackURL = writeRollbackSnapshotIfPossible(from: app, prepared: preparedRollback)
 
         do {
             try app.store.replaceSettings(updates, beforeCommit: {
@@ -1260,6 +1277,7 @@ enum ConfigurationBackupService {
             targetPreferences.systemSettingsHotKey = targetPreferences.systemSettingsHotKey ?? currentPreferences.systemSettingsHotKey
             targetPreferences.pluginsHotKey = targetPreferences.pluginsHotKey ?? currentPreferences.pluginsHotKey
             targetPreferences.disabledBuiltInCommands.formUnion(currentPreferences.disabledBuiltInCommands)
+            targetPreferences.disabledRecords.formUnion(currentPreferences.disabledRecords)
             targetPreferences.disabledSearchCommands.formUnion(currentPreferences.disabledSearchCommands)
             targetPreferences.disabledWindowCommands.formUnion(currentPreferences.disabledWindowCommands)
             targetPreferences.disabledSystemActions.formUnion(currentPreferences.disabledSystemActions)
@@ -1429,7 +1447,20 @@ enum ConfigurationBackupService {
         return merged
     }
 
-    static func writeRollbackSnapshotIfPossible(from app: AppModel) -> URL? {
+    struct PreparedRollback: Sendable {
+        fileprivate let snapshot: AskyConfigurationBackup
+        fileprivate let data: Data
+    }
+
+    static func prepareRollback(from app: AppModel) async -> PreparedRollback? {
+        let snapshot = makeBackup(from: app)
+        return await Task.detached(priority: .userInitiated) { () -> PreparedRollback? in
+            guard let data = try? validatedData(snapshot, sections: BackupSection.all) else { return nil }
+            return PreparedRollback(snapshot: snapshot, data: data)
+        }.value
+    }
+
+    static func writeRollbackSnapshotIfPossible(from app: AppModel, prepared: PreparedRollback? = nil) -> URL? {
         let root = app.store.root
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory),
@@ -1438,7 +1469,13 @@ enum ConfigurationBackupService {
         }
         let targetURL = root.appendingPathComponent(rollbackSnapshotFileName)
         do {
-            let snapshotData = try exportData(from: app)
+            // Sync or another settings window may have changed the source during encoding.
+            let snapshotData: Data
+            if let prepared, prepared.snapshot == makeBackup(from: app, exportedAt: prepared.snapshot.exportedAt) {
+                snapshotData = prepared.data
+            } else {
+                snapshotData = try exportData(from: app)
+            }
             try snapshotData.write(to: targetURL, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: targetURL.path)
             return targetURL

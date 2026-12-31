@@ -82,7 +82,7 @@ struct DSMetricOverviewBlock: View {
                 DSSelect(selection: $period, options: periods.map { ($0, $0) })
                 Spacer()
                 DSSegmentedControl(selection: $tab, options: tabs.map { ($0, $0) })
-            }.padding(.horizontal, DSSpacing.md)
+            }.padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
             DSFormCardBlock {
                 HStack(spacing: DSSpacing.none) {
                     ForEach(metrics.indices, id: \.self) { index in

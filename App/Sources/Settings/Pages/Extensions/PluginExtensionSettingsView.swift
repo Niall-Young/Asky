@@ -34,7 +34,7 @@ struct PluginExtensionSettingsView: View {
         var id: String { rawValue }
     }
     private enum Operation: Equatable {
-        case update(String), other
+        case update(String), toggle(String), other
     }
     private enum PendingInstall: Equatable {
         case github(String)
@@ -49,10 +49,11 @@ struct PluginExtensionSettingsView: View {
     @State private var localFolders: Set<String> = []
     @State private var plugins: [InstalledPlugin] = []
     @State private var hasLoaded = false
+    @State private var reloading = false
     @State private var adding = false
     @State private var addSource = AddSource.github
     @State private var repository = ""
-    @FocusState private var localFocus: String?
+    @State private var directoryAnchor = AppDialogWeakViewBox()
     @State private var localDirectory = ""
     @State private var pendingInstall: PendingInstall?
     @State private var confirmInstall = false
@@ -100,23 +101,18 @@ struct PluginExtensionSettingsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold(tab: .extensions,
-            search: .init(query: $query, prompt: L10n.text("搜索插件或命令"),
-                          identifier: "plugin-search")) {
-            ScrollViewReader { proxy in
-                SettingsPageScrollView {
-                    if !featureEnabled {
-                        SettingsStatusBadge(title: label("已停用"), tone: .warning)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                    featureSection
-                    commandSection
-                    catalogContent(proxy)
-                }
-                .environment(\.settingsScrollProxy, proxy)
-                .font(.system(size: SettingsMetrics.rowTitleSize))
-                .foregroundStyle(ThemeColor.kText)
+        LauncherCatalogPage(tab: .extensions, router: app.settingsRouter,
+                            search: .init(query: $query, prompt: L10n.text("搜索插件或命令"), identifier: "plugin-search"),
+                            action: refreshAction) {
+            DSFormCardBlock {
+                FeatureSwitchRow(title: L10n.text("启用插件", table: .plugins), isOn: $app.preferences.pluginsEnabled)
+                    .settingsHighlightTarget("plugins-enabled", router: app.settingsRouter)
             }
+            DSFormCardBlock(heading: L10n.text("指令与快捷键"), inset: DSSpacing.cardRowHorizontalPadding) {
+                PanelShortcutRow(app: app, panel: .plugins)
+                    .environment(\.isShortcutsSettingsPage, true)
+            }.disabled(!featureEnabled)
+            catalogContent.disabled(!featureEnabled)
         }
         .onChange(of: app.settingsRouter.extensionPath.isEmpty) { _, atRoot in
             if atRoot { Task { await reload() } }
@@ -138,7 +134,7 @@ struct PluginExtensionSettingsView: View {
                    message: confirmInstallMessage,
                    buttons: [label("安装"), label("取消")]) { response in
             if response == 0, let pending = pendingInstall {
-                perform("安装插件", completion: "插件已安装", selectInstalledRepository: pending.source) {
+                perform(completion: "插件已安装", selectInstalledRepository: pending.source) {
                     switch pending {
                     case .github(let url): try await manager.install(repository: url)
                     case .local(let path): try await manager.install(localDirectory: path)
@@ -158,120 +154,47 @@ struct PluginExtensionSettingsView: View {
         }
     }
 
-    private var featureSection: some View {
-        VStack(spacing: 0) {
-            Toggle(L10n.text("启用插件", table: .plugins), isOn: $app.preferences.pluginsEnabled)
-                .settingsHighlightTarget("plugins-enabled", router: app.settingsRouter)
-                .settingsCardRow()
+    private var refreshAction: SettingsPageIconAction? {
+        guard plugins.contains(where: { !$0.isLocal }) else { return nil }
+        return SettingsPageIconAction(image: Image(mingCute: "arrow.clockwise"), title: label("检查更新"),
+                                      identifier: "plugin-check-updates", isLoading: checkingUpdates || reloading,
+                                      isDisabled: busy || !featureEnabled) {
+            startUpdateCheck(manual: true)
         }
-        .settingsCardSurface()
-        .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
     }
 
-    private func sectionHeader(_ title: String) -> some View {
-        SettingsSectionTitle(title)
-            .padding(.leading, SettingsMetrics.rowHorizontalPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var commandSection: some View {
-        VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
-            sectionHeader(L10n.text("指令与快捷键"))
-            VStack(spacing: 0) {
-                PanelShortcutRow(app: app, panel: .plugins)
-                    .settingsCardRow()
-            }
-            .settingsCardSurface()
-            .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
-            .opacity(featureEnabled ? 1 : 0.5)
-        }
-        .disabled(!featureEnabled)
-    }
-
-    @ViewBuilder private func catalogContent(_ proxy: ScrollViewProxy) -> some View {
+    @ViewBuilder private var catalogContent: some View {
         let entries = entries()
-        if entries.isEmpty && !isSearching {
-            if hasLoaded {
-                VStack(spacing: SettingsMetrics.sectionHeaderSpacing) {
-                    addRow.settingsCardSurface()
+        if hasLoaded || !entries.isEmpty || !isSearching {
+            DSFormCardBlock(heading: pluginLabel("插件列表")) {
+                if !isSearching {
+                    DSAddActionCell(title: pluginLabel("添加功能插件"), loading: operationInProgress == .other || (reloading && refreshAction == nil), action: openAddDialog)
+                        .dsInteractionLocked(busy).accessibilityIdentifier("plugin-add")
+                }
+                ForEach(entries) { entry in
+                    pluginRow(entry).contextMenu { commandLinks(entry) }
+                }
+            }
+            if entries.isEmpty && hasLoaded {
+                if isSearching {
+                    LauncherCatalogEmpty(message: pluginLabel("未找到匹配的插件"))
+                        .accessibilityIdentifier("plugin-no-results")
+                } else {
                     emptyCatalog
                 }
-                .disabled(!featureEnabled)
-                .opacity(featureEnabled ? 1 : 0.5)
             }
-        } else {
-            VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
-                if !plugins.isEmpty { catalogHeader }
-                if entries.isEmpty {
-                    SearchEmptyState(title: pluginLabel("未找到匹配的插件"), symbol: .plugin)
-                        .padding(.vertical, 40)
-                        .accessibilityIdentifier("plugin-no-results")
-                        .opacity(featureEnabled ? 1 : 0.5)
-                } else {
-                    let highlight = app.settingsRouter.highlightTargetID ?? ""
-                    let target = entries.first { $0.id == highlight }
-                    LazyVStack(spacing: 0) {
-                        if !isSearching { addRow }
-                        ForEach(entries) { entry in
-                            VStack(spacing: 0) {
-                                if !isSearching || entry.id != entries.first?.id {
-                                    SettingsCardDivider()
-                                }
-                                pluginRow(entry)
-                                    .contextMenu { commandLinks(entry) }
-                            }
-                        }
-                    }
-                    .settingsCardSurface()
-                    .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
-                    .opacity(featureEnabled ? 1 : 0.5)
-                    // The highlighted row may be offscreen when the installed plugins finish loading.
-                    .task(id: target == nil ? nil : app.settingsRouter.highlightNonce) {
-                        guard let target else { return }
-                        await Task.yield()
-                        guard !Task.isCancelled else { return }
-                        proxy.scrollTo(target.id, anchor: .center)
-                    }
-                }
-            }
-            .disabled(!featureEnabled)
         }
     }
 
     private var emptyCatalog: some View {
         VStack(spacing: 12) {
             SearchEmptyState(title: pluginLabel("尚未安装插件"), symbol: .plugin)
-            SettingsLinkButton(title: pluginLabel("阅读插件开发指南")) {
+            DSButton(title: pluginLabel("阅读插件开发指南")) {
                 _ = ToolService.openLauncherURL(URL(string: "https://github.com/Niall-Young/Asky/blob/main/docs/plugins.md")!)
             }
             .accessibilityIdentifier("plugin-development-guide")
         }
         .padding(.vertical, 40)
-    }
-
-    private var catalogHeader: some View {
-        HStack(spacing: 8) {
-            sectionHeader(pluginLabel("插件列表"))
-            if plugins.contains(where: { !$0.isLocal }) {
-                SettingsRefreshButton(title: label("检查更新"), isLoading: checkingUpdates) {
-                    startUpdateCheck(manual: true)
-                }
-                .settingsTrailingIcon()
-                .padding(.trailing, SettingsMetrics.rowHorizontalPadding)
-                .opacity(featureEnabled ? 1 : 0.5)
-                .accessibilityIdentifier("plugin-check-updates")
-                .disabled(busy || checkingUpdates)
-            }
-        }
-    }
-
-    private var addRow: some View {
-        SettingsListAddRow(
-            identifier: "plugin-add",
-            accessibilityLabel: pluginLabel("添加功能插件"),
-            isDisabled: busy
-        ) { openAddDialog() }
-        .settingsCardRow()
     }
 
     @ViewBuilder
@@ -292,59 +215,55 @@ struct PluginExtensionSettingsView: View {
         let installed = entry.installed
         let update = availableUpdates[installed.id]
         let version = entry.versionLabel
-        return HStack(spacing: SettingsMetrics.listIconSpacing) {
-            SettingsIconLabel {
-                PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
-                VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                    HStack(spacing: 6) {
-                        Text(entry.title).fontWeight(.medium).settingsRowTitle().help(entry.title)
-                        if let source = entry.sourceTag {
-                            SettingsTag(title: source)
-                        }
-                    }
-                    Text(version)
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(SettingsTextStyle.helper)
-                        .truncationMode(.middle)
-                        .help(version)
-                }
-                .lineLimit(1)
+        return DSCellLayout(multiline: true) {
+            PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
+        } label: {
+            HStack(spacing: DSSpacing.accessoryGap) {
+                DSLabel(entry.title).dsTextStyle(.cellTitle).lineLimit(1).help(entry.title)
+                if let source = entry.sourceTag { DSTag(title: source).fixedSize() }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            DSLabel(version).dsTextStyle(.cellSubtitle, color: DSColor.Text.tertiary)
+                .fileNameLineLimit(1).help(version)
+        } accessory: {
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
                     pluginMenu(installed, availableUpdate: update)
                     updateButton(installed, release: update)
                 }
+                DSActivitySlot(busy: operationInProgress == .toggle(installed.id))
                 enableSwitch(installed)
             }
             .fixedSize()
         }
         .settingsHighlightTarget(entry.id, router: app.settingsRouter)
-        .settingsCardRow()
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("plugin-installed-" + installed.id)
     }
 
     private func enableSwitch(_ plugin: InstalledPlugin) -> some View {
-        Toggle(label("启用"), isOn: Binding(get: { plugin.enabled }, set: { value in
-            Task { await manager.setEnabled(plugin.id, value); await reload() }
+        DSSwitch(title: label("启用"), isOn: Binding(get: { plugin.enabled }, set: { value in
+            guard !busy else { return }
+            operationInProgress = .toggle(plugin.id)
+            Task {
+                defer { operationInProgress = nil }
+                await manager.setEnabled(plugin.id, value)
+                await reload()
+            }
         }))
-        .labelsHidden().toggleStyle(.settingsSwitch(showsLabel: false)).controlSize(.small).fixedSize()
         .accessibilityLabel(label("启用"))
         .accessibilityIdentifier("plugin-enabled-" + plugin.id)
-        .help(label("启用")).disabled(busy)
+        .help(label("启用")).dsInteractionLocked(busy)
     }
 
     private func updateButton(_ plugin: InstalledPlugin, release: PluginRelease?) -> some View {
         let title = release.map { String(format: pluginLabel("更新到 v%@"), $0.version) } ?? label("更新")
         let loading = operationInProgress == .update(plugin.id)
-        return SettingsRefreshButton(title: title, isLoading: loading) {
+        return DSButton(title: title, style: .iconOnly, icon: "arrow.clockwise", loading: loading) {
             updatePlugin(plugin, targetRelease: release)
         }
         .accessibilityIdentifier("plugin-update-" + plugin.id)
-        .disabled(busy)
+        .dsInteractionLocked(busy)
         #if DEBUG
         .onChange(of: title, initial: true) { _, title in Self.onUpdateButton?(plugin.id, title) }
         #endif
@@ -375,48 +294,45 @@ struct PluginExtensionSettingsView: View {
         }
     }
     private var addDialog: some View {
-        SettingsDialogScaffold(
+        DSSettingsDialogTemplate(
             title: pluginLabel("添加功能插件"),
             width: 480,
             primaryTitle: label("安装"),
-            primaryDisabled: busy || !canSubmitAddDialog,
+            primaryDisabled: busy || !canSubmitAddDialog, primaryLoading: busy,
             primaryAction: installFromDialog,
             cancelTitle: label("取消"),
             close: { adding = false }
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                SettingsSegmentedControl(
-                    selection: $addSource,
-                    options: [
-                        (.github, pluginLabel("GitHub")),
-                        (.local, pluginLabel("本地文件夹")),
-                    ],
-                    identifier: "plugin-add-source",
-                    accessibilityLabel: pluginLabel("安装来源")
-                )
+                DSSegmentedControl(selection: $addSource, options: [
+                    (.github, pluginLabel("GitHub")), (.local, pluginLabel("本地文件夹"))
+                ])
+                .accessibilityIdentifier("plugin-add-source").accessibilityLabel(pluginLabel("安装来源"))
                 .fixedSize(horizontal: true, vertical: false)
-                if addSource == .github {
-                    SettingsTextField(
-                        label("仓库链接"),
-                        text: $repository,
-                        prompt: Text(verbatim: "https://github.com/owner/repo")
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                    )
-                    .onSubmit {
-                        if !busy && canSubmitAddDialog { installFromDialog() }
-                    }
-                    .settingsCardRow()
-                    .settingsCardSurface()
-                    .accessibilityIdentifier("plugin-repository")
-                } else {
-                    LabeledContent(pluginLabel("插件目录")) {
-                        PathInput(title: pluginLabel("插件目录"), text: $localDirectory,
-                                  mode: .pluginDirectory, focus: $localFocus, index: "plugin",
-                                  onSelection: { localDirectory = PathInputMode.display($0) })
+                DSFormCardBlock {
+                    if addSource == .github {
+                        DSCell(title: label("仓库链接")) {
+                            DSInput(text: $repository, placeholder: "https://github.com/owner/repo") {
+                                if !busy && canSubmitAddDialog { installFromDialog() }
+                            }
                             .frame(width: SettingsMetrics.standardInputWidth)
+                            .accessibilityIdentifier("plugin-repository")
+                        }
+                    } else {
+                        DSCell(title: pluginLabel("插件目录")) {
+                            DSPathField(path: $localDirectory, placeholder: pluginLabel("插件目录")) {
+                                guard let window = directoryAnchor.view?.window else { return }
+                                Task {
+                                    if let url = await PathInputMode.pluginDirectory.choose(localDirectory, in: window) {
+                                        localDirectory = PathInputMode.display(url)
+                                    }
+                                }
+                            }
+                            .frame(width: SettingsMetrics.standardInputWidth)
+                            .background(AppDialogViewReader(box: directoryAnchor))
+                            .accessibilityIdentifier("plugin-choose-local-directory")
+                        }
                     }
-                    .settingsCardRow()
-                    .settingsCardSurface()
                 }
             }
         }
@@ -437,7 +353,7 @@ struct PluginExtensionSettingsView: View {
             items.append(.action(label("查看发布说明"), icon: "doc.text") { _ = ToolService.openLauncherURL(releaseURL) })
         }
         items.append(.action(label("回退"), icon: "arrow.uturn.backward", disabled: plugin.previousCommit == nil) {
-            perform("回退插件", completion: "插件已回退", refreshUpdateID: plugin.id) { try await manager.rollback(plugin.id) }
+            perform(completion: "插件已回退", refreshUpdateID: plugin.id) { try await manager.rollback(plugin.id) }
         })
         if plugin.isLocal {
             let folder = URL(filePath: plugin.repository)
@@ -452,13 +368,15 @@ struct PluginExtensionSettingsView: View {
         }
         items.append(.divider)
         items.append(.action(label("卸载"), icon: "trash") {
-            perform("卸载插件", completion: "插件已卸载", clearUpdateID: plugin.id) { try await manager.uninstall(plugin.id) }
+            perform(completion: "插件已卸载", clearUpdateID: plugin.id) { try await manager.uninstall(plugin.id) }
         })
-        return SettingsRowActions(items: items).disabled(busy)
+        return SettingsRowActions(items: items).dsInteractionLocked(busy)
     }
     private func reload() async {
         let id = UUID()
         reloadID = id
+        reloading = true
+        defer { if reloadID == id { reloading = false } }
         let installed = await manager.installed()
         var current: [String: Icon] = [:]
         for plugin in installed {
@@ -487,6 +405,7 @@ struct PluginExtensionSettingsView: View {
         hasLoaded = true
     }
     private func startUpdateCheck(manual: Bool) {
+        guard !checkingUpdates else { return }
         guard plugins.contains(where: { !$0.isLocal }) else {
             availableUpdates = [:]
             if manual { app.settingsToast.showSuccess(label("已是最新版本")) }
@@ -497,9 +416,7 @@ struct PluginExtensionSettingsView: View {
         let nonce = updateCheckNonce
         if manual { checkingUpdates = true }
         updateCheckTask = Task {
-            let feedback = manual ? SettingsRefreshFeedback() : nil
             let report = await manager.checkForUpdates()
-            await feedback?.waitIfNeeded()
             guard nonce == updateCheckNonce, !Task.isCancelled else { return }
             let installedIDs = Set(plugins.map(\.id))
             availableUpdates = report.available.filter { installedIDs.contains($0.key) }
@@ -520,8 +437,8 @@ struct PluginExtensionSettingsView: View {
         }
     }
     private func updatePlugin(_ plugin: InstalledPlugin, targetRelease: PluginRelease?) {
+        guard !busy else { return }
         operationInProgress = .update(plugin.id)
-        app.settingsToast.showLoading(label("更新插件"))
         Task {
             do {
                 let outcome = try await manager.update(plugin.id, release: targetRelease)
@@ -535,17 +452,17 @@ struct PluginExtensionSettingsView: View {
             } catch {
                 app.settingsToast.showError(error.localizedDescription)
             }
-            operationInProgress = nil
             await reload()
+            operationInProgress = nil
         }
     }
-    private func perform(_ title: String, completion: String = "操作完成",
+    private func perform(completion: String,
                          selectInstalledRepository: String? = nil,
                          clearUpdateID: String? = nil,
                          refreshUpdateID: String? = nil,
                          operation: @escaping () async throws -> Void) {
+        guard !busy else { return }
         operationInProgress = .other
-        app.settingsToast.showLoading(label(title))
         Task {
             var succeeded = false
             do {
@@ -555,8 +472,8 @@ struct PluginExtensionSettingsView: View {
             } catch {
                 app.settingsToast.showError(error.localizedDescription)
             }
-            operationInProgress = nil
             await reload()
+            operationInProgress = nil
             if succeeded {
                 if let clearUpdateID {
                     availableUpdates.removeValue(forKey: clearUpdateID)
@@ -583,11 +500,13 @@ struct PluginConfigurationEditor: View {
     let close: () -> Void
     @State private var values: [String: JSONValue]
     private let app: AppModel?
+    private let inline: Bool
     @State private var saving = false
 
-    init(plugin: InstalledPlugin, manager: PluginManager, app: AppModel? = nil,
+    init(plugin: InstalledPlugin, manager: PluginManager, app: AppModel? = nil, inline: Bool = false,
          saved: @escaping () -> Void, close: @escaping () -> Void) {
         self.app = app
+        self.inline = inline
         self.plugin = plugin
         self.manager = manager
         self.saved = saved
@@ -602,70 +521,81 @@ struct PluginConfigurationEditor: View {
         }
     }
     var body: some View {
-        SettingsDialogScaffold(
+        if inline {
+            ForEach(fields) { field in fieldRow(field).disabled(saving) }
+            HStack {
+                Spacer()
+                DSButton(title: L10n.text("取消"), action: close).disabled(saving)
+                DSButton(title: L10n.text("保存"), loading: saving, action: submit)
+            }
+            .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+            .frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
+        } else {
+            dialog
+        }
+    }
+
+    private var dialog: some View {
+        DSSettingsDialogTemplate(
             title: plugin.manifest.name,
             width: 520,
             primaryTitle: NSLocalizedString("保存", comment: ""),
-            primaryDisabled: saving,
+            primaryDisabled: saving, primaryLoading: saving,
             primaryAction: submit,
             cancelTitle: NSLocalizedString("取消", comment: ""),
             close: close
         ) {
-            VStack(alignment: .leading, spacing: 8) {
-                SettingsDialogCard {
-                    if fields.count > 5 {
-                        ScrollViewReader { proxy in
-                            SettingsScrollView { fieldRows }
-                                .frame(height: 280)
-                                .onAppear {
-                                    if let id = app?.settingsRouter.highlightTargetID { proxy.scrollTo(id, anchor: .center) }
-                                }
+            if fields.count > 5 {
+                ScrollViewReader { proxy in
+                    SettingsScrollView { fieldRows }
+                        .frame(height: 280)
+                        .onAppear {
+                            if let id = app?.settingsRouter.highlightTargetID { proxy.scrollTo(id, anchor: .center) }
                         }
-                    } else {
-                        fieldRows
-                    }
                 }
+            } else {
+                fieldRows
             }
         }
         .accessibilityIdentifier("plugin-configuration-dialog")
     }
+
     private var fieldRows: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(fields.enumerated()), id: \.element.id) { index, field in
-                if index > 0 { SettingsCardDivider() }
-                if let group = field.group, index == 0 || fields[index - 1].group != group {
-                    SettingsSectionTitle(group)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, SettingsMetrics.rowHorizontalPadding)
-                        .padding(.vertical, 8)
-                }
-                if let app {
-                    fieldRow(field).settingsCardRow()
-                        .settingsHighlightTarget("plugin-field/" + plugin.id + "/" + field.key, router: app.settingsRouter)
-                } else {
-                    fieldRow(field).settingsCardRow()
+        let groups = fields.reduce(into: [[PluginConfigurationField]]()) { groups, field in
+            if groups.isEmpty || groups.last?.first?.group != field.group { groups.append([]) }
+            groups[groups.count - 1].append(field)
+        }
+        return VStack(alignment: .leading, spacing: DSSpacing.sectionGap) {
+            ForEach(groups, id: \.first?.key) { group in
+                DSFormCardBlock(heading: group.first?.group) {
+                    ForEach(group) { field in
+                        if let app {
+                            fieldRow(field)
+                                .settingsHighlightTarget("plugin-field/" + plugin.id + "/" + field.key, router: app.settingsRouter)
+                        } else {
+                            fieldRow(field)
+                        }
+                    }
                 }
             }
         }
     }
-    @ViewBuilder
+
     private func fieldRow(_ field: PluginConfigurationField) -> some View {
-        if field.type == "boolean" {
-            HStack(spacing: 24) {
-                Text(field.label)
-                Spacer(minLength: 24)
-                Toggle(field.label, isOn: Binding(get: { values[field.key]?.boolValue ?? false }, set: { values[field.key] = .bool($0) }))
-                    .labelsHidden().toggleStyle(.settingsSwitch(showsLabel: false)).controlSize(.small).fixedSize()
+        DSCell(title: field.label) {
+            if field.type == "boolean" {
+                DSSwitch(title: field.label, isOn: Binding(
+                    get: { values[field.key]?.boolValue ?? false }, set: { values[field.key] = .bool($0) }
+                ))
+            } else if field.type == "enum" {
+                DSSelect(selection: text(field.key), options: (field.options ?? []).map { ($0, $0) })
+            } else {
+                DSInput(text: text(field.key), placeholder: field.label, submit: submit)
+                    .frame(width: SettingsMetrics.standardInputWidth)
             }
-        } else if field.type == "enum" {
-            LabeledContent(field.label) {
-                SettingsChoice(selection: text(field.key), options: (field.options ?? []).map { ($0, $0) })
-            }
-        } else {
-            SettingsTextField(field.label, text: text(field.key))
-                .onSubmit(submit)
-        }
+        }.help(field.label)
     }
+
     private func submit() {
         guard !saving else { return }
         saving = true

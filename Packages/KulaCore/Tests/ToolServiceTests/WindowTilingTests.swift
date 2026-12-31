@@ -23,6 +23,21 @@ struct WindowTilingTests {
         visibleFrame: CGRect(x: -1280, y: 25, width: 1280, height: 775)
     )
 
+    @Test func lockedWidthUsesActualSizeOnBothSidesOfTile() {
+        let bounds = CGRect(x: -2800, y: 25, width: 2800, height: 900)
+        for width in [CGFloat(700), 1400] {
+            for (axis, x) in [(WindowTilingAnchor.Axis.min, bounds.minX), (.max, bounds.maxX - 800)] {
+                let anchor = WindowTilingAnchor(horizontal: axis, vertical: .center)
+                let slot = CGRect(x: axis == .min ? bounds.minX : -width, y: 25, width: width, height: 900)
+                let result = anchor.fitted(CGSize(width: 800, height: 900), in: slot, bounds: bounds)
+                #expect(result == CGRect(x: x, y: 25, width: 800, height: 900))
+                #expect(anchor.fitted(result.size, in: slot, bounds: bounds) == result)
+            }
+        }
+        #expect(WindowTilingAnchor.centered.fitted(CGSize(width: 800, height: 900),
+                                                  in: bounds, bounds: bounds).midX == bounds.midX)
+    }
+
     // MARK: - Catalog & Presets
 
     @Test func catalogCoversAllCommandIDsInGroupOrder() {

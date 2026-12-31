@@ -1,68 +1,115 @@
 import Contracts
 import DirectActions
 import SwiftUI
-import Theme
 import ToolService
 
 struct SearchExtensionSettingsView: View {
     @Bindable var app: AppModel
-    @State private var didTriggerRebuild = false
+    @State private var requestedRebuild = false
 
     var body: some View {
-        SettingsPageScaffold(tab: .search) {
-            SettingsForm {
-                SettingsSection(L10n.text("指令与快捷键")) {
-                    LauncherSearchCommandRow(app: app, commandID: "files")
-                    Toggle(NSLocalizedString("在主搜索中显示文件结果", comment: ""), isOn: $app.preferences.showFilesInRootSearch)
-                        .settingsHighlightTarget("search-root-files", router: app.settingsRouter)
+        LauncherCatalogPage(app: app, tab: .search, commands: ["files"]) {
+            DSFormCardBlock {
+                FeatureSwitchRow(title: L10n.text("启用文件搜索"), isOn: $app.preferences.fileSearchEnabled)
+                    .settingsHighlightTarget("file-search-enabled", router: app.settingsRouter)
+                FeatureSwitchRow(title: L10n.text("在主搜索中显示文件结果"), isOn: $app.preferences.showFilesInRootSearch)
+                    .disabled(!app.preferences.fileSearchEnabled)
+                    .settingsHighlightTarget("search-root-files", router: app.settingsRouter)
+            }
+            LauncherCatalogCommands(app: app, ids: ["files"])
+            DSFormCardBlock(heading: L10n.text("系统权限")) {
+                FeaturePermissionCell(permission: .fullDiskAccess, toast: app.settingsToast)
+                    .help(L10n.text("授权完全磁盘访问以索引桌面、文稿与下载"))
+            }
+            DSFormCardBlock(heading: L10n.text("本地索引")) {
+                FileIndexStatusRow(status: app.fileIndexStatus, rebuild: {
+                    app.rebuildFileIndex()
+                    requestedRebuild = app.fileIndexStatus.isIndexing
+                }, cancel: {
+                    requestedRebuild = false
+                    app.onCancelFileIndex?()
+                })
+                .settingsHighlightTarget("search-rebuild-index", router: app.settingsRouter)
+                .onChange(of: app.fileIndexStatus) { _, status in
+                    guard requestedRebuild, !status.isIndexing else { return }
+                    requestedRebuild = false
+                    if case .failed(let message) = status { app.settingsToast.showError(L10n.text(message)) }
                 }
+            }
+            DSFormCardBlock(heading: NSLocalizedString("搜索范围", comment: "")) {
+                FeatureSwitchRow(title: NSLocalizedString("遵循 .gitignore 与 .ignore", comment: ""), isOn: $app.settings.respectsGitignore)
+                    .settingsHighlightTarget("search-respect-gitignore", router: app.settingsRouter)
+            }
 
-                SettingsSection(L10n.text("系统权限")) {
-                    FeaturePermissionRow(permission: .fullDiskAccess, toast: app.settingsToast)
-                        .help(L10n.text("授权完全磁盘访问以索引桌面、文稿与下载"))
-                }
+            SettingsEditableListSubpage(title: L10n.text("包含的文件夹"), emptyText: L10n.text("尚未添加搜索目录"),
+                                        folderList: true, items: $app.settings.fileScopes,
+                                        addTitle: L10n.text("选择文件夹…")) {
+                await ToolService.chooseLauncherSearchFolder()?.path
+            }.settingsHighlightTarget("settings-searchIncludedFolders", router: app.settingsRouter)
+            SettingsEditableListSubpage(title: L10n.text("忽略规则"), emptyText: L10n.text("暂无排除项"),
+                                        items: $app.settings.excludedDirectories,
+                                        respectsGitignore: $app.settings.respectsGitignore,
+                                        addTitle: L10n.text("选择文件夹…")) {
+                guard let path = await ToolService.chooseLauncherSearchFolder()?.path else { return nil }
+                return (path as NSString).abbreviatingWithTildeInPath
+            }.settingsHighlightTarget("settings-searchExcludedDirectories", router: app.settingsRouter)
 
-                SettingsSection(NSLocalizedString("本地索引", comment: "")) {
-                    HStack(spacing: SettingsMetrics.rowSpacing) {
-                        Text(L10n.text(didTriggerRebuild ? "已触发索引重建" : "重建索引"))
-                        Spacer(minLength: 12)
-                        SettingsButton(L10n.text("重建索引")) {
-                            app.onRebuildFileIndex?()
-                            didTriggerRebuild = true
-                        }
-                    }
-                    .settingsHighlightTarget("search-rebuild-index", router: app.settingsRouter)
-                }
-
-                SettingsSection(NSLocalizedString("搜索范围", comment: "")) {
-                    SettingsNavigationRow(
-                        NSLocalizedString("包含的文件夹", comment: ""),
-                        value: String(format: NSLocalizedString("%d 个文件夹", comment: ""), app.settings.fileScopes.count)
-                    ) {
-                        app.settingsRouter.extensionPath.append(.searchIncludedFolders)
-                    }
-                    .accessibilityIdentifier("settings-searchIncludedFolders")
-                    SettingsNavigationRow(
-                        NSLocalizedString("忽略规则", comment: ""),
-                        value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.excludedDirectories.count)
-                    ) {
-                        app.settingsRouter.extensionPath.append(.searchExcludedDirectories)
-                    }
-                    .accessibilityIdentifier("settings-searchExcludedDirectories")
-                    Toggle(NSLocalizedString("遵循 .gitignore 与 .ignore", comment: ""), isOn: $app.settings.respectsGitignore)
-                        .settingsHighlightTarget("search-respect-gitignore", router: app.settingsRouter)
-                }
-
-                SettingsSection(NSLocalizedString("文件夹导航", comment: "")) {
-                    LabeledContent(NSLocalizedString("输入框为空时按退格键", comment: "")) {
-                        SettingsChoice(selection: $app.preferences.folderBackspaceBehavior, options: [
-                            (FolderBackspaceBehavior.parent, NSLocalizedString("返回上一层", comment: "")),
-                            (FolderBackspaceBehavior.exitNavigation, NSLocalizedString("退出文件夹导航", comment: ""))
-                        ]).fixedSize()
-                    }
+            DSFormCardBlock(heading: NSLocalizedString("文件夹导航", comment: "")) {
+                DSCell(title: NSLocalizedString("输入框为空时按退格键", comment: "")) {
+                    DSSelect(selection: $app.preferences.folderBackspaceBehavior, options: [
+                        (FolderBackspaceBehavior.parent, NSLocalizedString("返回上一层", comment: "")),
+                        (FolderBackspaceBehavior.exitNavigation, NSLocalizedString("退出文件夹导航", comment: ""))
+                    ]).fixedSize()
                 }
             }
         }
+    }
+}
+
+struct FileIndexStatusRow: View {
+    let status: LocalFileIndex.BuildStatus
+    let rebuild: () -> Void
+
+    var cancel: () -> Void = {}
+    @State private var cancelling = false
+
+    var body: some View {
+        DSActivitySnapshot(value: status, busy: status.isIndexing, fallback: .idle) { sample, visible in
+            let idle = L10n.text("重建索引")
+            let active = L10n.text("取消重建")
+            HStack(spacing: DSSpacing.sm) {
+                DSLabel(visible ? L10n.text("正在重建") : idle)
+                    .dsTextStyle(.cellTitle, color: DSColor.Text.primary).fixedSize()
+                    .contentTransition(.opacity)
+                ZStack(alignment: .leading) {
+                    if case .completed(_, let date) = sample {
+                        DSLastActivityTime(date: date)
+                    }
+                    if case .indexing(_, let fraction) = sample {
+                        DSProgressBar(fraction: fraction).frame(width: DSSizing.shortcutColumn)
+                            .accessibilityLabel(L10n.text("正在重建"))
+                    }
+                }
+                Spacer(minLength: DSSpacing.none)
+                // Never turn a delayed first click into Cancel, or a dwell
+                // click after completion into an unintended new rebuild.
+                DSButton(title: visible ? active : idle, alternateTitle: visible ? idle : active,
+                         locked: cancelling || visible != status.isIndexing) {
+                    guard !cancelling, visible == status.isIndexing else { return }
+                    if visible {
+                        cancelling = true
+                        cancel()
+                    } else {
+                        rebuild()
+                    }
+                }
+                .fixedSize().contentTransition(.opacity)
+            }
+            .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+            .frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
+            .dsActivityFade(visible)
+        }
+        .onChange(of: status.isIndexing) { _, busy in if !busy { cancelling = false } }
     }
 }
 
@@ -70,58 +117,52 @@ struct CalculatorSettingsView: View {
     @Bindable var app: AppModel
 
     var body: some View {
-        SettingsPageScaffold(tab: .calculator) {
-            SettingsForm {
-                SettingsSection(L10n.text("指令与快捷键")) {
-                    ForEach(PanelCommand.calculations) { panel in
-                        PanelShortcutRow(app: app, panel: panel)
-                    }
+        let ids = PanelCommand.calculations.map(\.id)
+        LauncherCatalogPage(app: app, tab: .calculator, commands: ids) {
+            LauncherCatalogCommands(app: app, ids: ids, followsHero: true)
+            DSFormCardBlock(heading: NSLocalizedString("换算默认值", comment: "")) {
+                DSCell(title: NSLocalizedString("默认目标时区", comment: "")) {
+                    FeatureChoice(selection: $app.preferences.defaultTimeZoneIdentifier,
+                                   options: Self.timeZoneOptions,
+                                   searchable: true,
+                                   searchPlaceholder: NSLocalizedString("搜索时区…", comment: ""),
+                                   searchKeywords: Self.timeZoneSearchKeywords).fixedSize()
                 }
+                .settingsHighlightTarget("search-defaults", router: app.settingsRouter)
 
-                SettingsSection(NSLocalizedString("换算默认值", comment: "")) {
-                    LabeledContent(NSLocalizedString("默认目标时区", comment: "")) {
-                        SettingsChoice(selection: $app.preferences.defaultTimeZoneIdentifier,
-                                       options: Self.timeZoneOptions,
-                                       searchable: true,
-                                       searchPlaceholder: NSLocalizedString("搜索时区…", comment: ""),
-                                       searchKeywords: Self.timeZoneSearchKeywords).fixedSize()
-                    }
-                    .settingsHighlightTarget("search-defaults", router: app.settingsRouter)
-
-                    LabeledContent(NSLocalizedString("默认目标货币", comment: "")) {
-                        SettingsChoice(selection: $app.preferences.defaultCurrencyCode,
-                                       options: Self.currencyOptions,
-                                       searchable: true,
-                                       searchPlaceholder: NSLocalizedString("搜索货币…", comment: ""),
-                                       searchKeywords: Self.currencySearchKeywords).fixedSize()
-                    }
-                    .settingsHighlightTarget("search-currency", router: app.settingsRouter)
+                DSCell(title: NSLocalizedString("默认目标货币", comment: "")) {
+                    FeatureChoice(selection: $app.preferences.defaultCurrencyCode,
+                                   options: Self.currencyOptions,
+                                   searchable: true,
+                                   searchPlaceholder: NSLocalizedString("搜索货币…", comment: ""),
+                                   searchKeywords: Self.currencySearchKeywords).fixedSize()
                 }
+                .settingsHighlightTarget("search-currency", router: app.settingsRouter)
+            }
 
-                SettingsSection(NSLocalizedString("计算与换算", comment: "")) {
-                    Toggle(NSLocalizedString("数字千分位分隔", comment: ""), isOn: $app.preferences.useNumberGroupingSeparator)
-                        .settingsHighlightTarget("search-number-format", router: app.settingsRouter)
-                    LabeledContent(NSLocalizedString("历史保留时间", comment: "")) {
-                        HStack(spacing: 12) {
-                            SettingsChoice(selection: $app.settings.calculatorHistoryRetention, options: [
-                                (CalculatorHistoryRetention.oneDay, NSLocalizedString("1 天", comment: "")),
-                                (CalculatorHistoryRetention.sevenDays, NSLocalizedString("7 天", comment: "")),
-                                (CalculatorHistoryRetention.thirtyDays, NSLocalizedString("30 天", comment: "")),
-                                (CalculatorHistoryRetention.ninetyDays, NSLocalizedString("90 天", comment: "")),
-                                (CalculatorHistoryRetention.unlimited, NSLocalizedString("不限时间", comment: ""))
-                            ]).fixedSize()
-                            SettingsButton(L10n.text("清空")) {
-                                do {
-                                    try app.clearCalculatorHistory()
-                                    app.settingsToast.showSuccess(NSLocalizedString("已清空计算与换算历史", comment: ""))
-                                } catch {
-                                    app.settingsToast.showError(NSLocalizedString("无法清空计算与换算历史", comment: ""))
-                                }
+            DSFormCardBlock(heading: NSLocalizedString("计算与换算", comment: "")) {
+                FeatureSwitchRow(title: NSLocalizedString("数字千分位分隔", comment: ""), isOn: $app.preferences.useNumberGroupingSeparator)
+                    .settingsHighlightTarget("search-number-format", router: app.settingsRouter)
+                DSCell(title: NSLocalizedString("历史保留时间", comment: "")) {
+                    HStack(spacing: DSSpacing.md) {
+                        DSSelect(selection: $app.settings.calculatorHistoryRetention, options: [
+                            (CalculatorHistoryRetention.oneDay, NSLocalizedString("1 天", comment: "")),
+                            (CalculatorHistoryRetention.sevenDays, NSLocalizedString("7 天", comment: "")),
+                            (CalculatorHistoryRetention.thirtyDays, NSLocalizedString("30 天", comment: "")),
+                            (CalculatorHistoryRetention.ninetyDays, NSLocalizedString("90 天", comment: "")),
+                            (CalculatorHistoryRetention.unlimited, NSLocalizedString("不限时间", comment: ""))
+                        ]).fixedSize()
+                        DSButton(title: L10n.text("清空")) {
+                            do {
+                                try app.clearCalculatorHistory()
+                                app.settingsToast.showSuccess(NSLocalizedString("已清空计算与换算历史", comment: ""))
+                            } catch {
+                                app.settingsToast.showError(NSLocalizedString("无法清空计算与换算历史", comment: ""))
                             }
                         }
                     }
-                    .settingsHighlightTarget("calculator-history-retention", router: app.settingsRouter)
                 }
+                .settingsHighlightTarget("calculator-history-retention", router: app.settingsRouter)
             }
         }
     }
@@ -185,6 +226,11 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
         return [
             SettingsSearchItem(
+                id: "file-search-enabled", title: L10n.text("启用文件搜索"), breadcrumb: crumb,
+                iconAsset: iconAsset, keywords: ["file search"],
+                destination: .extensionModule(.search, highlightID: "file-search-enabled")
+            ),
+            SettingsSearchItem(
                 id: "search-root-files",
                 title: L10n.text("在主搜索中显示文件结果"),
                 breadcrumb: crumb,
@@ -206,7 +252,7 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
                 keywords: ["搜索范围", "文件夹", "folder", "scope", "file"],
-                destination: .extensionPath([.module(.search), .searchIncludedFolders])
+                destination: .extensionModule(.search, highlightID: "settings-searchIncludedFolders")
             ),
             SettingsSearchItem(
                 id: "search-excluded",
@@ -214,7 +260,7 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
                 keywords: ["排除", "目录", "忽略", "通配符", "exclude", "ignore", "glob", "pattern"],
-                destination: .extensionPath([.module(.search), .searchExcludedDirectories])
+                destination: .extensionModule(.search, highlightID: "settings-searchExcludedDirectories")
             ),
             SettingsSearchItem(
                 id: "search-respect-gitignore",
@@ -274,11 +320,16 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
                 await ToolService.chooseLauncherSearchFolder()?.path
             })
         case .searchExcludedDirectories:
-            return AnyView(SearchIgnorePatternsSubpage(
+            return AnyView(SettingsEditableListSubpage(
+                title: L10n.text("忽略规则"),
+                emptyText: L10n.text("暂无排除项"),
                 items: $app.settings.excludedDirectories,
                 respectsGitignore: $app.settings.respectsGitignore,
                 onBack: onBack
-            ))
+            ) {
+                guard let path = await ToolService.chooseLauncherSearchFolder()?.path else { return nil }
+                return (path as NSString).abbreviatingWithTildeInPath
+            })
         default:
             return nil
         }
@@ -289,92 +340,6 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
         case .searchIncludedFolders: return L10n.text("包含的文件夹")
         case .searchExcludedDirectories: return L10n.text("忽略规则")
         default: return nil
-        }
-    }
-}
-
-private struct SearchIgnorePatternsSubpage: View {
-    @Binding var items: [String]
-    @Binding var respectsGitignore: Bool
-    let onBack: () -> Void
-
-    @State private var choosing = false
-    @State private var pendingRemoval: String?
-    @State private var confirmingRemoval = false
-    @Environment(SettingsToastModel.self) private var settingsToast: SettingsToastModel?
-
-    var body: some View {
-        let title = L10n.text("忽略规则")
-        SettingsPageScaffold {
-            SettingsSubpageHeader(title: title, onBack: onBack)
-        } content: {
-            SettingsForm {
-                Section {
-                    Toggle(NSLocalizedString("遵循 .gitignore 与 .ignore", comment: ""), isOn: $respectsGitignore)
-                }
-
-                Section {
-                    SettingsListAddRow(NSLocalizedString("选择文件夹…", comment: ""), isDisabled: choosing) {
-                        pickFolder()
-                    }
-                    if items.isEmpty {
-                        Text(L10n.text("暂无排除项"))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .disabled(choosing)
-                    } else {
-                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                            HStack(spacing: 12) {
-                                Text(item)
-                                    .fileNameLineLimit(1)
-                                    .help(item)
-                                    .textSelection(.enabled)
-                                Spacer(minLength: 12)
-                                SettingsIconButton(systemImage: "trash") {
-                                    pendingRemoval = item
-                                    confirmingRemoval = true
-                                }
-                                .settingsTrailingIcon()
-                                .help(NSLocalizedString("删除", comment: ""))
-                                .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + item)
-                            }
-                            .disabled(choosing)
-                        }
-                    }
-                } header: {
-                    SettingsListHeader(title: title) {
-                        if items != AppSettings.defaultExcludedDirectories {
-                            SettingsButton(NSLocalizedString("恢复默认", comment: "")) {
-                                items = AppSettings.defaultExcludedDirectories
-                                settingsToast?.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
-                            }
-                            .disabled(choosing)
-                        }
-                    }
-                }
-            }
-        }
-        .appDialog(NSLocalizedString("删除这一项？", comment: ""), isPresented: $confirmingRemoval,
-                   message: pendingRemoval ?? "",
-                   buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")]) { response in
-            if response == 0, let item = pendingRemoval {
-                items.removeAll { $0 == item }
-                settingsToast?.showSuccess(NSLocalizedString("已删除", comment: ""))
-            }
-            pendingRemoval = nil
-        }
-    }
-
-    private func pickFolder() {
-        choosing = true
-        Task { @MainActor in
-            defer { choosing = false }
-            guard let rawPath = await ToolService.chooseLauncherSearchFolder()?.path else { return }
-            let abbreviated = (rawPath as NSString).abbreviatingWithTildeInPath
-            if items.contains(abbreviated) {
-                settingsToast?.show(NSLocalizedString("该项已存在", comment: ""), kind: .warning)
-                return
-            }
-            items.append(abbreviated)
         }
     }
 }

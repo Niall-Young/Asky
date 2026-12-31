@@ -11,24 +11,33 @@ struct UsageSettingsView: View {
     @State private var revision = 0
     @State private var period = UsagePeriod.all
     @State private var page = 0
+    @State private var metric = UsageSnapshot.Activity.total
 
     var body: some View {
-        let snapshot = records.map { UsageSnapshot(records: $0, period: period, page: page) }
+        let snapshot = records.map { UsageSnapshot(records: $0, period: period, page: page, activity: metric) }
         SettingsPageScaffold(tab: .usage, share: snapshot.map { value in
             { ChatShareWindowController.shared.show(usage: value, colorScheme: scheme) }
         }) {
             SettingsPageScrollView {
-                if failed {
-                    HStack {
-                        Text(L10n.text("无法读取使用情况"))
-                        Spacer()
-                        SettingsButton(L10n.text("重试")) { revision += 1 }
+                let layout = snapshot ?? UsageSnapshot(records: [], period: period, page: page, activity: metric)
+                VStack(spacing: DSSpacing.sectionGap) {
+                    summary(layout)
+                    activity(layout)
+                }
+                .opacity(snapshot == nil ? 0 : 1)
+                .allowsHitTesting(snapshot != nil).accessibilityHidden(snapshot == nil)
+                .overlay(alignment: .top) {
+                    DSActivitySlot(busy: snapshot == nil && !failed)
+                    if failed {
+                        DSFormCardBlock {
+                            DSCell(title: L10n.text("无法读取使用情况")) {
+                                DSButton(title: L10n.text("重试")) {
+                                    failed = false
+                                    revision += 1
+                                }
+                            }
+                        }
                     }
-                } else if let snapshot {
-                    summary(snapshot)
-                    activity(snapshot)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity)
                 }
             }
         }
@@ -53,98 +62,99 @@ struct UsageSettingsView: View {
     }
 
     private func summary(_ snapshot: UsageSnapshot) -> some View {
-        VStack(spacing: SettingsMetrics.sectionHeaderSpacing) {
-            HStack(spacing: 10) {
-                heading(L10n.text("使用统计"))
-                Spacer()
-                SettingsChoice(selection: $period, options: UsagePeriod.allCases.map { ($0, $0.title) })
-                    .fixedSize()
+        let numbers = UsageNumbers(snapshot: snapshot)
+        let periods = UsagePeriod.allCases
+        let activities = UsageSnapshot.Activity.allCases
+        return DSMetricOverviewBlock(
+            title: L10n.text("使用统计"),
+            period: Binding(get: { period.title }, set: { title in
+                if let value = periods.first(where: { $0.title == title }) { period = value }
+            }),
+            periods: periods.map(\.title),
+            tab: Binding(get: { metric.title }, set: { title in
+                if let value = activities.first(where: { $0.title == title }) { metric = value }
+            }),
+            tabs: activities.map(\.title),
+            metrics: numbers.values.map { .init(title: $0.label, value: $0.count.display) }
+        )
+        // The overview renders compact numbers. Keep the exact values accessible
+        // and attach hover targets to the card only, leaving both controls live.
+        .overlay(alignment: .bottom) {
+            HStack(spacing: DSSpacing.none) {
+                ForEach(numbers.values, id: \.label) { entry in
+                    DSColor.Border.none
+                        .modifier(UsageCountTooltip(label: entry.label,
+                            exact: entry.count.display == entry.count.exact ? nil : entry.count.exact))
+                }
             }
-            UsageNumbers(snapshot: snapshot)
-                .padding(.vertical, 18)
-                .settingsCardSurface()
+            .frame(height: DSSizing.metricHeight)
+        }
+        .accessibilityRepresentation {
+            VStack {
+                DSSelect(selection: $period, options: periods.map { ($0, $0.title) })
+                DSSegmentedControl(selection: $metric, options: activities.map { ($0, $0.title) })
+                numbers
+            }
         }
     }
 
     private func activity(_ snapshot: UsageSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
-            heading(L10n.text("每日使用量"))
-            VStack(spacing: 12) {
+        DSFormCardBlock(heading: snapshot.activityHeading) {
+            VStack(spacing: DSSpacing.md) {
                 UsageGrid(snapshot: snapshot)
-                HStack(spacing: 4) {
-                    Button { page += 1 } label: {
-                        Image(mingCute: "chevron.left", size: SettingsMetrics.rowActionGlyphSize)
-                            .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
-                            .foregroundStyle(ThemeColor.kIconSubtle)
-                            .contentShape(Rectangle())
-                    }
-                        .buttonStyle(.pressScale)
+                HStack(spacing: DSSpacing.xs) {
+                    DSButton(title: L10n.text("前 20 周"), style: .iconOnly, icon: "chevron.left") { page += 1 }
                         .disabled(!snapshot.canGoBack)
-                        .opacity(snapshot.canGoBack ? 1 : 0.35)
-                        .accessibilityLabel(L10n.text("前 20 周"))
-                    SettingsIconButton(systemImage: "chevron.right") { page -= 1 }
+                    DSButton(title: L10n.text("后 20 周"), style: .iconOnly, icon: "chevron.right") { page -= 1 }
                         .disabled(page == 0)
-                        .opacity(page > 0 ? 1 : 0.35)
-                        .accessibilityLabel(L10n.text("后 20 周"))
-                    Text(snapshot.range).lineLimit(1).minimumScaleFactor(0.75)
+                    DSLabel(snapshot.range).dsTextStyle(.subheadline, color: DSColor.Text.secondary)
+                        .lineLimit(1)
                     Spacer()
                     UsageLegend()
                 }
-                .font(.system(size: 12))
-                .foregroundStyle(ThemeColor.kTextSubtle)
             }
-            .padding(SettingsMetrics.rowHorizontalPadding)
-            .settingsCardSurface()
+            .padding(DSSpacing.lg)
         }
     }
+}
 
-    private func heading(_ text: String) -> some View {
-        SettingsSectionTitle(text)
-            .padding(.leading, SettingsMetrics.rowHorizontalPadding)
+extension UsageSnapshot {
+    var activityHeading: String {
+        switch activity {
+        case .total: L10n.text("每日使用量")
+        case .launcher: L10n.text("启动器呼出次数")
+        case .questions: L10n.text("AI 提问次数")
+        }
     }
 }
 
 struct UsageNumbers: View {
-    static let countFont = DINish.bold(42)
-
-    @Environment(\.colorScheme) private var scheme
+    static let countFont = DSTypography.Token.metricValue.font
     let snapshot: UsageSnapshot
-    var interactive = true
 
-    var body: some View {
-        HStack(spacing: 0) {
-            number(L10n.text("启动器呼出次数"), snapshot.launches)
-            Divider()
-            number(L10n.text("AI 提问次数"), snapshot.questions)
-            Divider()
-            number(L10n.text("活跃天数"), snapshot.activeDays)
-        }
-        .fixedSize(horizontal: false, vertical: true)
+    var values: [(label: String, count: UsageCount)] {
+        [(L10n.text("启动器呼出次数"), UsageCount(snapshot.launches)),
+         (L10n.text("AI 提问次数"), UsageCount(snapshot.questions)),
+         (L10n.text("活跃天数"), UsageCount(snapshot.activeDays))]
     }
 
-    private func number(_ label: String, _ value: Int) -> some View {
-        let ink = ThemeColor.kText.color(for: scheme)
-        let count = UsageCount(value)
-        return VStack(spacing: 6) {
-            Text(label)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .minimumScaleFactor(0.75)
-            Text(verbatim: count.display)
-                .font(Font(Self.countFont))
-                .monospacedDigit()
+    var body: some View {
+        HStack(spacing: DSSpacing.none) {
+            ForEach(values, id: \.label) { entry in
+                if entry.label != values.first?.label { Divider() }
+                VStack(spacing: DSSpacing.xs) {
+                    DSLabel(entry.label).dsTextStyle(.caption, color: DSColor.Text.tertiary)
+                    DSLabel(entry.count.display).dsTextStyle(.metricValue)
+                        .monospacedDigit().minimumScaleFactor(0.6)
+                }
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .allowsTightening(true)
-                .foregroundStyle(LinearGradient(colors: [ink.opacity(0.57), ink],
-                                                startPoint: .top, endPoint: .bottom))
-                .modifier(UsageCountTooltip(label: label, exact: interactive && count.display != count.exact ? count.exact : nil))
-                .accessibilityLabel(Text(verbatim: count.exact))
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(entry.label)
+                .accessibilityValue(entry.count.exact)
+            }
         }
-        .lineLimit(1)
-        .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -178,14 +188,14 @@ private enum UsagePalette {
 struct UsageLegend: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        HStack(spacing: 4) {
-            Text(L10n.text("少"))
+        HStack(spacing: DSSpacing.xs) {
+            DSLabel(L10n.text("少")).dsTextStyle(.subheadline, color: DSColor.Text.secondary)
             ForEach(0..<5) { level in
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                DSRadius.shape(DSRadius.xs)
                     .fill(UsagePalette.color(level, scheme: scheme))
                     .frame(width: 11, height: 11)
             }
-            Text(L10n.text("多"))
+            DSLabel(L10n.text("多")).dsTextStyle(.subheadline, color: DSColor.Text.secondary)
         }
     }
 }
@@ -196,22 +206,21 @@ struct UsageGrid: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: DSSpacing.sm) {
             GeometryReader { proxy in
                 let pitch = proxy.size.width / CGFloat(UsageSnapshot.weeks)
                 ForEach(0..<UsageSnapshot.weeks, id: \.self) { week in
                     let date = snapshot.days[week * 7].date
                     let start = snapshot.calendar.component(.day, from: date) <= 7
                     if start || (week == 0 && snapshot.calendar.component(.day, from: date) <= 14) {
-                        Text(date.formatted(.dateTime.month(.abbreviated)))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
+                        DSLabel(date.formatted(.dateTime.month(.abbreviated)))
+                            .dsTextStyle(.control, color: DSColor.Text.secondary)
                             .fixedSize()
                             .offset(x: min(CGFloat(week) * pitch, proxy.size.width - 36))
                     }
                 }
             }
-            .frame(height: 15)
+            .frame(height: DSTypography.Token.control.lineHeight)
             GeometryReader { proxy in
                 let pitch = proxy.size.width / CGFloat(UsageSnapshot.weeks)
                 let gap = pitch * 0.20
@@ -224,7 +233,7 @@ struct UsageGrid: View {
                                 if day.date <= snapshot.today {
                                     cell(day, size: size)
                                 } else {
-                                    Color.clear.frame(width: size, height: size)
+                                    DSColor.Border.none.frame(width: size, height: size)
                                 }
                             }
                         }
@@ -237,7 +246,7 @@ struct UsageGrid: View {
     }
 
     @ViewBuilder private func cell(_ day: UsageDay, size: CGFloat) -> some View {
-        let tile = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+        let tile = DSRadius.shape(DSRadius.xs)
             .fill(UsagePalette.color(snapshot.level(day), scheme: scheme))
             .frame(width: size, height: size)
         if interactive {

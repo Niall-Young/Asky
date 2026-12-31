@@ -16,37 +16,31 @@ struct NotepadExtensionSettingsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold(tab: .notepad) {
-            SettingsForm {
-                Section {
-                    Toggle(L10n.text("启用记事本"), isOn: $app.preferences.notepadEnabled)
-                        .accessibilityIdentifier("notepad-enabled-toggle")
-                        .settingsHighlightTarget("notepad-enabled", router: app.settingsRouter)
+        let ids = PanelCommand.notepadCommands.map(\.id)
+        LauncherCatalogPage(app: app, tab: .notepad, commands: ids) {
+            DSFormCardBlock {
+                FeatureSwitchRow(title: L10n.text("启用记事本"), isOn: $app.preferences.notepadEnabled)
+                    .accessibilityIdentifier("notepad-enabled-toggle")
+                    .settingsHighlightTarget("notepad-enabled", router: app.settingsRouter)
 
-                    Toggle(L10n.text("显示菜单栏图标"), isOn: $app.preferences.showNotepadMenuBarIcon)
-                        .disabled(!enabled)
-                        .opacity(enabled ? 1 : 0.5)
-                        .accessibilityIdentifier("notepad-menubar-icon-toggle")
-                        .settingsHighlightTarget("notepad-menubar-icon", router: app.settingsRouter)
-                }
+                FeatureSwitchRow(title: L10n.text("显示菜单栏图标"), isOn: $app.preferences.showNotepadMenuBarIcon)
+                    .disabled(!enabled)
+                    .accessibilityIdentifier("notepad-menubar-icon-toggle")
+                    .settingsHighlightTarget("notepad-menubar-icon", router: app.settingsRouter)
+            }
 
-                SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: enabled) {
-                    ForEach(PanelCommand.notepadCommands) { panel in
-                        PanelShortcutRow(app: app, panel: panel)
+            LauncherCatalogCommands(app: app, ids: ids)
+
+            DSFormCardBlock(heading: L10n.text("笔记数据", table: .notepad)) {
+                DSCell(title: L10n.text("已保存笔记", table: .notepad)) {
+                    DSButton(title: L10n.text("清空")) {
+                        confirmClearAllNotes()
                     }
+                    .accessibilityLabel(L10n.text("清空全部笔记", table: .notepad))
+                    .disabled(noteCount == 0)
+                    .accessibilityIdentifier("notepad-clear-all-button")
                 }
-
-                SettingsSection(L10n.text("笔记数据", table: .notepad)) {
-                    LabeledContent(L10n.text("已保存笔记", table: .notepad)) {
-                        SettingsButton(L10n.text("清空")) {
-                            confirmClearAllNotes()
-                        }
-                        .accessibilityLabel(L10n.text("清空全部笔记", table: .notepad))
-                        .disabled(noteCount == 0)
-                        .accessibilityIdentifier("notepad-clear-all-button")
-                    }
-                    .settingsHighlightTarget("notepad-clear-all", router: app.settingsRouter)
-                }
+                .settingsHighlightTarget("notepad-clear-all", router: app.settingsRouter)
             }
         }
     }

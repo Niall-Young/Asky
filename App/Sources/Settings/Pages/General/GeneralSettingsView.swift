@@ -66,25 +66,25 @@ final class LaunchAtLoginModel {
 struct GeneralSettingsView: View {
     @Bindable var app: AppModel
     var body: some View {
-        SettingsPageScaffold(tab: .general) {
-            SettingsForm {
-                SettingsSection(NSLocalizedString("启动", comment: "")) {
+        ScrollViewReader { proxy in
+            DSSettingsPageTemplate(tab: .general) {
+                DSFormCardBlock(heading: NSLocalizedString("启动", comment: "")) {
+                    LaunchAtLoginRow(app: app, inCard: true)
+                        .settingsHighlightTarget("general-launch", router: app.settingsRouter)
+                    preference(L10n.text("显示菜单栏图标"), $app.preferences.showMenuBarIcon)
+                        .settingsHighlightTarget("general-menu-bar", router: app.settingsRouter)
+                    preference(L10n.text("在 Dock 栏显示"), $app.preferences.showDockIcon)
+                        .settingsHighlightTarget("general-dock", router: app.settingsRouter)
                     GlobalShortcutRow(app: app, slot: .launcher)
                     LauncherInputSourceSetting(selection: $app.preferences.launcherInputSourceID)
                         .settingsHighlightTarget("general-launcher-input-source", router: app.settingsRouter)
                     LauncherPopToRootSetting(selection: $app.preferences.launcherPopToRootBehavior)
                         .settingsHighlightTarget("general-pop-to-root", router: app.settingsRouter)
-                    Toggle(NSLocalizedString("显示菜单栏图标", comment: ""), isOn: $app.preferences.showMenuBarIcon)
-                    .settingsHighlightTarget("general-menu-bar", router: app.settingsRouter)
-                    Toggle(NSLocalizedString("在 Dock 栏显示", comment: ""), isOn: $app.preferences.showDockIcon)
-                    .settingsHighlightTarget("general-dock", router: app.settingsRouter)
-                    LaunchAtLoginRow(app: app)
-                        .settingsHighlightTarget("general-launch", router: app.settingsRouter)
                 }
 
-                SettingsSection(NSLocalizedString("外观", comment: "")) {
-                    LabeledContent(NSLocalizedString("应用主题", comment: "")) {
-                        SettingsChoice(selection: $app.preferences.appearance, options: [
+                DSFormCardBlock(heading: NSLocalizedString("外观", comment: "")) {
+                    DSCell(title: NSLocalizedString("应用主题", comment: "")) {
+                        DSSelect(selection: $app.preferences.appearance, options: [
                             ("system", NSLocalizedString("跟随系统", comment: "")),
                             ("light", NSLocalizedString("浅色", comment: "")),
                             ("dark", NSLocalizedString("深色", comment: ""))
@@ -92,17 +92,17 @@ struct GeneralSettingsView: View {
                     }
                     .settingsHighlightTarget("general-appearance", router: app.settingsRouter)
 
-                    LabeledContent(NSLocalizedString("品牌色", comment: "")) {
+                    DSCell(title: NSLocalizedString("品牌色", comment: "")) {
                         BrandColorPicker(selection: $app.brandColor)
                     }
                     .settingsHighlightTarget("general-brand", router: app.settingsRouter)
                     if SurfaceCompatibility.supportsLiquidGlass {
-                        Toggle(NSLocalizedString("液态玻璃", comment: ""), isOn: $app.preferences.liquidGlass)
+                        preference(L10n.text("液态玻璃"), $app.preferences.liquidGlass)
                     }
                     LauncherWindowModeSetting(selection: $app.preferences.launcherWindowMode)
                         .settingsHighlightTarget("general-window-mode", router: app.settingsRouter)
-                    LabeledContent(NSLocalizedString("应用语言", comment: "")) {
-                        SettingsChoice(selection: Binding(
+                    DSCell(title: NSLocalizedString("应用语言", comment: "")) {
+                        DSSelect(selection: Binding(
                             get: { app.preferences.language },
                             set: { language in
                                 app.preferences.language = language
@@ -126,37 +126,50 @@ struct GeneralSettingsView: View {
                 }
 
                 if !app.commandLinkGrants.labels.isEmpty {
-                    SettingsSection(L10n.text("已允许的深层链接")) {
+                    DSFormCardBlock(heading: L10n.text("已允许的深层链接"), inset: DSSpacing.cardRowHorizontalPadding) {
                         ForEach(app.commandLinkGrants.labels.keys.sorted(), id: \.self) { key in
-                            LabeledContent {
-                                SettingsButton(L10n.text("撤销授权")) { app.commandLinkGrants.revoke(key) }
-                            } label: {
-                                Text(app.commandLinkGrants.labels[key] ?? "").fileNameLineLimit(2)
-                            }
+                            let title = app.commandLinkGrants.labels[key] ?? ""
+                            DSCompactListRow(title: title, remove: { app.commandLinkGrants.revoke(key) })
+                                .help(title)
+                                .accessibilityAction(named: Text(L10n.text("撤销授权"))) {
+                                    app.commandLinkGrants.revoke(key)
+                                }
                         }
                     }
                 }
             }
+            .environment(\.settingsScrollProxy, proxy)
         }
+    }
+
+    private func preference(_ title: String, _ value: Binding<Bool>) -> some View {
+        DSCell(title: title) { DSSwitch(title: title, isOn: value) }
     }
 }
 
 struct LaunchAtLoginRow: View {
     let app: AppModel
+    var inCard = false
     private var login: LaunchAtLoginModel { app.settingsLoginItem }
 
     var body: some View {
         // Track the pending value and the system readback in this view's observation scope.
         let enabled = login.isEnabled
-        Toggle(NSLocalizedString("登录时启动", comment: ""), isOn: Binding(
-            get: { enabled },
-            set: { login.setFromSettings($0, toast: app.settingsToast) }
-        ))
-        .toggleStyle(.settingsSwitch)
-        // A failed write can finish before the native switch completes its animation.
-        // Reconcile its thumb with the last settled system value.
-        .id(enabled)
-        .accessibilityIdentifier("settings-launch-at-login")
+        let title = L10n.text("登录时启动")
+        let binding = Binding(get: { enabled }, set: { login.setFromSettings($0, toast: app.settingsToast) })
+        Group {
+            if inCard {
+                DSCell(title: title) {
+                    DSActivitySlot(busy: login.pending != nil)
+                    DSSwitch(title: title, isOn: binding).dsInteractionLocked(login.pending != nil)
+                        .accessibilityIdentifier("settings-launch-at-login")
+                }
+            } else {
+                // Onboarding supplies its own card and insets.
+                Toggle(title, isOn: binding).toggleStyle(.settingsSwitch)
+                    .accessibilityIdentifier("settings-launch-at-login")
+            }
+        }
         .onAppear { login.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             login.refresh()
@@ -192,8 +205,8 @@ private struct LauncherInputSourceSetting: View {
     }
 
     var body: some View {
-        LabeledContent(NSLocalizedString("启动器输入法", comment: "")) {
-            SettingsChoice(selection: $selection, options: options).fixedSize()
+        DSCell(title: NSLocalizedString("启动器输入法", comment: "")) {
+            DSSelect(selection: $selection, options: options).fixedSize()
         }
         .onAppear { sources = KeyboardInputSources.choices() }
         .onReceive(
@@ -220,8 +233,8 @@ private struct LauncherPopToRootSetting: View {
     }
 
     var body: some View {
-        LabeledContent(NSLocalizedString("自动返回首页", comment: "")) {
-            SettingsChoice(selection: $selection, options: options).fixedSize()
+        DSCell(title: NSLocalizedString("自动返回首页", comment: "")) {
+            DSSelect(selection: $selection, options: options).fixedSize()
         }
     }
 }
@@ -230,10 +243,10 @@ private struct LauncherWindowModeSetting: View {
     @Binding var selection: LauncherWindowMode
 
     var body: some View {
-        HStack(alignment: .top, spacing: 24) {
-            Text(NSLocalizedString("窗口模式", comment: ""))
-            Spacer(minLength: 16)
-            HStack(spacing: 14) {
+        HStack(alignment: .top, spacing: DSSpacing.xxl) {
+            DSLabel(L10n.text("窗口模式")).dsTextStyle(.cellTitle)
+            Spacer(minLength: DSSpacing.lg)
+            HStack(spacing: DSSpacing.lg) {
                 LauncherWindowModeCard(mode: .compact, selected: selection == .compact) {
                     selection = .compact
                 }
@@ -242,6 +255,9 @@ private struct LauncherWindowModeSetting: View {
                 }
             }
         }
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+        .padding(.vertical, DSSpacing.md)
+        .dsRowBoundary()
     }
 }
 

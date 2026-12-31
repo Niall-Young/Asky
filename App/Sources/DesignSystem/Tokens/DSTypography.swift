@@ -1,16 +1,16 @@
 import SwiftUI
 
 enum DSTypography {
-    // Move the entire native 12 pt field, including its prompt and insertion point.
-    static let editorOffset: CGFloat = -1
-    // The 13 pt body editor sits half a point below its static label.
+    // Move the entire native 14 pt field, including its prompt and insertion point.
+    static let editorOffset: CGFloat = -1.5
+    // The 14 pt body editor sits half a point below its static label.
     static let aliasEditorOffset: CGFloat = -0.5
 
     static let keySymbol = Font.system(size: 10.5, weight: .medium)
     static let minusSymbol = Font.system(size: 10.5, weight: .semibold)
     static let clearSymbol = Font.system(size: 10, weight: .medium)
     static func specimen(_ index: Int) -> Font {
-        .system(size: [12, 13, 17][min(index, 2)], weight: .medium)
+        .system(size: [12, 14, 17][min(index, 2)], weight: .regular)
     }
     @MainActor static var bodyParagraph: NSParagraphStyle {
         let style = NSMutableParagraphStyle()
@@ -20,26 +20,25 @@ enum DSTypography {
     }
 
     enum Token: String, CaseIterable {
-        case metricValue, heroTitle, pageTitle, sectionHeader, cardTitle, body, cellTitle
+        case metricValue, heroTitle, pageTitle, dialogTitle, sectionHeader, cardTitle, body, cellTitle
         case subheadline, cellSubtitle, compactRow, control, button, tag, caption, kbd, monoCode
 
         var fontSize: CGFloat {
             switch self {
             case .metricValue: 42
-            case .heroTitle: 20
-            case .pageTitle: 16
-            case .cardTitle, .body, .cellTitle: 13
-            default: 12
+            case .dialogTitle: 16
+            case .heroTitle, .pageTitle: 20
+            case .cardTitle, .body, .cellTitle, .compactRow, .control, .button: 14
+            case .sectionHeader, .subheadline, .cellSubtitle, .tag, .caption, .kbd, .monoCode: 12
             }
         }
         var lineHeight: CGFloat { fontSize + 8 }
         @MainActor var font: NSFont {
             switch self {
             case .metricValue: DINish.bold(fontSize)
-            case .heroTitle, .pageTitle, .cardTitle: .systemFont(ofSize: fontSize, weight: .semibold)
-            case .sectionHeader, .control, .button, .tag, .cellTitle, .kbd: .systemFont(ofSize: fontSize, weight: .medium)
+            case .heroTitle, .pageTitle: .systemFont(ofSize: fontSize, weight: .semibold)
             case .monoCode: .monospacedSystemFont(ofSize: fontSize, weight: .regular)
-            default: .systemFont(ofSize: fontSize)
+            default: .systemFont(ofSize: fontSize, weight: .regular)
             }
         }
         @MainActor var naturalFontLineHeight: CGFloat { font.ascender - font.descender + font.leading }

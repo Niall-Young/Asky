@@ -194,7 +194,7 @@ struct CommandLinkDispatcher {
             }
         case .windowRoom:
             guard app.preferences.windowManagementEnabled, let uuid = UUID(uuidString: id),
-                  let room = preferences.windowRoom(id: uuid) else { return nil }
+                  let room = preferences.enabledWindowRoom(id: uuid) else { return nil }
             return Command(room.name, revision: room) {
                 if let restoreRoom { return await restoreRoom(room) }
                 model.executeWindowRoom(row(link.kind.rawValue, id, room.name))
@@ -289,7 +289,7 @@ struct CommandLinkDispatcher {
             }
         case .quicklinkSelection:
             guard let uuid = UUID(uuidString: id),
-                  let item = preferences.quicklinks.first(where: { $0.id == uuid }),
+                  let item = preferences.activeQuicklinks.first(where: { $0.id == uuid }),
                   item.supportsQuery || text.isEmpty else { return nil }
             return Command(item.name, revision: item) {
                 launcher.showCommand(query: "")
@@ -298,7 +298,7 @@ struct CommandLinkDispatcher {
             }
         case .quicklink:
             guard let uuid = UUID(uuidString: id),
-                  let item = preferences.quicklinks.first(where: { $0.id == uuid }),
+                  let item = preferences.activeQuicklinks.first(where: { $0.id == uuid }),
                   item.supportsQuery || text.isEmpty,
                   item.canOpenFromCommandLink
             else { return nil }
@@ -360,7 +360,7 @@ struct CommandLinkDispatcher {
                 return shown(launcher.isVisible)
             }
         case "terminal-entry":
-            guard text.isEmpty else { return nil }
+            guard app.isSearchCommandEnabled("terminal"), text.isEmpty else { return nil }
             return Command(L10n.text("终端指令")) {
                 launcher.showCommand(query: "")
                 model.execute(row("terminal-command", app.settings.terminalCommandKeyword, ""), action: .open)

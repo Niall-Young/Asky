@@ -48,7 +48,8 @@ extension RaycastImport {
 extension ConfigurationBackupService {
     /// Build from the current state at confirmation, so a stale preview cannot roll back intervening edits.
     static func applyRaycast(_ incoming: RaycastImport, mode: ConfigurationImportMode, into app: AppModel,
-                             selection: Set<BackupSection>, beforeCommit: (() throws -> Void)? = nil) throws -> RaycastImport.Result {
+                             selection: Set<BackupSection>, preparedRollback: PreparedRollback? = nil,
+                             beforeCommit: (() throws -> Void)? = nil) throws -> RaycastImport.Result {
         guard !selection.isEmpty, selection.isSubset(of: Set(incoming.counts.keys)) else {
             throw ConfigurationBackupError.invalidValue("sections")
         }
@@ -154,7 +155,7 @@ extension ConfigurationBackupService {
         }
         try ConfigurationBackupCodec.validatePreferences(preferences)
         let encoded = try JSONEncoder().encode(preferences)
-        _ = writeRollbackSnapshotIfPossible(from: app)
+        _ = writeRollbackSnapshotIfPossible(from: app, prepared: preparedRollback)
         try app.store.replaceSettings([(SettingsPreferences.key, String(decoding: encoded, as: UTF8.self))]) {
             if selection.contains(.snippets) { try app.snippetStore.replaceAll(snippets) }
             if selection.contains(.clipboard) {

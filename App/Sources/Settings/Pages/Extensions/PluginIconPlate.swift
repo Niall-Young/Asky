@@ -3,7 +3,7 @@ import SwiftUI
 struct PluginIconPlate: View {
     let customIcon: CGImage?
 
-    private static let side: CGFloat = 28
+    private static let side = DSSizing.cellIconSize
     // The bundled puzzle has a faint drop shadow outside the tile. Exclude it when measuring.
     private static let fallback = NSImage(named: "Plugin").flatMap { visibleArtwork($0, minimumAlpha: 128) }
 

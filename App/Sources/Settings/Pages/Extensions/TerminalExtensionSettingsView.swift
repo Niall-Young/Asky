@@ -1,107 +1,56 @@
 import DirectActions
 import Router
 import SwiftUI
-import Theme
 import ToolService
 
 struct TerminalExtensionSettingsView: View {
     @Bindable var app: AppModel
-    @FocusState private var focus: String?
     @State private var terminals: [LauncherTerminalApplication] = []
-    @State private var workingDirectoryDraft = ""
-    @State private var workingDirectorySaveTask: Task<Void, Never>?
+    @State private var icons: [String: NSImage] = [:]
 
     var body: some View {
-        SettingsPageScaffold(tab: .terminal) {
-            SettingsForm {
-                SettingsSection(NSLocalizedString("终端指令", comment: "")) {
-                    let shortcut = CommandShortcut(app: app, panel: .terminal)
-                    SettingsCommandRow(title: L10n.text("终端指令")) {
-                        CommandIcon(terminalIcon: ToolService.launcherTerminalIcon(selectedTerminal))
-                            .settingsListIcon()
-                        Text(NSLocalizedString("触发指令", comment: "")).settingsRowTitle()
-                    } controls: {
-                        SettingsAliasField(
-                            placeholder: LauncherInputState.defaultTerminalKeyword, accessibilityLabel: L10n.text("触发指令"),
-                            identifier: "terminal-keyword", initialValue: app.settings.terminalCommandKeyword,
-                            width: SettingsMetrics.aliasInputWidth,
-                            focus: $focus, focusValue: "terminal"
-                        ) { raw in
-                            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if let problem = app.commandCoordinator.terminalKeywordProblem(value) {
-                                return .failure(.invalid(problem))
-                            }
-                            app.settings.terminalKeyword = value
-                            return .success(value)
-                        }
-                        shortcut.recorder(app)
-                    }
-                    .settingsHighlightTarget("terminal-keyword", router: app.settingsRouter)
+        let shortcut = CommandShortcut(app: app, panel: .terminal)
+        LauncherCatalogPage(tab: .terminal, router: app.settingsRouter, chords: [shortcut.label]) {
+            DSFormCardBlock {
+                FeatureSwitchRow(title: L10n.text("启用终端"), isOn: $app.preferences.terminalEnabled)
+                    .settingsHighlightTarget("terminal-enabled", router: app.settingsRouter)
+            }
+            DSCommandTableBlock.Module(title: L10n.text("终端指令")) {
+                TerminalCommandRow(app: app, icon: icons[selectedTerminal.rawValue])
+            }
+            .disabled(!app.preferences.terminalEnabled)
+            DSFormCardBlock(heading: L10n.text("终端")) {
+                DSCell(title: L10n.text("执行命令的终端")) {
+                    FeatureChoice(selection: Binding(
+                        get: { app.settings.terminalApplicationID ?? LauncherTerminalApplication.system.rawValue },
+                        set: { app.settings.terminalApplicationID = $0 }),
+                        options: terminalChoices.map { terminal in
+                            let suffix = terminals.contains(terminal) ? "" : L10n.text("（未安装）")
+                            return (terminal.rawValue, terminal.name + suffix)
+                        }, images: icons)
                 }
-                SettingsSection(NSLocalizedString("终端", comment: "")) {
-                    LabeledContent(NSLocalizedString("执行命令的终端", comment: "")) {
-                        SettingsChoice(selection: Binding(
-                            get: { app.settings.terminalApplicationID ?? LauncherTerminalApplication.system.rawValue },
-                            set: { app.settings.terminalApplicationID = $0 }),
-                            options: terminalChoices.map { terminal in
-                                (terminal.rawValue, terminal.name + (terminals.contains(terminal) ? "" : NSLocalizedString("（未安装）", comment: "")))
-                            },
-                            images: Dictionary(uniqueKeysWithValues: terminalChoices.compactMap { terminal in
-                                ToolService.launcherTerminalIcon(terminal).map { (terminal.rawValue, $0) }
-                            }))
-                    }
-                    .settingsHighlightTarget("terminal-settings", router: app.settingsRouter)
-                    LabeledContent(L10n.text("工作目录")) {
-                        PathInput(title: L10n.text("工作目录"), text: $workingDirectoryDraft,
-                                  mode: .workingDirectory, focus: $focus, index: "workingDirectory")
-                            .frame(width: SettingsMetrics.standardInputWidth)
-                            .onSubmit { commitWorkingDirectory() }
-                    }
-                    .settingsHighlightTarget("terminal-directory", router: app.settingsRouter)
+                .settingsHighlightTarget("terminal-settings", router: app.settingsRouter)
+                DSCell(title: L10n.text("工作目录")) {
+                    FeatureDirectoryField(title: L10n.text("工作目录"), value: app.settings.terminalWorkingDirectory,
+                                          mode: .workingDirectory) { app.settings.terminalWorkingDirectory = $0 }
                 }
+                .settingsHighlightTarget("terminal-directory", router: app.settingsRouter)
             }
         }
-        .onAppear {
-            terminals = ToolService.installedLauncherTerminals()
-            workingDirectoryDraft = app.settings.terminalWorkingDirectory
-        }
-        .onDisappear { commitWorkingDirectory() }
-        .onChange(of: workingDirectoryDraft) { _, newValue in
-            guard newValue != app.settings.terminalWorkingDirectory else {
-                workingDirectorySaveTask?.cancel()
-                workingDirectorySaveTask = nil
-                return
-            }
-            workingDirectorySaveTask?.cancel()
-            workingDirectorySaveTask = Task {
-                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
-                commitWorkingDirectory()
-            }
-        }
-        .onChange(of: focus) { oldFocus, newFocus in
-            if oldFocus == "workingDirectory", newFocus != "workingDirectory" {
-                commitWorkingDirectory()
-            }
-        }
-        .onChange(of: app.settings.terminalWorkingDirectory) { _, externalValue in
-            if focus != "workingDirectory", workingDirectoryDraft != externalValue {
-                workingDirectoryDraft = externalValue
-            }
-        }
+        .onAppear(perform: refreshTerminals)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            terminals = ToolService.installedLauncherTerminals()
+            refreshTerminals()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            terminals = ToolService.installedLauncherTerminals()
+            refreshTerminals()
         }
     }
 
-    private func commitWorkingDirectory() {
-        workingDirectorySaveTask?.cancel()
-        workingDirectorySaveTask = nil
-        if app.settings.terminalWorkingDirectory != workingDirectoryDraft {
-            app.settings.terminalWorkingDirectory = workingDirectoryDraft
-        }
+    private func refreshTerminals() {
+        terminals = ToolService.installedLauncherTerminals()
+        icons = Dictionary(uniqueKeysWithValues: terminals.compactMap { terminal in
+            ToolService.launcherTerminalIcon(terminal).map { (terminal.rawValue, $0) }
+        })
     }
 
     private var selectedTerminal: LauncherTerminalApplication {
@@ -113,6 +62,34 @@ struct TerminalExtensionSettingsView: View {
     }
 }
 
+struct TerminalCommandRow: View {
+    let app: AppModel
+    var icon: NSImage?
+
+    var body: some View {
+        LauncherCatalogRow(app: app, title: L10n.text("触发指令"),
+            icon: .settingsPage(SettingsTab.terminal.rawValue),
+            aliasLabel: LauncherInputState.defaultTerminalKeyword,
+            aliasID: "terminal-keyword", alias: app.settings.terminalCommandKeyword,
+            save: { raw in
+                let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let problem = app.commandCoordinator.terminalKeywordProblem(value) {
+                    return .failure(.invalid(problem))
+                }
+                app.settings.terminalKeyword = value
+                return .success(app.settings.terminalCommandKeyword)
+            }, shortcut: .command(CommandShortcut(app: app, panel: .terminal)),
+            visibility: Binding(get: { !app.preferences.disabledSearchCommands.contains("terminal") }, set: { on in
+                if on { app.preferences.disabledSearchCommands.remove("terminal") }
+                else { app.preferences.disabledSearchCommands.insert("terminal") }
+            }), checkID: "search-command-enabled-terminal", editable: app.isSearchCommandEnabled("terminal")) {
+                if let icon { CommandIcon(terminalIcon: icon) }
+                else { SettingsSidebarIcon(tab: .terminal, size: DSSizing.cellIconSize) }
+            }
+            .settingsHighlightTarget("terminal-keyword", router: app.settingsRouter)
+    }
+}
+
 struct TerminalExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.terminal
     let titleKey = "终端"
@@ -121,6 +98,11 @@ struct TerminalExtensionDescriptor: SettingsExtensionDescriptor {
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         [
+            SettingsSearchItem(
+                id: "terminal-enabled", title: L10n.text("启用终端"),
+                breadcrumb: moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb), iconAsset: iconAsset,
+                keywords: ["terminal"], destination: .extensionModule(.terminal, highlightID: "terminal-enabled")
+            ),
             SettingsSearchItem(
                 id: "terminal-settings",
                 title: L10n.text("执行命令的终端"),

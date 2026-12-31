@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 import Contracts
 import Memory
-import Theme
 import ToolService
 
 @MainActor
@@ -45,25 +44,22 @@ private struct MarkdownDocumentHeader: View {
     let reset: (() -> Void)?
 
     var body: some View {
-        HStack(spacing: 4) {
-            Text(file)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(ThemeColor.kText)
+        HStack(spacing: DSSpacing.xs) {
+            DSLabel(file).dsTextStyle(.body)
                 .fileNameLineLimit(1)
             Spacer(minLength: 8)
-            HStack(spacing: 4) {
+            HStack(spacing: DSSpacing.xs) {
                 icon("folder", title: NSLocalizedString("在访达中显示", comment: ""), action: revealInFinder)
                 if let reset {
-                    icon("arrow.counterclockwise", title: NSLocalizedString("恢复默认人设模板", comment: ""), action: reset)
+                    DSResetButton(action: reset)
                 }
             }
-            .settingsTrailingIcon()
         }
-        .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
     }
 
     private func icon(_ image: String, title: String, action: @escaping () -> Void) -> some View {
-        SettingsIconButton(systemImage: image, action: action)
+        DSButton(title: title, style: .iconOnly, icon: image, action: action)
             .help(title)
             .accessibilityLabel(title + " " + file)
     }
@@ -76,7 +72,7 @@ private struct MarkdownEditor: View {
     let accessibilityIdentifier: String
 
     @State private var editorFocused = false
-    @Environment(\.colorScheme) private var scheme
+    @State private var hovered = false
 
     var body: some View {
         SettingsMultilineTextEditor(
@@ -86,11 +82,12 @@ private struct MarkdownEditor: View {
             accessibilityLabel: accessibilityLabel,
             accessibilityIdentifier: accessibilityIdentifier,
             scrollsContent: true,
-            verticalInset: SettingsMetrics.rowVerticalPadding
+            usesDesignSystemBody: true, verticalInset: DSSpacing.sm
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .settingsInputChrome(scheme: scheme, focused: editorFocused, cornerRadius: 12)
+        .clipShape(DSRadius.shape(DSRadius.md))
+        .fieldChrome(focused: editorFocused, hovered: hovered)
+        .onHover { hovered = $0 }
         .task(id: autosave.draft) {
             await autosave.saveAfterDelay()
         }
@@ -151,14 +148,17 @@ private struct PersonalDocumentEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: DSSpacing.sm) {
             MarkdownDocumentHeader(
                 file: soul ? MarkdownMemoryFolder.soulName : MarkdownMemoryFolder.indexName,
                 revealInFinder: {
                     autosave.flush()
                     ToolService.revealInFinder(soul ? app.memory.soulURL : app.memory.indexURL)
                 },
-                reset: soul ? { confirmingReset = true } : nil
+                reset: soul && draft != MarkdownMemoryFolder.defaultSoulTemplate(
+                    style: app.settings.agentPromptStyle.rawValue,
+                    customInstructions: MarkdownMemoryFolder.customInstructions(in: draft)
+                ) ? { confirmingReset = true } : nil
             )
             MarkdownEditor(
                 autosave: autosave,

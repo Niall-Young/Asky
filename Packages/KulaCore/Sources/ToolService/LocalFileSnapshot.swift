@@ -79,9 +79,14 @@ struct SnapshotPinyin: Sendable {
     private(set) var familyIDs: [Int32] = []
     private(set) var numbered: [Int: PinyinCandidate] = [:]
 
-    init(_ snapshot: LocalFileSnapshot) {
+    init(_ snapshot: LocalFileSnapshot, progress: (Double) -> Void = { _ in }) {
         var ids: [String: Int32] = [:]
-        for id in 0..<snapshot.uniqueNameCount where snapshot.nameMasks[id] & LocalFileNameMask.nonASCIIBit != 0 {
+        for id in 0..<snapshot.uniqueNameCount {
+            if id.isMultiple(of: 512) {
+                if Task.isCancelled { return }
+                progress(Double(id) / Double(snapshot.uniqueNameCount))
+            }
+            guard snapshot.nameMasks[id] & LocalFileNameMask.nonASCIIBit != 0 else { continue }
             if Task.isCancelled { return }
             let utf8 = snapshot.nameUTF8(forNameID: id)
             let name = String(decoding: utf8, as: UTF8.self)
@@ -403,6 +408,7 @@ enum LocalFileCrawler {
             var hasIgnore = false
 
             while true {
+                guard !Task.isCancelled else { return nil }
                 let count = getattrlistbulk(fd, &req, buffer.baseAddress!, buffer.count, 0)
                 if count < 0, errno == EINTR { continue }
                 guard count >= 0 else { return nil }
@@ -515,7 +521,8 @@ enum LocalFileCrawler {
     }
 
     /// Crawls `policy.roots` in breadth-first order and writes an atomic `LocalFileSnapshot` binary file.
-    static func buildSnapshotFile(policy: LocalFileCrawlPolicy, outputURL: URL) -> Bool {
+    static func buildSnapshotFile(policy: LocalFileCrawlPolicy, outputURL: URL,
+                                  scanned: (Int) -> Void = { _ in }) -> Bool {
         guard !Task.isCancelled else { return false }
         let startEventID = FSEventsGetCurrentEventId()
         let builtAt = Date().timeIntervalSinceReferenceDate
@@ -603,6 +610,11 @@ enum LocalFileCrawler {
                 if child.isDirectory { flags |= (1 << 30) }
                 if child.isTraverseableDirectory { flags |= (1 << 31) }
                 let entryIndex = startIdx + offset
+                let count = entryIndex - policy.roots.count
+                if count > 0 && count.isMultiple(of: 256) {
+                    scanned(count)
+                    guard !Task.isCancelled else { return false }
+                }
                 entries.append(RawEntry(
                     parentIndex: UInt32(current.index),
                     nameAndFlags: flags,
@@ -618,6 +630,7 @@ enum LocalFileCrawler {
         }
 
         guard !Task.isCancelled else { return false }
+        scanned(entries.count - policy.roots.count)
         return LocalFileSnapshot.write(
             to: outputURL,
             configFingerprint: policy.configFingerprint,

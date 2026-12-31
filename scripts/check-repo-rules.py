@@ -380,7 +380,7 @@ def _settings_cell_hover_errors(rel: str, code: str) -> list[str]:
     if not re.search(r'hover|buttonStyle', code, re.I):
         return []
     grouped = _find_brace_block_spans(code, (
-        re.compile(r'\b(?:SettingsDialogCard|SettingsCardRow|SettingsForm|Section)\b\s*(?=[({])'),
+        re.compile(r'\b(?:DSFormCardBlock|DSSectionCard|SettingsDialogCard|SettingsCardRow|SettingsForm|Section)\b\s*(?=[({])'),
         re.compile(r'\bfunc\s+settingsCardRow\b'),
         re.compile(r'\bstruct\s+(?!\w*(?:Menu|Sidebar))\w+Row\b[^{]*:\s*View\b'),
     ))
@@ -1226,14 +1226,14 @@ def check_window_and_dialog_invariants(root: Path) -> list[str]:
                 'App/Sources/AppDialogPresenter.swift: [E18] confirmation dialogs (AppDialogCard) must not include a top-right close button'
             )
 
-    settings_dialog = app_sources / 'Settings/Components/SettingsDialog.swift'
+    settings_dialog = app_sources / 'DesignSystem/Blocks/DSSettingsDialogTemplate.swift'
     if settings_dialog.exists():
         src = strip_swift_line_comments(settings_dialog.read_text(encoding='utf-8'))
-        for _, body, start in _find_type_body(src, re.compile(r'\bstruct\s+SettingsDialogSurface\s*:[^{]*\{')):
+        for _, body, start in _find_type_body(src, re.compile(r'\bstruct\s+SettingsDialogBackground\s*:[^{]*\{')):
             if re.search(r'\.solidWindowBackground\([^)]*\)\s*\.shadow\s*\(', body, re.S):
                 line = src.count('\n', 0, start) + 1
                 errors.append(
-                    f'App/Sources/Settings/Components/SettingsDialog.swift:{line}: [E18] apply .shadow(...) on the background shape fill, '
+                    f'App/Sources/DesignSystem/Blocks/DSSettingsDialogTemplate.swift:{line}: [E18] apply .shadow(...) on the background shape fill, '
                     'never directly on content after .solidWindowBackground(...)'
                 )
 
@@ -3150,7 +3150,8 @@ _FADE_CONTRACTS = {
     'Launcher/QuicklinkForm.swift': {'QuicklinkEditor': ('LauncherEditorColumns{',)},
     'Launcher/QuickActionForm.swift': {'QuickActionEditor': ('LauncherEditorColumns{',)},
     'Settings/Components/SettingsForm.swift': {
-        'SettingsScrollView': ('.settingsScrollContent(fade:$fade,header:topInset)', '.scrollEdgeFade(fade)'),
+        'SettingsScrollView': ('.settingsScrollContent(fade:$fade,header:topInset)',
+                               '.scrollEdgeFade(fade)'),
         'LegacyFormScrollProbe': ('installAskyFadingViewport(header:header,fadesBottom:header==0)',),
         'SettingsForm': ('.background(LegacyFormScrollProbe())',),
     },
@@ -3183,7 +3184,8 @@ _FADE_CONTRACTS = {
         'ScrollEdgeFade': ('ScrollEdgeFadeCurve.topHeaderStops(', 'ScrollEdgeFadeCurve.bottomFooterStops(',
                            'blurSpec.topMaxRadius=min(', 'blurSpec.bottomMaxRadius=min(',
                            'iftopProgress>0', 'iffadesBottom&&bottomProgress>0',
-                           'clearEnd:min(end,blurSpec.topFadeEnd*0.06)', 'compact:compact,fadesBottom:fadesBottom)'),
+                           'clearEnd:min(end,blurSpec.topFadeEnd*0.06)',
+                           'compact:compact,fadesBottom:fadesBottom)'),
         'ScrollEdgeBlurOverlay': ('layer.filters=[filter]', 'ScrollEdgeFadeCurve.blurWeight(',
                                   'configureEdge(backdrop:&topBackdrop', 'configureEdge(backdrop:&bottomBackdrop'),
         'ScrollViewportMetrics': ('ScrollEdgeFade(frame:',),
@@ -3363,7 +3365,7 @@ _FEEDBACK_STATE = re.compile(
     r'notFound|unknown|status|problem|validation|loginItemSettingsButton|needsAuthorization', re.I)
 _FEEDBACK_SCOPE = re.compile(
     r'\b(?P<layout>VStack|LazyVStack|HStack|ZStack|Section|SettingsForm|SettingsDialogCard|'
-    r'SettingsCardRow|SettingsCommandRow|SettingsRowLabel|SettingsDialogScaffold|overlay|background)'
+    r'SettingsCardRow|SettingsCommandRow|SettingsRowLabel|DSSettingsDialogTemplate|DSSectionCard|DSFormCardBlock|overlay|background)'
     r'\s*(?:\([^{}]*?\)\s*)?\{|\bif\s+(?P<condition>[^{}]+?)\s*\{|'
     r'\bstruct\s+\w*(?P<row>Row|Cell)\b[^{}]*\{|[{}]')
 _FEEDBACK_VIEW = re.compile(r'\b(?:Text|Label|(?:Settings)?Button|SettingsRowLabel|errorLabel)\s*\(')
@@ -3429,7 +3431,7 @@ def check_settings_cell_feedback(root: Path) -> list[str]:
                 if (_FEEDBACK_STATE.search(condition) and _FEEDBACK_VIEW.search(content)
                         or re.search(r'^\s*Text\s*\([^{}]*?\.(?:kWarning|kTextNegative|red)\b', content)):
                     findings.add(match.start())
-            if layout in ('VStack', 'LazyVStack', 'Section', 'SettingsDialogCard', 'SettingsCardRow'):
+            if layout in ('VStack', 'LazyVStack', 'Section', 'DSSectionCard', 'DSFormCardBlock', 'SettingsDialogCard', 'SettingsCardRow'):
                 span = _extract_brace_block(code, match.end() - 1)
                 if span:
                     # Also catch switch branches that do not have an if scope.
@@ -3450,16 +3452,9 @@ def check_settings_cell_feedback(root: Path) -> list[str]:
 
 
 # Only unmigrated renderers retain the historical capsule. New shared controls use sm.
-_SETTINGS_ACTION_SHAPE = r'(?:DSRadius\.shape\(DSRadius\.sm\)|Capsule\(style:\s*\.continuous\))'
+_SETTINGS_ACTION_SHAPE = r'DSRadius\.shape\(DSRadius\.sm\)'
 
 _SETTINGS_CAPSULES = {
-    ('Components/SettingsControls.swift', 'SettingsActionStyle'): r'let\s+shape\s*=\s*Capsule\(style:\s*\.continuous\)',
-    ('Components/SettingsMetrics.swift', 'settingsBadgeSurface'):
-        r'\.background\(tone\.fill\(scheme\),\s*in:\s*Capsule\(style:\s*\.continuous\)\)',
-    ('Components/SettingsControls.swift', 'SettingsIconButton'): r'\.contentShape\(\s*Capsule\(\)\s*\)',
-    ('Components/SettingsControls.swift', 'SettingsRowHoverFillModifier'):
-        r'Capsule\(\)\s*\.fill\(ThemeColor\.kInteractionHover\)',
-    ('Components/SettingsMoreMenu.swift', 'SettingsRowActionButton'): r'\.contentShape\(\s*Capsule\(\)\s*\)',
     ('Components/SettingsMoreMenu.swift', 'SettingsMoreMenu'):
         r'\.contentShape\(\s*Capsule\(\)\s*\)|\.modifier\(GlassToolbarCapsule\(\)\)',
     ('Components/SettingsSearchField.swift', 'SettingsSearchField'): r'\.nativeGlassBackground\(in:\s*Capsule\(\)\)',
@@ -3474,7 +3469,7 @@ def _settings_control_violations(code: str):
     """Inspect the specific view's modifiers, excluding unrelated rows, fields and icon frames."""
     width = re.compile(r'\b(?:minWidth|minimumWidth|width)\s*:')
     rim = re.compile(r'\.(?:stroke(?:Border)?|border)\s*\(')
-    for call in re.finditer(r'\b(SettingsStatusBadge|SettingsTag|SettingsButton|SettingsDialogActionButton|Button)\s*(?=[({])', code):
+    for call in re.finditer(r'\b(SettingsStatusBadge|DSTag|SettingsButton|Button)\s*(?=[({])', code):
         end = call.end()
         titled = False
         if code[end] == '(':
@@ -3515,15 +3510,13 @@ def _settings_control_violations(code: str):
                 yield offset, 'Tags must be borderless and content-sized.'
             if name != 'SettingsStatusBadge' and name != 'settingsBadgeSurface' and 'SettingsStatusBadge(' not in body:
                 yield offset, 'Use SettingsStatusBadge for metadata and status tags.'
-        if name in ('SettingsButton', 'SettingsDialogActionButton', 'SettingsActionStyle'):
+        if name in ('SettingsButton', 'SettingsActionStyle'):
             if rim.search(body):
                 yield offset, 'Labeled actions must be borderless.'
             if name == 'SettingsActionStyle':
                 if (width.search(body) or not re.search(r'let\s+shape\s*=\s*' + _SETTINGS_ACTION_SHAPE, body)
                         or '.background(fill, in: shape)' not in body):
                     yield offset, 'Use the shared content-sized 6 pt action shape.'
-            if name == 'SettingsDialogActionButton' and not re.search(r'sizing:\s*\.settings\b', body):
-                yield offset, 'Use Settings sizing for dialog actions.'
             if re.search(r'\b(?:minWidth|minimumWidth)\b', body):
                 yield offset, 'Remove button minimum widths.'
             if name == 'SettingsButton':
@@ -3573,7 +3566,14 @@ def check_settings_tag_shapes(root: Path) -> list[str]:
         for use in forbidden.finditer(code):
             if use.start() not in allowed:
                 errors.append(_runtime_error(path.relative_to(root), code, use.start(),
-                    '[E45] Use SettingsStatusBadge, SettingsTag or SettingsButton for shared controls.'))
+                    '[E45] Use DSTag, DSButton or shared Settings controls for shared controls.'))
+    template = base.parent / 'DesignSystem/Blocks/DSSettingsDialogTemplate.swift'
+    if template.is_file():
+        code = _swift_code(template.read_text(encoding='utf-8'))
+        for style, shortcut in [('dialogCancel', r'\.cancelAction'), ('dialogSubmit', r'\.return,\s*modifiers:\s*\.command')]:
+            if not re.search(r'DSButton\([^)]*style:\s*\.' + style + r'\b[^)]*\)\s*'
+                             r'(?:\.accessibilityIdentifier\([^)]*\)\s*)?\.keyboardShortcut\(' + shortcut + r'\)', code):
+                errors.append(f'{template.relative_to(root)}: [E45] Use DSButton.{style} and its dialog shortcut.')
     # The editor's AppKit buttons draw their own bezels. Other legacy controls still use borders.
     native = base.parent / 'NativeGlassBackground.swift'
     if native.is_file():
@@ -3587,8 +3587,11 @@ def check_settings_tag_shapes(root: Path) -> list[str]:
     return errors
 
 
-# Add only migrated directories, relative to App/Sources. Never exempt by file name.
-_DESIGN_SYSTEM_V2_PATHS: tuple[str, ...] = ()
+# Recursively include new Settings pages and their editors from the start.
+_DESIGN_SYSTEM_V2_PATHS = (
+    'Settings/Pages', 'Settings/Architecture', 'Settings/Chrome/SettingsDetailHost.swift',
+    'Settings/Components/SettingsDialog.swift', 'StarRepositoryRow.swift',
+)
 _DESIGN_SYSTEM_PATHS = ('DesignSystem/Components', 'DesignSystem/Blocks', 'DesignSystem/Launcher', 'DesignSystem/AI', 'DesignSystem/Storybook')
 _DS_BANS = {
     'DSColor': r'\b(?:NS)?Color\s*(?:\.\s*init\s*)?\(\s*(?:(?:red|white|hue|(?:calibrated|device)\w*|srgbRed|hex)\s*:|\.(?:sRGB|displayP3)\b)'
@@ -3662,6 +3665,29 @@ def _ai_storybook_violations(code: str):
         yield match.start(), 'Render AI content through AgentView. Do not redraw content, menus, material or shadows.'
 
 
+def _ds_small_text(code: str):
+    # Check literal font sizes, including the source of truth in Tokens. Artwork
+    # dimensions, strokes and the three SF Symbol fonts are not text sizes.
+    literal = r'(?P<size>\d+(?:\.\d+)?)\b'
+    for match in re.finditer(
+        r'(?:\b(?:systemFont|monospacedSystemFont|monospacedDigitSystemFont|boldSystemFont|NSFont|system|custom|font)\s*\([^(){}]*?'
+        r'\b(?:ofSize|size|fixedSize)\s*:\s*|\bfontSize\s*(?::\s*\w+)?\s*[:=]\s*)' + literal, code
+    ):
+        prefix = code[code.rfind('\n', 0, match.start()) + 1:match.start()]
+        if re.search(r'\bstatic let (?:keySymbol|minusSymbol|clearSymbol)\s*=\s*Font\.$', prefix):
+            continue
+        if float(match['size']) < 12:
+            yield match.start('size')
+    for sizes in re.finditer(r'\b(?:system|custom)\s*\([^(){}]*?\bsize\s*:\s*\[([^\]]+)\]', code):
+        for item in re.finditer(literal, sizes[1]):
+            if float(item['size']) < 12:
+                yield sizes.start(1) + item.start()
+    for _, body, start in _find_type_body(code, re.compile(r'\bvar\s+fontSize\s*:\s*CGFloat\s*\{')):
+        for match in re.finditer(r'(?:\breturn\s+|:\s*|^\s*)' + literal, body, re.MULTILINE):
+            if float(match['size']) < 12:
+                yield start + match.start('size')
+
+
 def check_design_system_tokens(root: Path) -> list[str]:
     """E46: Keep raw styling in Tokens and avoid trapping projections throughout DesignSystem."""
     errors = []
@@ -3669,14 +3695,12 @@ def check_design_system_tokens(root: Path) -> list[str]:
         r'\bBinding\s*(?:<[^(){};]+>\s*)?(?:\.\s*init\s*)?\(\s*'
         r'(?:\$|(?:\w+\s*\.\s*)*\$?\w+\s*\))'
     )
-    for path in sorted((root / 'App/Sources/DesignSystem').rglob('*.swift')):
-        code = _swift_code(path.read_text(encoding='utf-8'))
-        for match in projection.finditer(code):
-            errors.append(_runtime_error(path.relative_to(root), code, match.start(),
-                                         '[E46] Use Binding(get:set:) with a snapshot and guarded writes '
-                                         'instead of an optional binding projection.'))
-    for directory in (*_DESIGN_SYSTEM_PATHS, *_DESIGN_SYSTEM_V2_PATHS):
-        for path in sorted((root / 'App/Sources' / directory).rglob('*.swift')):
+    shared_chrome = ('Settings/Chrome', 'Settings/Components')
+    for scope in ('DesignSystem', *shared_chrome, *_DESIGN_SYSTEM_V2_PATHS):
+        target = root / 'App/Sources' / scope
+        for path in ([target] if target.is_file() else sorted(target.rglob('*.swift'))):
+            if scope in shared_chrome and path.relative_to(root / 'App/Sources').as_posix() in _DESIGN_SYSTEM_V2_PATHS:
+                continue
             source = path.read_text(encoding='utf-8')
             code = _swift_code(source)
             relative = path.relative_to(root / 'App/Sources').as_posix()
@@ -3687,6 +3711,30 @@ def check_design_system_tokens(root: Path) -> list[str]:
             if relative.startswith('DesignSystem/Storybook/AI/'):
                 for offset, issue in _ai_storybook_violations(code):
                     errors.append(_runtime_error(path.relative_to(root), code, offset, '[E46] ' + issue))
+            for offset in _ds_small_text(code):
+                errors.append(_runtime_error(path.relative_to(root), code, offset,
+                                             '[E46] Text must be at least 12 pt.'))
+            if relative.startswith(('Settings/', 'DesignSystem/Blocks/', 'DesignSystem/Components/')):
+                for match in re.finditer(r'\.(?:clipShape|background|overlay)\s*\([^{};\n]*?\bCircle\s*\(', code):
+                    errors.append(_runtime_error(path.relative_to(root), code, match.start(),
+                                                 '[E46] Use continuous DSRadius corners for inline actions.'))
+                for match in re.finditer(r'\b(?:DSSectionCard|DSFormCardBlock|DSDivider)\s*\([^{}]*?\binset:\s*'
+                                         r'(?!\s*DSSpacing\.cardRowHorizontalPadding\b)(?:DSSpacing\.\w+|\d+)', code):
+                    errors.append(_runtime_error(path.relative_to(root), code, match.start(),
+                                                 '[E46] Use the shared 16 pt cardRowHorizontalPadding.'))
+                for match in re.finditer(r'\.padding\s*\(\s*\.horizontal\s*,\s*(?:12|14|18|20|DSSpacing\.md)\s*\)'
+                                         r'[^{}\n]*?\.dsRowBoundary\s*\(', code):
+                    errors.append(_runtime_error(path.relative_to(root), code, match.start(),
+                                                 '[E46] Use the shared 16 pt cardRowHorizontalPadding.'))
+            if scope in shared_chrome:
+                continue
+            if scope == 'DesignSystem':
+                for match in projection.finditer(code):
+                    errors.append(_runtime_error(path.relative_to(root), code, match.start(),
+                                                 '[E46] Use Binding(get:set:) with a snapshot and guarded writes '
+                                                 'instead of an optional binding projection.'))
+                if not any(path.is_relative_to(root / 'App/Sources' / folder) for folder in _DESIGN_SYSTEM_PATHS):
+                    continue
             for offset, issue in _ds_control_violations(code):
                 errors.append(_runtime_error(path.relative_to(root), code, offset, '[E46] ' + issue))
             for token, pattern in _DS_BANS.items():
@@ -3705,7 +3753,7 @@ def check_design_system_tokens(root: Path) -> list[str]:
 _RULE_TARGETS = {
     'E46': ' '.join('App/Sources/' + path for path in (*_DESIGN_SYSTEM_PATHS, *_DESIGN_SYSTEM_V2_PATHS,
                                                        'DesignSystem/Tokens')),
-    'E45': ('App/Sources/NativeGlassBackground.swift App/Sources/Settings/Components/SettingsDialog.swift '
+    'E45': ('App/Sources/DesignSystem/Blocks/DSSettingsDialogTemplate.swift App/Sources/NativeGlassBackground.swift App/Sources/Settings/Components/SettingsDialog.swift '
             'App/Sources/Settings App/Sources/Settings/Components/SettingsMetrics.swift '
             'App/Sources/Settings/Components/SettingsControls.swift App/Sources/Onboarding/OnboardingWindow.swift'),
     'E43': 'App/Sources/Settings App/Sources/ClipboardStatusToast.swift App/Sources/Screenshot/ScreenshotPinWindow.swift',

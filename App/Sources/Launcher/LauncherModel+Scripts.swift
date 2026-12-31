@@ -74,7 +74,7 @@ extension AppModel {
     func runScript(_ command: ScriptCommand, argument: String? = nil, completion: (() -> Void)? = nil,
                    onResult: ((OpenRouteOutcome) -> Void)? = nil) -> Bool {
         let key = ScriptInvocation(id: command.id, argument: argument)
-        guard desktopScripts[key] == nil else { return false }
+        guard desktopScripts[key] == nil, !preferences.disabledRecords.contains(.script(command.id)) else { return false }
         let activity = ScriptActivity()
         desktopScripts[key] = activity
         let token = UUID()

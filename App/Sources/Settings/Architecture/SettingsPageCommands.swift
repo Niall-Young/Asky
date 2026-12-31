@@ -89,7 +89,13 @@ struct SettingsPagesLauncherDomain: LauncherDomainHandler {
         let showAll = matchesGroup || SettingsPageCommands.groupTriggers.contains { $0.caseInsensitiveCompare(query) == .orderedSame }
             || (query.count >= 2 && group.localizedCaseInsensitiveContains(query))
         var tabs = SettingsPageCommands.allTabs
-        if matchesGroup { tabs.insert(.settingsPages, at: 0) }
+        func exactAlias(_ tab: SettingsTab) -> Bool {
+            let alias = app.preferences.settingsPageAlias(tab)
+            return !alias.isEmpty && alias.caseInsensitiveCompare(query) == .orderedSame
+        }
+        if matchesGroup || exactAlias(.settingsPages) { tabs.insert(.settingsPages, at: 0) }
+        // The retired page remains addressable only by its saved alias.
+        if exactAlias(.commands) { tabs.append(.commands) }
         // An old alias can coexist with a separate Browser Search alias. Keep both bindings.
         let legacy = app.preferences.settingsPageAlias(.builtIn)
         if !showAll && (SettingsTab.builtIn.title.localizedStandardContains(query)
@@ -100,7 +106,7 @@ struct SettingsPagesLauncherDomain: LauncherDomainHandler {
             guard app.preferences.isSettingsPageCommandVisible(tab) else { return nil }
             let title = tab.title
             let alias = app.preferences.settingsPageAlias(tab)
-            let exact = !alias.isEmpty && alias.caseInsensitiveCompare(query) == .orderedSame
+            let exact = exactAlias(tab)
             let matches = exact || showAll
                 || title.localizedStandardContains(query)
                 || (!alias.isEmpty && alias.localizedStandardContains(query))
@@ -109,7 +115,7 @@ struct SettingsPagesLauncherDomain: LauncherDomainHandler {
             return SearchResult(
                 source: .keyword,
                 target: TargetRef(kind: SettingsPageCommands.resultKind, identifier: tab.rawValue),
-                title: tab == .builtIn ? SettingsTab.chrome.title : title,
+                title: tab == .commands ? SettingsTab.shortcuts.title : tab == .builtIn ? SettingsTab.chrome.title : title,
                 subtitle: group,
                 actions: [.open],
                 score: exact ? 1000 : (title.caseInsensitiveCompare(query) == .orderedSame ? 90 : 60)

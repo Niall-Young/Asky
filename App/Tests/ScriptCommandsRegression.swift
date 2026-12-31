@@ -10,7 +10,8 @@ import ToolService
 @main @MainActor
 enum ScriptCommandsRegression {
     static func main() async throws {
-        precondition(NSApplication.shared.setActivationPolicy(.prohibited))
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        precondition(NSApp.activationPolicy() == .prohibited && !NSApp.isActive)
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)

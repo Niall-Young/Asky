@@ -124,7 +124,7 @@ final class HotKeyManager {
         }
         if active.windowManagementEnabled {
             for command in WindowTilingCommandID.allCases { result[.windowCommand(command)] = active.windowHotKey(for: command) }
-            for room in active.windowRooms {
+            for room in active.enabledWindowRooms {
                 if let key = room.hotKey {
                     result[.windowRoom(room.id)] = .init(code: key.code, modifiers: key.modifiers, label: key.label)
                 }
@@ -153,28 +153,38 @@ final class HotKeyManager {
         app.menuSearchHotKeyStatus = status(.menuSearch)
         var panels: [PanelCommand: String] = [:]
         for case .panel(let panel) in registered.keys { panels[panel] = L10n.text("已注册") }
-        app.windowCommandHotKeyErrors = [:]
-        app.windowRoomHotKeyErrors = [:]
-        app.quickActionHotKeyErrors = [:]
-        app.pluginHotKeyErrors = [:]
-        app.snippetHotKeyErrors = [:]
-        app.applicationHotKeyErrors = [:]
-        app.settingsPageHotKeyErrors = [:]
-        app.systemSettingHotKeyErrors = [:]
+        // Build a complete snapshot before publishing. A command toggle must
+        // never publish empty maps followed by a sequence of partial maps.
+        var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
+        var windowRoomHotKeyErrors: [UUID: String] = [:]
+        var quickActionHotKeyErrors: [String: String] = [:]
+        var pluginHotKeyErrors: [String: String] = [:]
+        var snippetHotKeyErrors: [String: String] = [:]
+        var applicationHotKeyErrors: [String: String] = [:]
+        var settingsPageHotKeyErrors: [String: String] = [:]
+        var systemSettingHotKeyErrors: [SystemSettingID: String] = [:]
         for (id, error) in errors {
             switch id {
             case .panel(let panel): panels[panel] = error
-            case .windowCommand(let command): app.windowCommandHotKeyErrors[command] = error
-            case .windowRoom(let room): app.windowRoomHotKeyErrors[room] = error
-            case .quickAction(let action): app.quickActionHotKeyErrors[action] = error
-            case .pluginCommand(let command): app.pluginHotKeyErrors[command] = error
-            case .snippet(let snippet): app.snippetHotKeyErrors[snippet] = error
-            case .applicationHotKey(let path): app.applicationHotKeyErrors[path] = error
-            case .settingsPage(let page): app.settingsPageHotKeyErrors[page] = error
-            case .systemSetting(let pane): app.systemSettingHotKeyErrors[pane] = error
+            case .windowCommand(let command): windowCommandHotKeyErrors[command] = error
+            case .windowRoom(let room): windowRoomHotKeyErrors[room] = error
+            case .quickAction(let action): quickActionHotKeyErrors[action] = error
+            case .pluginCommand(let command): pluginHotKeyErrors[command] = error
+            case .snippet(let snippet): snippetHotKeyErrors[snippet] = error
+            case .applicationHotKey(let path): applicationHotKeyErrors[path] = error
+            case .settingsPage(let page): settingsPageHotKeyErrors[page] = error
+            case .systemSetting(let pane): systemSettingHotKeyErrors[pane] = error
             case .global, .menuSearch, .local: break
             }
         }
-        app.panelHotKeyStatuses = panels
+        if app.windowCommandHotKeyErrors != windowCommandHotKeyErrors { app.windowCommandHotKeyErrors = windowCommandHotKeyErrors }
+        if app.windowRoomHotKeyErrors != windowRoomHotKeyErrors { app.windowRoomHotKeyErrors = windowRoomHotKeyErrors }
+        if app.quickActionHotKeyErrors != quickActionHotKeyErrors { app.quickActionHotKeyErrors = quickActionHotKeyErrors }
+        if app.pluginHotKeyErrors != pluginHotKeyErrors { app.pluginHotKeyErrors = pluginHotKeyErrors }
+        if app.snippetHotKeyErrors != snippetHotKeyErrors { app.snippetHotKeyErrors = snippetHotKeyErrors }
+        if app.applicationHotKeyErrors != applicationHotKeyErrors { app.applicationHotKeyErrors = applicationHotKeyErrors }
+        if app.settingsPageHotKeyErrors != settingsPageHotKeyErrors { app.settingsPageHotKeyErrors = settingsPageHotKeyErrors }
+        if app.systemSettingHotKeyErrors != systemSettingHotKeyErrors { app.systemSettingHotKeyErrors = systemSettingHotKeyErrors }
+        if app.panelHotKeyStatuses != panels { app.panelHotKeyStatuses = panels }
     }
 }

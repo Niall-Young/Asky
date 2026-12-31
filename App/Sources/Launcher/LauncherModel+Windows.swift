@@ -159,7 +159,7 @@ extension LauncherModel {
     func windowRoomIconSymbol(for result: SearchResult) -> String? {
         if result.target.kind == "window-room",
            let roomID = UUID(uuidString: result.target.identifier) {
-            return app.preferences.windowRoom(id: roomID)?.iconSymbol ?? WindowRoom.defaultIconSymbol
+            return app.preferences.enabledWindowRoom(id: roomID)?.iconSymbol ?? WindowRoom.defaultIconSymbol
         }
         return nil
     }
@@ -294,7 +294,7 @@ extension LauncherModel {
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             var rows: [SearchResult] = []
-            for room in app.preferences.windowRooms {
+            for room in app.preferences.enabledWindowRooms {
                 let countLabel = L10n.format("%d 个窗口", room.items.count)
                 let appSummary = ListFormatter.localizedString(byJoining: Array(room.uniqueApplicationNames.prefix(3)))
                 let subtitle = appSummary.isEmpty ? countLabel : L10n.format("%@：%@", countLabel, appSummary)
@@ -387,7 +387,7 @@ extension LauncherModel {
         }
         var results = exactWindowMatches + fuzzyWindowMatches
 
-        let roomMatches = WindowRoomMatcher.match(query: trimmed, in: app.preferences.windowRooms)
+        let roomMatches = WindowRoomMatcher.match(query: trimmed, in: app.preferences.enabledWindowRooms)
         for match in roomMatches {
             let room = match.room
             let countLabel = L10n.format("%d 个窗口", room.items.count)
@@ -418,7 +418,7 @@ extension LauncherModel {
     func executeWindowRoom(_ r: SearchResult) {
         guard app.preferences.windowManagementEnabled,
               let roomID = UUID(uuidString: r.target.identifier),
-              let room = app.preferences.windowRoom(id: roomID) else { return }
+              let room = app.preferences.enabledWindowRoom(id: roomID) else { return }
         onHide()
         if let restore = app.onRestoreWindowRoom {
             restore(room)

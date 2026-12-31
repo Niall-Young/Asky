@@ -2,7 +2,7 @@ import Contracts
 import SwiftUI
 import Theme
 
-/// Shared by command catalogs and both scopes of the Shortcuts page.
+/// Shared by command catalogs and the unified Shortcuts page.
 @MainActor
 struct SettingsCommandSearch {
     let term: String
@@ -38,6 +38,11 @@ struct SettingsCommandSearch {
 
     func matchesCommand(_ id: String, titleKey: String? = nil, app: AppModel) -> Bool {
         guard !term.isEmpty else { return true }
+        if id == "terminal" {
+            return matchesTitle(L10n.text("触发指令")) || matchesTitle(SettingsTab.terminal.title)
+                || matchesTitle(id) || matchesTitle(app.settings.terminalCommandKeyword)
+                || matchesShortcut(app.preferences.terminalHotKey?.label ?? "")
+        }
         let key = titleKey ?? AppModel.searchCommands.first { $0.0 == id }?.1 ?? id
         return app.commandKeyword(id).localizedStandardContains(term)
             || matchesShortcut(CommandShortcut.launcher(app, commandID: id).label)

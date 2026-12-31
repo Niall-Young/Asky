@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// Anchor used to re-seat a window when an application enforces a minimum size larger than its tile.
+/// Anchor used to re-seat a window when an application enforces a minimum or maximum size.
 public struct WindowTilingAnchor: Equatable, Sendable {
     /// `.min` is left / top in AX coordinate space (+Y points downward).
     public enum Axis: Equatable, Sendable { case min, center, max }
@@ -16,6 +16,11 @@ public struct WindowTilingAnchor: Equatable, Sendable {
 
     public static let topLeading = Self(horizontal: .min, vertical: .min)
     public static let centered = Self(horizontal: .center, vertical: .center)
+
+    func fitted(_ size: CGSize, in slot: CGRect, bounds: CGRect) -> CGRect {
+        let frame = size == slot.size ? slot : WindowTilingEngine.clamped(place(size, in: slot), into: bounds)
+        return WindowTilingEngine.rounded(frame)
+    }
 
     public func place(_ size: CGSize, in slot: CGRect) -> CGRect {
         func axisOrigin(_ axis: Axis, minEdge: CGFloat, slotLength: CGFloat, length: CGFloat) -> CGFloat {

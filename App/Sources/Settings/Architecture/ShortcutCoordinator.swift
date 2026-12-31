@@ -159,7 +159,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .script(let uuid):
             return app.scriptCommands.contains { $0.id == uuid && $0.isEnabled }
         case .quicklink(let uuid):
-            return app.preferences.quicklinks.contains { $0.id == uuid }
+            return app.preferences.activeQuicklinks.contains { $0.id == uuid }
         default:
             return app.isSearchCommandEnabled(id)
         }
@@ -356,7 +356,7 @@ struct ShortcutCoordinator {
                     return L10n.text(WindowTilingCatalog.command(command).titleKey, table: .windowManagement)
                 }
             }
-            for room in preferences.windowRooms {
+            for room in preferences.enabledWindowRooms {
                 if case .windowRoom(let currentID) = target, currentID == room.id { continue }
                 if let spec = room.hotKey,
                    LauncherActionShortcut(code: spec.code, modifiers: spec.modifiers, label: spec.label).hasSameKeys(as: candidate) {
@@ -434,7 +434,7 @@ struct ShortcutCoordinator {
             key.code <= 127 && !key.modifierFlags.isEmpty
         }
         result.quickActions.actions = result.quickActions.enabled ? result.quickActions.actions.filter {
-            $0.isValid && $0.shortcut.map(valid) == true
+            $0.enabled && $0.isValid && $0.shortcut.map(valid) == true
         } : []
         result.applicationHotKeys = result.applicationHotKeys.filter {
             valid($0.value) && !app.preferences.isApplicationHidden(path: $0.key)

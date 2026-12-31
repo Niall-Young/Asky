@@ -1,26 +1,14 @@
 import SwiftUI
-import Theme
 
-struct SettingsListHeader<Trailing: View>: View {
-    let title: String
-    @ViewBuilder let trailing: Trailing
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            SettingsSectionTitle(title)
-            Spacer()
-            trailing.padding(.trailing, SettingsMetrics.rowHorizontalPadding)
-        }
-    }
-}
-
-/// Drilled-in list management sub-page reusing Asky's standard header and add row.
+/// Inline lists and legacy deep links share validation and removal confirmation.
 struct SettingsEditableListSubpage: View {
     let title: String
     let emptyText: String
     var folderList = false
     @Binding var items: [String]
-    let onBack: () -> Void
+    var respectsGitignore: Binding<Bool>? = nil
+    var onBack: (() -> Void)?
+    var addTitle: String?
     let choose: @MainActor () async -> String?
 
     @State private var choosing = false
@@ -28,48 +16,25 @@ struct SettingsEditableListSubpage: View {
     @State private var confirmingRemoval = false
     @Environment(SettingsToastModel.self) private var settingsToast: SettingsToastModel?
 
+    private struct Entry: Identifiable {
+        let id: String
+    }
+
     var body: some View {
-        SettingsPageScaffold {
-            SettingsSubpageHeader(title: title, onBack: onBack)
-        } content: {
-            SettingsForm {
-                Section {
-                    SettingsListAddRow(
-                        accessibilityLabel: NSLocalizedString("添加", comment: "") + " " + title,
-                        isDisabled: choosing
-                    ) { add() }
-                    if items.isEmpty {
-                        Text(emptyText)
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .disabled(choosing)
-                    } else {
-                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                            HStack(spacing: 12) {
-                                Group {
-                                    if folderList {
-                                        SettingsFolderLabel(title: item)
-                                    } else {
-                                        Text(item)
-                                    }
-                                }
-                                .fileNameLineLimit(1)
-                                .help(item)
-                                .textSelection(.enabled)
-                                Spacer(minLength: 12)
-                                SettingsIconButton(systemImage: "trash") {
-                                    pendingRemoval = item
-                                    confirmingRemoval = true
-                                }
-                                .settingsTrailingIcon()
-                                .help(NSLocalizedString("删除", comment: ""))
-                                .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + item)
-                            }
-                            .disabled(choosing)
+        Group {
+            if let onBack {
+                DSSettingsSubpageTemplate(title: title, back: onBack, action: SettingsPageIconAction(
+                    image: Image(mingCute: "plus"), title: L10n.text("添加"),
+                    identifier: "settings-list-add", isDisabled: choosing, action: add)) {
+                    if let respectsGitignore {
+                        DSFormCardBlock {
+                            FeatureSwitchRow(title: L10n.text("遵循 .gitignore 与 .ignore"), isOn: respectsGitignore)
                         }
                     }
-                } header: {
-                    SettingsSectionTitle(title)
+                    list
                 }
+            } else {
+                list
             }
         }
         .appDialog(NSLocalizedString("删除这一项？", comment: ""), isPresented: $confirmingRemoval,
@@ -81,6 +46,27 @@ struct SettingsEditableListSubpage: View {
             }
             pendingRemoval = nil
         }
+    }
+
+    private var list: some View {
+        DSCompactListBlock(title: title, subtitle: "", inline: true,
+                           items: items.map(Entry.init), empty: emptyText) {
+            if let addTitle { DSAddActionCell(title: addTitle, compact: true, action: add) }
+            if respectsGitignore != nil, items != AppSettings.defaultExcludedDirectories {
+                DSCell(title: L10n.text("忽略规则")) {
+                    DSResetButton {
+                        items = AppSettings.defaultExcludedDirectories
+                        settingsToast?.showSuccess(L10n.text("已恢复默认"))
+                    }
+                }
+            }
+        } row: { entry in
+            DSCompactListRow(title: entry.id, icon: folderList ? "folder" : nil, remove: {
+                pendingRemoval = entry.id
+                confirmingRemoval = true
+            })
+        }
+        .disabled(choosing)
     }
 
     private func add() {

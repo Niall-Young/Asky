@@ -82,35 +82,41 @@ struct ExternalMCPDetail: View {
 
     @State private var dialog: Dialog?
     @State private var deleting = false
+    @State private var toggling = false
 
     var body: some View {
         SettingsPageScaffold(iconAction: SettingsPageIconAction(
             image: Image(mingCute: "trash"), title: L10n.text("删除"), identifier: "external-mcp-delete",
             action: { deleting = true }
         )) {
-            SettingsSubpageHeader(title: state.name, onBack: back)
+            HStack(spacing: DSSpacing.sm) {
+                SettingsSubpageHeader(title: state.name, onBack: back)
+                if state.showsTools {
+                    ExternalMCPToolsHeader(app: app, state: state, id: id).padding(.trailing, DSSpacing.sm)
+                }
+            }
         } content: {
-            SettingsForm {
-                Section {
-                    Toggle(L10n.text("启用"), isOn: enabled)
-                        .disabled(state.authorizing)
-                    SettingsNavigationRow(L10n.text("配置"), action: configure)
-                        .disabled(state.authorizing)
-                    if state.supportsOAuth {
-                        SettingsNavigationRow(L10n.text("授权登录"), value: state.authorizationSummary,
-                                              statusTone: state.authorizationTone) {
-                            dialog = .authorization
+            SettingsPageScrollView {
+                VStack(alignment: .leading, spacing: DSSpacing.sectionGap) {
+                    DSSectionCard {
+                        FeatureSwitchRow(title: L10n.text("启用"), isOn: enabled)
+                            .dsInteractionLocked(state.busy || toggling)
+                        DSNavigationCell(title: L10n.text("配置"), action: configure).dsInteractionLocked(state.authorizing)
+                        if state.supportsOAuth {
+                            DSActivitySnapshot(value: state, busy: state.busy, fallback: MCPServerState()) { sample, visible in
+                                DSNavigationCell(title: L10n.text("授权登录"), detail: sample.authorizationSummary) {
+                                    dialog = .authorization
+                                }.dsActivityFade(visible)
+                            }
+                        }
+                    }
+                    if state.showsTools {
+                        DSFormCardBlock(heading: L10n.text("工具")) {
+                            ExternalMCPToolsSection(app: app, state: state, id: id).equatable()
                         }
                     }
                 }
-                if state.showsTools {
-                    Section {
-                        ExternalMCPToolsSection(app: app, state: state, id: id)
-                            .equatable()
-                    } header: {
-                        ExternalMCPToolsHeader(app: app, state: state, id: id)
-                    }
-                }
+                .frame(maxWidth: DSSizing.readingWidth, alignment: .leading).frame(maxWidth: .infinity)
             }
         }
         .settingsDialog(isPresented: dialog != nil) {
@@ -147,7 +153,12 @@ struct ExternalMCPDetail: View {
 
     private var enabled: Binding<Bool> {
         Binding(get: { state.enabled }, set: { value in
-            Task { await MCPServerState.setEnabled(value, app: app, id: id) }
+            guard !toggling, !state.busy else { return }
+            toggling = true
+            Task {
+                defer { toggling = false }
+                await MCPServerState.setEnabled(value, app: app, id: id)
+            }
         })
     }
 }
@@ -161,7 +172,6 @@ struct ExternalMCPEditor: View {
     @State private var draft: MCPDraft
     @State private var initialJSON: String?
     @State private var saving = false
-    @State private var formHeight: CGFloat = 226
 
     init(app: AppModel, server: ParsedExternalMCPServer? = nil, close: @escaping () -> Void) {
         self.app = app
@@ -176,9 +186,7 @@ struct ExternalMCPEditor: View {
     private var manager: ExternalMCPManager { app.tools.externalMCP }
 
     var body: some View {
-        if id == nil {
-            addPage.settingsDialog(isPresented: initialJSON != nil) { jsonDialog }
-        } else if initialJSON != nil {
+        if initialJSON != nil {
             // Replace the card in the same overlay. Cancel restores the unsaved form.
             jsonDialog
         } else {
@@ -186,50 +194,23 @@ struct ExternalMCPEditor: View {
         }
     }
 
-    private var addPage: some View {
-        SettingsPageScaffold {
-            SettingsSubpageHeader(title: L10n.text("添加 MCP 服务"), onBack: close)
-        } content: {
-            SettingsForm {
-                SettingsSection(L10n.text("配置")) {
-                    formFields
-                    HStack(spacing: SettingsMetrics.rowSpacing) {
-                        Spacer()
-                        SettingsButton(L10n.text("编辑 JSON"), action: openJSON)
-                            .accessibilityIdentifier("external-mcp-edit-json")
-                        SettingsButton(L10n.text("添加"), isLoading: saving, isProminent: true, action: save)
-                            .disabled(draft.incomplete)
-                    }
-                }
-            }
-            .disabled(saving)
-        }
-    }
-
     private var configurationDialog: some View {
-        SettingsDialogScaffold(
-            title: L10n.text("配置"),
+        DSSettingsDialogTemplate(
+            title: id == nil ? L10n.text("添加 MCP 服务") : L10n.text("配置"),
             width: SettingsMetrics.dialogWidthStandard,
-            primaryTitle: saving ? L10n.text("保存中…") : L10n.text("保存"),
-            primaryDisabled: saving || draft.incomplete,
+            primaryTitle: (id == nil ? L10n.text("添加") : L10n.text("保存")),
+            primaryDisabled: saving || draft.incomplete, primaryLoading: saving,
             primaryAction: save,
             cancelTitle: L10n.text("取消"),
             close: { if !saving { close() } },
             leadingLink: SettingsDialogLink(title: L10n.text("编辑 JSON"), identifier: "external-mcp-edit-json",
                                             disabled: saving, action: openJSON)
         ) {
-            VStack(alignment: .leading, spacing: 8) {
-                SettingsDialogCard {
-                    AskyScrollView {
-                        VStack(spacing: 0) { formFields }
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { formHeight = $0 }
-                    }
-                    .frame(height: min(formHeight, 360))
-                }
-                .disabled(saving)
+            AskyScrollView {
+                DSSectionCard { formFields }
             }
+            .frame(height: 360).disabled(saving)
         }
-        .labeledContentStyle(SettingsLabelStyle())
     }
 
     @ViewBuilder private var jsonDialog: some View {
@@ -241,72 +222,61 @@ struct ExternalMCPEditor: View {
         }
     }
 
-    @ViewBuilder private func fieldRow<Content: View>(first: Bool = false, @ViewBuilder content: () -> Content) -> some View {
-        if id == nil {
-            content()
-        } else {
-            if !first { SettingsCardDivider() }
-            content().settingsCardRow()
+    private func input(_ title: String, text: Binding<String>, prompt: String = "") -> some View {
+        DSCell(title: title) {
+            DSInput(text: text, placeholder: prompt)
+                .frame(width: SettingsMetrics.standardInputWidth).accessibilityLabel(title)
         }
     }
 
     @ViewBuilder private var formFields: some View {
-        fieldRow(first: true) {
-            SettingsTextField(L10n.text("名称"), text: $draft.name, prompt: Text(verbatim: "github"))
-        }
-        fieldRow {
-            LabeledContent(L10n.text("类型")) {
-                SettingsSegmentedControl(selection: $draft.kind,
-                                         options: [(.local, L10n.text("本地")), (.remote, L10n.text("远程"))],
-                                         accessibilityLabel: L10n.text("类型"))
-                    .fixedSize()
-            }
+        input(L10n.text("名称"), text: $draft.name, prompt: "github")
+        DSCell(title: L10n.text("类型")) {
+            DSSegmentedControl(selection: $draft.kind, options: [(.local, L10n.text("本地")), (.remote, L10n.text("远程"))])
+                .fixedSize().accessibilityLabel(L10n.text("类型"))
         }
         if draft.kind == .local {
-            fieldRow { SettingsTextField(L10n.text("命令"), text: $draft.command, prompt: Text(verbatim: "npx")) }
-            fieldRow { fields(L10n.text("参数"), rows: $draft.arguments) }
-            fieldRow { fields(L10n.text("环境变量"), rows: $draft.environment, keyLabel: L10n.text("变量名")) }
+            input(L10n.text("命令"), text: $draft.command, prompt: "npx")
+            fields(L10n.text("参数"), rows: $draft.arguments)
+            fields(L10n.text("环境变量"), rows: $draft.environment, keyLabel: L10n.text("变量名"))
         } else {
-            fieldRow { SettingsTextField("URL", text: $draft.url, prompt: Text(verbatim: "https://example.com/mcp")) }
-            fieldRow { fields(L10n.text("请求头"), rows: $draft.headers, keyLabel: L10n.text("请求头名称")) }
+            input("URL", text: $draft.url, prompt: "https://example.com/mcp")
+            fields(L10n.text("请求头"), rows: $draft.headers, keyLabel: L10n.text("请求头名称"))
             if id == nil, !draft.headers.contains(where: { $0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "authorization" }) {
-                Text(L10n.text("支持 OAuth 的远程服务在添加后会自动打开浏览器登录"))
-                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                    .foregroundStyle(SettingsTextStyle.helper)
+                DSLabel(L10n.text("支持 OAuth 的远程服务在添加后会自动打开浏览器登录"))
+                    .dsTextStyle(.caption, color: DSColor.Text.secondary)
+                    .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).padding(.vertical, DSSpacing.sm).dsRowBoundary()
             }
             if showsCustomOAuth {
-                fieldRow { SettingsTextField("Client ID", text: $draft.clientID) }
-                fieldRow { SettingsTextField("Scopes", text: $draft.scopes, prompt: Text(verbatim: "read write")) }
+                input("Client ID", text: $draft.clientID)
+                input("Scopes", text: $draft.scopes, prompt: "read write")
             }
         }
     }
 
     private func fields(_ title: String, rows: Binding<[MCPField]>, keyLabel: String? = nil) -> some View {
-        VStack(spacing: 12) {
-            HStack {
-                Text(title)
-                Spacer()
-                SettingsIconButton(systemImage: "plus") { rows.wrappedValue.append(MCPField()) }
-                    .settingsTrailingIcon()
-                    .accessibilityLabel(L10n.text("添加") + " " + title)
-            }
-            .frame(minHeight: SettingsMetrics.rowMinHeight)
-            ForEach(rows) { $row in
-                HStack(spacing: 10) {
+        VStack(spacing: DSSpacing.none) {
+            DSCell(title: title) {
+                DSButton(title: L10n.text("添加") + " " + title, style: .iconOnly, icon: "plus") {
+                    rows.wrappedValue.append(MCPField())
+                }
+            }.transformPreference(DSRowBounds.self) { $0.removeAll() }
+            ForEach(rows.wrappedValue) { row in
+                let field = rows.dsRow(row)
+                HStack(spacing: DSSpacing.sm) {
                     if let keyLabel {
-                        SettingsInputField(keyLabel, text: $row.key)
-                        MCPSecretInput(text: $row.value)
+                        DSInput(text: field.key, placeholder: keyLabel)
+                        MCPSecretInput(text: field.value)
                     } else {
-                        SettingsInputField(title, text: $row.value)
+                        DSInput(text: field.value, placeholder: title)
                     }
-                    SettingsIconButton(systemImage: "trash") {
+                    DSButton(title: L10n.text("删除") + " " + title, style: .iconOnly, icon: "trash") {
                         rows.wrappedValue.removeAll { $0.id == row.id }
                     }
-                    .settingsTrailingIcon()
-                    .accessibilityLabel(L10n.text("删除") + " " + title)
                 }
+                .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).padding(.bottom, DSSpacing.sm)
             }
-        }
+        }.dsRowBoundary()
     }
 
     private func openJSON() {
@@ -360,16 +330,16 @@ struct ExternalMCPJSONDialog: View {
     let editing: Bool
     let save: ([ParsedExternalMCPServer]) async throws -> Void
     let close: () -> Void
-    @Environment(\.colorScheme) private var scheme
+    @State private var hovered = false
     @State private var focused = false
     @State private var saving = false
 
     var body: some View {
-        SettingsDialogScaffold(
+        DSSettingsDialogTemplate(
             title: L10n.text("编辑 JSON"),
             width: SettingsMetrics.dialogWidthStandard,
-            primaryTitle: saving ? L10n.text("保存中…") : (editing ? L10n.text("保存") : L10n.text("添加")),
-            primaryDisabled: saving || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            primaryTitle: (editing ? L10n.text("保存") : L10n.text("添加")),
+            primaryDisabled: saving || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, primaryLoading: saving,
             primaryAction: submit,
             cancelTitle: L10n.text("取消"),
             close: { if !saving { close() } }
@@ -380,11 +350,11 @@ struct ExternalMCPJSONDialog: View {
                     placeholder: kind == .local
                         ? #"{"mcpServers":{"github":{"command":"npx","args":[]}}}"#
                         : #"{"mcpServers":{"github":{"url":"https://example.com/mcp"}}}"#,
-                    accessibilityLabel: L10n.text("编辑 JSON"), scrollsContent: true
+                    accessibilityLabel: L10n.text("编辑 JSON"), scrollsContent: true, usesDesignSystemBody: true
                 )
                 .frame(height: 280)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .settingsInputChrome(scheme: scheme, focused: focused)
+                .clipShape(DSRadius.shape(DSRadius.md))
+                .fieldChrome(focused: focused, hovered: hovered).onHover { hovered = $0 }
                 .disabled(saving)
             }
         }
@@ -409,12 +379,14 @@ struct ExternalMCPJSONDialog: View {
 private struct MCPSecretInput: View {
     @Binding var text: String
     @FocusState private var focused: Bool
-    @Environment(\.colorScheme) private var scheme
+    @State private var hovered = false
 
     var body: some View {
-        SecureField(L10n.text("值"), text: $text, prompt: Text(L10n.text("值")))
+        SecureField(L10n.text("值"), text: $text, prompt: Text(L10n.text("值")).foregroundColor(DSColor.Text.placeholder))
             .labelsHidden().textFieldStyle(.plain).focused($focused)
-            .singleLineInputOpticalCenter()
-            .settingsInputSurface(scheme: scheme, focused: focused)
+            .focusEffectDisabled().font(Font(DSTypography.Token.control.font)).foregroundStyle(DSColor.Text.primary)
+            .offset(y: DSTypography.editorOffset).padding(.horizontal, DSSpacing.sm)
+            .frame(height: DSSizing.formInputHeight)
+            .fieldChrome(focused: focused, hovered: hovered).onHover { hovered = $0 }
     }
 }

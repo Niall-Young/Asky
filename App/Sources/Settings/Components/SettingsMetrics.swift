@@ -22,23 +22,20 @@ enum SettingsMetrics {
     static let headerHeight: CGFloat = 56
     static let headerEdgeInset: CGFloat = 18
     static let contentHorizontalPadding: CGFloat = 24
-    static let contentTopSpacing: CGFloat = 16
+    static let contentTopSpacing = DSSpacing.md
     static let contentBottomSpacing: CGFloat = 24
-    static let sectionSpacing: CGFloat = 20
+    static let sectionSpacing = DSSpacing.sectionGap
     static let sectionHeaderSpacing: CGFloat = 8
     static let cardCornerRadius: CGFloat = 12
-    static let rowHorizontalPadding: CGFloat = 16
+    static let rowHorizontalPadding = DSSpacing.cardRowHorizontalPadding
     static let rowVerticalPadding: CGFloat = 11
     static let rowMinHeight: CGFloat = 34
     static let singleLineRowHeight = rowMinHeight + 2 * rowVerticalPadding
     static let rowSpacing: CGFloat = 12
-    /// Settings cell artwork matches the sidebar navigation tiles so both columns read as one system.
-    static let listIconSize: CGFloat = 20
-    static let listIconSpacing: CGFloat = 12
-    /// Monochrome line glyphs keep their designed weight inside the shared artwork slot.
-    static let listGlyphSize: CGFloat = 18
+    static let listIconSize = DSSizing.cellIconSize
+    static let listIconSpacing = DSSizing.cellIconSpacing
     static let listTextInset = listIconSize + listIconSpacing
-    static let rowActionSize: CGFloat = 28
+    static let rowActionSize = DSSizing.iconButtonSize
     static let rowActionGlyphSize: CGFloat = 16
     static let subtitleSpacing: CGFloat = 3
 
@@ -52,7 +49,7 @@ enum SettingsMetrics {
     static let inputHorizontalPadding: CGFloat = 12
     static let standardInputWidth: CGFloat = 260
     static let aliasInputWidth: CGFloat = 84
-    static var commandFieldFont: NSFont { .systemFont(ofSize: 13, weight: .regular) }
+    static var commandFieldFont: NSFont { .systemFont(ofSize: DSTypography.Token.body.fontSize, weight: .regular) }
     static let hotkeyHorizontalPadding: CGFloat = 5
     // Only rows with a following checkbox or action need a shared leading edge.
     static var hotkeyColumnMinWidth: CGFloat {
@@ -127,16 +124,26 @@ extension EnvironmentValues {
     @Entry var shortcutLayout: SettingsShortcutLayout = .standalone
 }
 
+extension AppModel {
+    func recordEnabled(_ id: SettingsPreferences.RecordID) -> Binding<Bool> {
+        Binding(get: { !self.preferences.disabledRecords.contains(id) },
+                set: { self.preferences.setRecord(id, enabled: $0) })
+    }
+}
+
 struct SettingsRecordActions {
     let edit: () -> Void
+    var enabled: Binding<Bool>? = nil
     let delete: () -> Void
 
     var items: [SettingsMoreMenuItem] {
-        [
-            .action(L10n.text("编辑"), icon: "edit-3", edit),
-            .divider,
-            .action(L10n.text("删除"), icon: "trash", delete)
-        ]
+        var result: [SettingsMoreMenuItem] = [.action(L10n.text("编辑"), icon: "edit-3", edit)]
+        if let enabled {
+            let active = enabled.wrappedValue
+            result.append(.action(active ? L10n.text("停用", table: .launcher) : L10n.text("启用"),
+                                  icon: active ? "eye.slash" : "eye") { enabled.wrappedValue = !active })
+        }
+        return result + [.divider, .action(L10n.text("删除"), icon: "trash", delete)]
     }
 }
 
@@ -155,7 +162,6 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
     let label: Label
     let controls: Controls
     let checkbox: Checkbox
-    @State private var hovered = false
     @FocusState private var actionFocused: Bool
     @Environment(\.isShortcutsSettingsPage) private var shortcutsPage
 
@@ -172,21 +178,9 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
         self.checkbox = checkbox()
     }
 
-    #if DEBUG
-    @Environment(\.previewRecordActions) private var previewRecordActions
-    #endif
-
-    private var showActions: Bool {
-        #if DEBUG
-        if record != nil && previewRecordActions { return true }
-        #endif
-        return hovered || editing || actionFocused
-    }
-
     private var rowActions: some View {
         SettingsRowActions(items: actions, rowTitle: title)
             .focused($actionFocused)
-            .opacity(showActions ? 1 : 0)
     }
 
     var body: some View {
@@ -209,7 +203,6 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
         }
         .environment(\.settingsInputStyle, .solid)
         .contentShape(Rectangle())
-        .onHover { hovered = $0 }
         .simultaneousGesture(TapGesture(count: 2).onEnded { record?.edit() },
                              including: record == nil ? .subviews : .all)
     }
@@ -222,12 +215,12 @@ struct SettingsListGlyph: View {
     private let image: AnyView
 
     init(symbol: String) {
-        image = AnyView(Image(mingCute: symbol, size: SettingsMetrics.listGlyphSize))
+        image = AnyView(DSCellGlyph(symbol: symbol))
     }
 
     init(asset: String) {
         image = AnyView(Image(asset).renderingMode(.template).resizable().scaledToFit()
-            .frame(width: SettingsMetrics.listGlyphSize, height: SettingsMetrics.listGlyphSize))
+            .frame(width: SettingsMetrics.listIconSize, height: SettingsMetrics.listIconSize))
     }
 
     var body: some View {
@@ -326,15 +319,7 @@ extension View {
     func settingsBadgeSurface(_ tone: SettingsStatusBadge.Tone, scheme: ColorScheme) -> some View {
         padding(.horizontal, SettingsMetrics.badgeInset)
             .frame(height: SettingsMetrics.badgeHeight)
-            .background(tone.fill(scheme), in: Capsule(style: .continuous))
-    }
-}
-
-struct SettingsTag: View {
-    let title: String
-
-    var body: some View {
-        SettingsStatusBadge(title: title, font: LauncherTypography.rowTag)
+            .background(tone.fill(scheme), in: DSRadius.shape(DSRadius.sm))
     }
 }
 
@@ -366,7 +351,7 @@ struct SettingsCardRow<Content: View>: View {
 extension View {
     /// Scale the artwork and its layout slot together so the label starts just after the tile.
     /// Frame at the tile size rather than the 24 pt launcher slot so full-bleed artwork
-    /// (browser logos, macOS system tiles) fills the same 20 pt box as command tiles.
+    /// (browser logos, macOS system tiles) fills the same 16 pt box as command tiles.
     func settingsListIcon() -> some View {
         frame(width: LauncherIconTile.size, height: LauncherIconTile.size)
             .scaleEffect(SettingsMetrics.listIconSize / LauncherIconTile.size)
@@ -484,7 +469,7 @@ enum SettingsCommandPrompt {
     static func text(_ label: String) -> Text {
         Text(verbatim: label)
             .font(Font(SettingsMetrics.commandFieldFont))
-            .foregroundStyle(ThemeColor.kTextSubtle)
+            .foregroundColor(DSColor.Text.placeholder)
     }
 }
 
@@ -545,6 +530,7 @@ struct SettingsAliasField<FocusID: Hashable>: View {
             .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: padding)
             .environment(\.settingsInputStyle, .inline)
             .frame(width: width)
+            .dsAliasHover(editing: focused)
             .settingsTooltip(overflow ? draft : nil)
             // Keep a 3pt gap to the recorder inside the row's standard 8pt spacing.
             .padding(.trailing, -5)

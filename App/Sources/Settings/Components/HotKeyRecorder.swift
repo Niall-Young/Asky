@@ -9,52 +9,6 @@ enum HotKeyApplyResult: Equatable {
     case rejected(String)
 }
 
-/// Shared shortcut row used uniformly across Global Hotkeys and Local Shortcuts.
-struct SettingsShortcutRow: View {
-    let title: String
-    var subtitle: String? = nil
-    let label: String
-    var status: String = ""
-    var allowsPlainKey: Bool = false
-    var allowsDoubleTapModifier: Bool = false
-    let onClear: () -> Void
-    var showsClearMenuItem = false
-    var onRecordingChange: ((Bool) -> Void)? = nil
-    let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
-    let reset: () -> HotKeyApplyResult
-
-    @Environment(\.isShortcutsSettingsPage) private var shortcutsPage
-    @Environment(SettingsToastModel.self) private var settingsToast: SettingsToastModel?
-
-    var body: some View {
-        SettingsCommandRow(title: title, actions: shortcutsPage ? [
-            .action(L10n.text("恢复默认快捷键"), icon: "arrow.counterclockwise") {
-                switch reset() {
-                case .accepted:
-                    settingsToast?.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
-                case .rejected(let message):
-                    let fallback = NSLocalizedString("组合键已被占用，请换一个", comment: "")
-                    settingsToast?.showError(message.isEmpty ? fallback : message)
-                }
-            }
-        ] + (showsClearMenuItem ? [.action(L10n.text("清除快捷键", table: .windowManagement),
-                                           icon: "delete-3", disabled: label.isEmpty, onClear)] : []) : []) {
-            SettingsRowLabel(title: title, subtitle: subtitle)
-        } controls: {
-            HotKeyRecorder(
-                label: label,
-                allowsPlainKey: allowsPlainKey,
-                allowsDoubleTapModifier: allowsDoubleTapModifier,
-                onClear: onClear,
-                onRecordingChange: onRecordingChange,
-                apply: apply
-            )
-            .help(status.isEmpty || status == L10n.text("已注册") ? L10n.text("快捷键") : status)
-            .environment(\.shortcutLayout, shortcutsPage ? .column : .trailing)
-        }
-    }
-}
-
 struct HotKeyRecorder: View {
     let label: String
     let allowsPlainKey: Bool

@@ -25,6 +25,8 @@ struct WindowRoomEditorDialog: View {
     @State private var hideOtherWindows: Bool
     @State private var hotKey: WindowShortcutSpec?
     @State private var items: [WindowRoomItem]
+    @State private var selectedID: UUID?
+    @State private var chosenAnchor: [UUID: Int] = [:]
     @State private var connectedScreens: [WindowRoomScreen] = []
     @Environment(\.colorScheme) private var scheme
 
@@ -47,23 +49,6 @@ struct WindowRoomEditorDialog: View {
         _items = State(initialValue: initial?.items ?? [])
     }
 
-    private struct RoomIconStyle: ButtonStyle {
-        let selected: Bool
-        @State private var hovered = false
-        @Environment(\.isFocused) private var focused
-
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .background {
-                    if !selected {
-                        SettingsControlBezel(surface: .card, role: .iconButton, radius: 8, hovered: hovered, focused: focused)
-                    }
-                }
-                .onHover { hovered = $0 }
-                .buttonPressScale(configuration.isPressed)
-        }
-    }
-
     private var trimmedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -73,208 +58,204 @@ struct WindowRoomEditorDialog: View {
     }
 
     var body: some View {
-        SettingsDialogScaffold(
+        DSSettingsDialogTemplate(
             title: NSLocalizedString(initial == nil ? "新建窗口场景" : "编辑窗口场景", comment: ""),
-            width: 580,
+            width: 748,
             primaryTitle: NSLocalizedString("保存", comment: ""),
             primaryDisabled: !isValid,
             primaryAction: commit,
             cancelTitle: NSLocalizedString("取消", comment: ""),
             close: close
         ) {
-            VStack(alignment: .leading, spacing: 10) {
-                SettingsDialogCard {
-                    SettingsCardRow {
-                        SettingsTextField(
-                            NSLocalizedString("场景名称", comment: ""),
-                            text: $name,
-                            prompt: Text(NSLocalizedString("例如：Coding、写作", comment: ""))
-                        )
-                    }
-                    SettingsCardDivider()
-                    SettingsCardRow {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(NSLocalizedString("图标", comment: ""))
-                                .font(.system(size: 13))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                            LazyVGrid(
-                                columns: [GridItem(.adaptive(minimum: 32, maximum: 32), spacing: 6)],
-                                alignment: .leading,
-                                spacing: 6
-                            ) {
-                                ForEach(WindowRoomIconCatalog.curatedSymbols, id: \.self) { symbol in
-                                    let tileShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    Button {
-                                        iconSymbol = symbol
-                                    } label: {
-                                        Image(mingCute: MingCute.resolvedSymbol(symbol, fallback: WindowRoom.defaultIconSymbol), size: 16)
-                                            .resizable().scaledToFit()
-                                            .frame(width: 16, height: 16)
-                                            .foregroundStyle(iconSymbol == symbol ? SolidWindowPalette.actionForeground(scheme) : ThemeColor.kIcon.color(for: scheme))
-                                            .frame(width: 30, height: 30)
-                                            .background {
-                                                if iconSymbol == symbol {
-                                                    tileShape.fill(SolidWindowPalette.actionFill(scheme))
-                                                }
-                                            }
-                                            .contentShape(tileShape)
-                                    }
-                                    .buttonStyle(RoomIconStyle(selected: iconSymbol == symbol))
-                                    .focusEffectDisabled(iconSymbol != symbol)
-                                    .accessibilityLabel(symbol)
-                                }
-                            }
+            HStack(alignment: .top, spacing: DSSpacing.lg) {
+                VStack(spacing: DSSpacing.sm) {
+                    preview
+                    DSSectionCard {
+                        DSCell(title: L10n.text("场景名称")) {
+                            DSInput(text: $name, placeholder: L10n.text("例如：Coding、写作"))
+                                .frame(width: 220)
                         }
                     }
-                    SettingsCardDivider()
-                    SettingsCardRow {
-                        LabeledContent(NSLocalizedString("全局快捷键", comment: "")) {
-                            HotKeyRecorder(
-                                label: hotKey?.label ?? "",
-                                allowsPlainKey: false,
-                                allowsDoubleTapModifier: false,
-                                onClear: { hotKey = nil },
-                                onRecordingChange: { app.onHotKeyRecordingChange?($0) },
-                                apply: { code, modifiers, label in
-                                    let check = app.shortcutCoordinator.validateWindowRoomDraftHotKey(roomID, code: code, modifiers: modifiers)
-                                    if case .accepted = check {
-                                        hotKey = WindowShortcutSpec(code: code, modifiers: modifiers, label: label)
-                                    }
-                                    return check
-                                }
-                            )
+                    SettingsScrollView {
+                        DSSectionCard {
+                            DSAddActionCell(title: L10n.text("添加应用")) { Task { await addApplication() } }
+                            DSAddActionCell(title: L10n.text("追加当前窗口"), icon: "macwindow.on.rectangle", loading: capturing) {
+                                Task { await appendCapturedWindows() }
+                            }.disabled(capturing)
+                            ForEach(items) { item in itemEditorRow(item) }
                         }
-                    }
-                    SettingsCardDivider()
-                    SettingsCardRow {
-                        Toggle(NSLocalizedString("恢复时自动启动未运行的应用", comment: ""), isOn: $autoLaunchMissingApps)
-                    }
-                    SettingsCardDivider()
-                    SettingsCardRow {
-                        Toggle(NSLocalizedString("隐藏场景外的其他应用窗口", comment: ""), isOn: $hideOtherWindows)
                     }
                 }
-
-                HStack(spacing: 8) {
-                    SettingsSectionTitle(String(format: NSLocalizedString("窗口条目（%d）", comment: ""), items.count))
-                    Spacer(minLength: 8)
-                    SettingsButton(NSLocalizedString("追加当前窗口", comment: "")) {
-                        Task { await appendCapturedWindows() }
-                    }
-                    .disabled(capturing)
-                    SettingsButton(NSLocalizedString("添加应用", comment: "")) {
-                        Task { await addApplication() }
+                .frame(width: 376)
+                SettingsScrollView {
+                    VStack(spacing: DSSpacing.sectionGap) {
+                        if let selected { inspector(selected) }
+                        sceneSettings
                     }
                 }
-
-                SettingsDialogCard {
-                    if items.isEmpty {
-                        SettingsCardRow {
-                            Text(NSLocalizedString("暂无窗口", comment: ""))
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                        }
-                    } else {
-                        SettingsScrollView {
-                            VStack(spacing: 0) {
-                                ForEach(Array(items.enumerated()), id: \.element.id) { index, _ in
-                                    if index > 0 {
-                                        SettingsCardDivider()
-                                    }
-                                    itemEditorRow(index: index)
-                                }
-                            }
-                        }
-                        .frame(maxHeight: 220)
-                    }
-                }
-
-            }
+            }.frame(height: 470)
         }
-        .labeledContentStyle(SettingsLabelStyle())
-        .onAppear {
-            connectedScreens = ToolService.connectedWindowRoomScreens()
+        .onAppear { connectedScreens = ToolService.connectedWindowRoomScreens() }
+    }
+
+    private var sceneSettings: some View {
+        DSSectionCard {
+            VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                DSLabel(L10n.text("图标")).dsTextStyle(.cellTitle)
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 32, maximum: 32), spacing: 6)],
+                    alignment: .leading,
+                    spacing: 6
+                ) {
+                    ForEach(WindowRoomIconCatalog.curatedSymbols, id: \.self) { symbol in
+                        Button { iconSymbol = symbol } label: {
+                            Image(mingCute: MingCute.resolvedSymbol(symbol, fallback: WindowRoom.defaultIconSymbol),
+                                  size: DSSizing.compactIcon)
+                                .foregroundStyle(iconSymbol == symbol ? DSColor.Surface.onBrand(scheme) : DSColor.Icon.primary)
+                                .frame(width: DSSizing.formInputHeight, height: DSSizing.formInputHeight)
+                                .background(iconSymbol == symbol ? DSColor.Surface.brand(scheme) : DSColor.Surface.action,
+                                            in: DSRadius.shape(DSRadius.md))
+                        }
+                        .buttonStyle(.pressScale).dsControlFocus().accessibilityLabel(symbol)
+                        .accessibilityAddTraits(iconSymbol == symbol ? .isSelected : [])
+                    }
+                }
+            }
+            .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).padding(.vertical, DSSpacing.sm).dsRowBoundary()
+            DSCell(title: L10n.text("全局快捷键")) {
+                LauncherCatalogRecorder(app: app, title: L10n.text("全局快捷键"), icon: .windowRoom(iconSymbol),
+                                        shortcut: .init(label: hotKey?.label ?? "", clear: { hotKey = nil },
+                                                        apply: applyShortcut))
+                    .frame(width: 130, alignment: .leading)
+            }
+            FeatureSwitchRow(title: L10n.text("恢复时自动启动未运行的应用"), isOn: $autoLaunchMissingApps)
+            FeatureSwitchRow(title: L10n.text("隐藏场景外的其他应用窗口"), isOn: $hideOtherWindows)
         }
     }
 
-    private func itemEditorRow(index: Int) -> some View {
-        let item = items[index]
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                SettingsIconLabel(spacing: 10) {
-                    WindowRoomAppIcon(bundleID: item.bundleIdentifier, path: item.applicationPath)
+    private var selected: WindowRoomItem? {
+        items.first { $0.id == selectedID } ?? items.first
+    }
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.applicationName)
-                            .settingsRowTitle()
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+    @ViewBuilder private var preview: some View {
+        if let screen = WindowRoomEngine.resolveScreen(for: selected?.display ?? .primary, in: connectedScreens)?.screen {
+            WindowLayoutPreview(screen: screen, screens: connectedScreens, items: items,
+                                selected: selected?.id, gap: CGFloat(app.preferences.windowGap)) { selectedID = $0 }
+        } else {
+            LauncherCatalogEmpty(message: L10n.text("暂无窗口")).frame(height: 222)
+        }
+    }
+
+    private func applyShortcut(_ code: UInt32, _ modifiers: UInt32, _ label: String) -> HotKeyApplyResult {
+        let result = app.shortcutCoordinator.validateWindowRoomDraftHotKey(roomID, code: code, modifiers: modifiers)
+        if case .accepted = result {
+            hotKey = WindowShortcutSpec(code: code, modifiers: modifiers, label: label)
+        }
+        return result
+    }
+
+    private func itemEditorRow(_ item: WindowRoomItem) -> some View {
+        HStack(spacing: DSSpacing.sm) {
+            Button { selectedID = item.id } label: {
+                HStack(alignment: .top, spacing: DSSpacing.sm) {
+                    WindowRoomAppIcon(bundleID: item.bundleIdentifier, path: item.applicationPath)
+                        .padding(.top, DSSpacing.xxs)
+                    VStack(alignment: .leading, spacing: DSSpacing.none) {
+                        DSLabel(item.applicationName).dsTextStyle(.body).fileNameLineLimit(1)
                         if let hint = item.windowTitleHint, !hint.isEmpty, hint != item.applicationName {
-                            Text(hint)
-                                .font(.system(size: 12))
-                                .foregroundStyle(SettingsTextStyle.helper)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                            DSLabel(hint).dsTextStyle(.caption, color: DSColor.Text.tertiary).fileNameLineLimit(1)
                         }
                     }
-                }
-
-                Spacer(minLength: 8)
-
-                SettingsChoice(
-                    selection: displaySelectionBinding(for: index),
-                    options: displayOptions(for: item.display)
-                )
-                .fixedSize()
-
-                SettingsChoice(
-                    selection: placementSelectionBinding(for: index),
-                    options: placementOptions
-                )
-                .fixedSize()
-
-                SettingsIconButton(systemImage: "trash") {
-                    removeItem(at: index)
-                }
-                .settingsTrailingIcon()
-                .help(NSLocalizedString("移除条目", comment: ""))
-                .accessibilityLabel(NSLocalizedString("移除条目", comment: ""))
-            }
-
-            if case .relative(let rect) = item.placement {
-                HStack(spacing: 10) {
-                    Text(NSLocalizedString("相对比例", comment: ""))
-                        .font(.system(size: 12))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                    percentField(itemID: item.id, label: "X", value: rect.x) { next in
-                        updateRelativeRect(at: index) { $0.x = next }
-                    }
-                    percentField(itemID: item.id, label: "Y", value: rect.y) { next in
-                        updateRelativeRect(at: index) { $0.y = next }
-                    }
-                    percentField(itemID: item.id, label: "W", value: rect.width) { next in
-                        updateRelativeRect(at: index) { $0.width = next }
-                    }
-                    percentField(itemID: item.id, label: "H", value: rect.height) { next in
-                        updateRelativeRect(at: index) { $0.height = next }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.leading, 30)
+                    Spacer()
+                }.contentShape(Rectangle())
+            }.buttonStyle(.pressless).dsControlFocus()
+            DSButton(title: L10n.text("移除条目"), style: .iconOnly, icon: "trash") {
+                if selectedID == item.id { selectedID = nil }
+                chosenAnchor[item.id] = nil
+                items.removeAll { $0.id == item.id }
+                reindexDuplicateApps()
             }
         }
-        .settingsCardRow()
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+        .frame(height: DSSizing.cellSingleHeight)
+        .background(selected?.id == item.id ? DSColor.Interaction.selected : DSColor.Border.none)
+        .dsRowBoundary()
+    }
+
+    private func normalized(_ item: WindowRoomItem) -> WindowRoomNormalizedRect {
+        if case .relative(let rect) = item.placement { return rect.clamped() }
+        guard let result = WindowRoomEngine.resolvePlacement(for: item, screens: connectedScreens, gap: 0) else {
+            return .leftHalf
+        }
+        return WindowRoomEngine.normalize(frame: result.frame, on: result.screen)
+    }
+
+    private func inspector(_ item: WindowRoomItem) -> some View {
+        let row = $items.dsRow(item)
+        let rect = normalized(item)
+        return DSSectionCard {
+            DSCell(title: item.applicationName) {
+                DSSelect(selection: displaySelectionBinding(for: row), options: displayOptions(for: item.display))
+            }
+            DSCell(title: L10n.text("相对比例")) {
+                DSSelect(selection: placementSelectionBinding(for: row), options: placementOptions)
+            }
+            HStack {
+                percentField(itemID: item.id, label: "W", value: rect.width) { next in
+                    updateRelativeRect(row) { $0.width = next }
+                }
+                Spacer()
+                percentField(itemID: item.id, label: "H", value: rect.height) { next in
+                    updateRelativeRect(row) { $0.height = next }
+                }
+            }.padding(.horizontal, DSSpacing.cardRowHorizontalPadding).frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
+            HStack {
+                percentField(itemID: item.id, label: "X", value: rect.x) { next in
+                    updateRelativeRect(row) { $0.x = next }
+                }
+                Spacer()
+                percentField(itemID: item.id, label: "Y", value: rect.y) { next in
+                    updateRelativeRect(row) { $0.y = next }
+                }
+            }.padding(.horizontal, DSSpacing.cardRowHorizontalPadding).frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
+            FeatureSwitchRow(title: L10n.text("窗口间距", table: .windowManagement), isOn: row.usesPreferredGap)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: DSSpacing.xs) {
+                ForEach(0..<9, id: \.self) { index in
+                    let x = Double(index % 3) / 2
+                    let y = Double(index / 3) / 2
+                    let target = WindowRoomNormalizedRect(x: x * (1 - rect.width), y: y * (1 - rect.height),
+                                                          width: rect.width, height: rect.height)
+                    // When an axis spans the screen, three anchors have the same placement.
+                    let anchor = chosenAnchor[item.id] ?? 4
+                    let active = target == rect && (rect.height < 1 || index / 3 == anchor / 3)
+                        && (rect.width < 1 || index % 3 == anchor % 3)
+                    Button {
+                        chosenAnchor[item.id] = index
+                        row.wrappedValue.placement = .relative(target)
+                    } label: {
+                        DSRadius.shape(DSRadius.xs).strokeBorder(DSColor.Icon.secondary, lineWidth: DSBorderWidth.regular)
+                            .frame(width: 24, height: 18)
+                            .overlay {
+                                DSRadius.shape(DSRadius.xs).fill(DSColor.Icon.primary).frame(width: 8, height: 6)
+                                    .offset(x: (x - 0.5) * 10, y: (y - 0.5) * 6)
+                            }
+                            .frame(width: 80, height: DSSizing.formInputHeight)
+                            .background(active ? DSColor.Interaction.selected : DSColor.Border.none,
+                                        in: DSRadius.shape(DSRadius.sm))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressScale).dsControlFocus()
+                    .accessibilityLabel(target.percentSummary).accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }.padding(.horizontal, DSSpacing.cardRowHorizontalPadding).padding(.vertical, DSSpacing.sm)
+        }
     }
 
     private func percentField(itemID: UUID, label: String, value: Double, onChange: @escaping (Double) -> Void) -> some View {
         let field = PercentField(itemID: itemID, axis: label)
         let percent = Int((value * 100).rounded())
         return HStack(spacing: 4) {
-            Text(label)
-                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(ThemeColor.kTextSubtle)
+            DSLabel(label).dsTextStyle(.monoCode, color: DSColor.Text.secondary)
             TextField(
                 label,
                 value: Binding(
@@ -288,29 +269,21 @@ struct WindowRoomEditorDialog: View {
             )
             .labelsHidden()
             .textFieldStyle(.plain)
-            .font(.system(size: 12, design: .monospaced))
+            .font(Font(DSTypography.Token.control.font)).monospacedDigit().offset(y: DSTypography.editorOffset)
             .multilineTextAlignment(.trailing)
             .frame(width: 34)
             .padding(.horizontal, 5)
-            .padding(.vertical, 3)
+            .frame(height: DSSizing.inlineInputHeight)
             .focused($focusedPercent, equals: field)
-            .settingsInputChrome(scheme: scheme, focused: focusedPercent == field, cornerRadius: 6)
-            Text("%")
-                .font(.system(size: 11.5))
-                .foregroundStyle(ThemeColor.kTextSubtlest)
+            .focusEffectDisabled().fieldChrome(focused: focusedPercent == field, hovered: false)
+            DSLabel("%").dsTextStyle(.caption, color: DSColor.Text.tertiary)
         }
     }
 
-    private func updateRelativeRect(at index: Int, mutate: (inout WindowRoomNormalizedRect) -> Void) {
-        guard items.indices.contains(index) else { return }
-        var rect: WindowRoomNormalizedRect
-        if case .relative(let current) = items[index].placement {
-            rect = current
-        } else {
-            rect = .full
-        }
+    private func updateRelativeRect(_ row: Binding<WindowRoomItem>, mutate: (inout WindowRoomNormalizedRect) -> Void) {
+        var rect = normalized(row.wrappedValue)
         mutate(&rect)
-        items[index].placement = .relative(rect.clamped())
+        row.wrappedValue.placement = .relative(rect.clamped())
     }
 
     private func displayOptions(for current: WindowRoomDisplayTarget) -> [(String, String)] {
@@ -330,11 +303,10 @@ struct WindowRoomEditorDialog: View {
         return options
     }
 
-    private func displaySelectionBinding(for index: Int) -> Binding<String> {
+    private func displaySelectionBinding(for row: Binding<WindowRoomItem>) -> Binding<String> {
         Binding(
             get: {
-                guard items.indices.contains(index) else { return "primary" }
-                switch items[index].display {
+                switch row.wrappedValue.display {
                 case .primary:
                     return "primary"
                 case .display(let id, _, _):
@@ -345,14 +317,13 @@ struct WindowRoomEditorDialog: View {
                 }
             },
             set: { value in
-                guard items.indices.contains(index) else { return }
                 if value == "primary" {
-                    items[index].display = .primary
+                    row.wrappedValue.display = .primary
                 } else if value.hasPrefix("screen:"), let id = Int(value.dropFirst("screen:".count)),
                           let screen = connectedScreens.first(where: { $0.id == id }) {
                     let ordered = WindowTilingEngine.orderedScreens(connectedScreens.map(\.tilingScreen))
                     let orderedIdx = ordered.firstIndex(where: { $0.id == id }) ?? 0
-                    items[index].display = .display(id: screen.id, localizedName: screen.localizedName, orderedIndex: orderedIdx)
+                    row.wrappedValue.display = .display(id: screen.id, localizedName: screen.localizedName, orderedIndex: orderedIdx)
                 }
             }
         )
@@ -365,11 +336,10 @@ struct WindowRoomEditorDialog: View {
             }
     }
 
-    private func placementSelectionBinding(for index: Int) -> Binding<String> {
+    private func placementSelectionBinding(for row: Binding<WindowRoomItem>) -> Binding<String> {
         Binding(
             get: {
-                guard items.indices.contains(index) else { return "relative" }
-                switch items[index].placement {
+                switch row.wrappedValue.placement {
                 case .relative:
                     return "relative"
                 case .preset(let command):
@@ -377,13 +347,12 @@ struct WindowRoomEditorDialog: View {
                 }
             },
             set: { value in
-                guard items.indices.contains(index) else { return }
                 if value == "relative" {
-                    if case .relative = items[index].placement { return }
-                    items[index].placement = .relative(.leftHalf)
+                    if case .relative = row.wrappedValue.placement { return }
+                    row.wrappedValue.placement = .relative(normalized(row.wrappedValue))
                 } else if value.hasPrefix("preset:"),
                           let command = WindowTilingCommandID(rawValue: String(value.dropFirst("preset:".count))) {
-                    items[index].placement = .preset(command)
+                    row.wrappedValue.placement = .preset(command)
                 }
             }
         )
@@ -404,6 +373,7 @@ struct WindowRoomEditorDialog: View {
             display: .primary,
             placement: .preset(defaultPreset)
         ))
+        selectedID = items.last?.id
     }
 
     private func appendCapturedWindows() async {
@@ -417,6 +387,7 @@ struct WindowRoomEditorDialog: View {
                 return
             }
             let built = WindowRoomEngine.buildItems(from: captured)
+            selectedID = built.first?.id
             items.append(contentsOf: built)
             reindexDuplicateApps()
         } catch WindowSearchError.accessibility {
@@ -427,12 +398,6 @@ struct WindowRoomEditorDialog: View {
         } catch {
             app.settingsToast.showError(NSLocalizedString("无法读取当前桌面窗口", comment: ""))
         }
-    }
-
-    private func removeItem(at index: Int) {
-        guard items.indices.contains(index) else { return }
-        items.remove(at: index)
-        reindexDuplicateApps()
     }
 
     private func reindexDuplicateApps() {
@@ -462,9 +427,77 @@ struct WindowRoomEditorDialog: View {
             items: items,
             autoLaunchMissingApps: autoLaunchMissingApps,
             hideOtherWindows: hideOtherWindows,
+            isEnabled: initial?.isEnabled ?? true,
             keyword: initial?.keyword,
             hotKey: hotKey
         )
         onSave(room)
+    }
+}
+
+private struct WindowLayoutPreview: View {
+    let screen: WindowRoomScreen
+    let screens: [WindowRoomScreen]
+    let items: [WindowRoomItem]
+    let selected: UUID?
+    let gap: CGFloat
+    let select: (UUID) -> Void
+
+    var body: some View {
+        VStack(spacing: DSSpacing.sm) {
+            GeometryReader { proxy in
+                let scale = min(proxy.size.width / screen.frame.width, proxy.size.height / screen.frame.height)
+                let width = screen.frame.width * scale
+                let height = screen.frame.height * scale
+                ZStack(alignment: .topLeading) {
+                    LinearGradient(colors: [DSColor.Surface.desktopSky, DSColor.Surface.desktopRidge,
+                                            DSColor.Surface.desktopLake], startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .overlay(alignment: .topLeading) {
+                            Ellipse().fill(DSColor.Surface.desktopLake.opacity(0.42))
+                                .frame(width: width * 1.5, height: height)
+                                .rotationEffect(.degrees(-24)).offset(x: -width * 0.3, y: height * 0.48)
+                        }
+                    Rectangle().fill(DSColor.Border.glassRim.opacity(0.32)).frame(height: 7)
+                    HStack(spacing: DSSpacing.xxs) {
+                        ForEach(0..<12, id: \.self) { _ in
+                            DSRadius.shape(DSRadius.xs).fill(DSColor.Border.glassRim).frame(width: 9, height: 9)
+                        }
+                    }.padding(DSSpacing.xxs).background(DSColor.Border.glassRim.opacity(0.28), in: DSRadius.shape(DSRadius.sm))
+                        .frame(width: width, height: height - DSSpacing.xxs, alignment: .bottom)
+                    ForEach(items) { item in
+                        if let result = WindowRoomEngine.resolvePlacement(for: item, screens: screens, gap: gap),
+                           result.screen.id == screen.id {
+                            let active = item.id == selected
+                            let frame = result.frame
+                            Button { select(item.id) } label: {
+                                DSRadius.shape(DSRadius.sm).fill(DSColor.Surface.cardElevated.opacity(active ? 0.90 : 0.38))
+                                    .overlay {
+                                        DSRadius.shape(DSRadius.sm).strokeBorder(active ? DSColor.Icon.accent : DSColor.Border.glassRim,
+                                            lineWidth: DSBorderWidth.focus)
+                                    }
+                                    .overlay {
+                                        if frame.width * scale > 36 && frame.height * scale > 30 {
+                                            WindowRoomAppIcon(bundleID: item.bundleIdentifier, path: item.applicationPath)
+                                        }
+                                    }
+                                    .frame(width: frame.width * scale, height: frame.height * scale)
+                            }
+                            .buttonStyle(.pressless).dsControlFocus().accessibilityLabel(item.applicationName)
+                            .offset(x: (frame.minX - screen.frame.minX) * scale, y: (frame.minY - screen.frame.minY) * scale)
+                            .zIndex(active ? 1 : 0)
+                        }
+                    }
+                }
+                .frame(width: width, height: height, alignment: .topLeading)
+                .clipShape(DSRadius.shape(DSRadius.md))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            HStack {
+                DSLabel(screen.localizedName).dsTextStyle(.caption, color: DSColor.Text.tertiary).lineLimit(1)
+                Spacer()
+                DSLabel("\(Int(screen.frame.width)) × \(Int(screen.frame.height))")
+                    .dsTextStyle(.caption, color: DSColor.Text.tertiary)
+            }
+        }.frame(height: 222)
     }
 }

@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import Theme
 import ToolService
 
 /// Keep writes ordered across page changes. A reload waits for edits already queued.
@@ -25,16 +24,15 @@ struct AICapabilitiesSettingsView: View {
     @State private var settings = AICapabilitySettings()
     @State private var skills: [AISkill] = []
     @State private var loaded = false
+    @State private var refreshing = false
     @State private var refreshRevision = 0
 
     private var manager: AICapabilityManager { app.tools.capabilities }
 
     var body: some View {
-        SettingsPageScaffold(tab: .aiCapabilities) {
-            SettingsForm {
-                directoriesSection
-                skillsSection
-            }
+        LauncherCatalogPage(app: app, tab: .aiCapabilities, commands: []) {
+            directoriesSection
+            skillsSection
         }
         .task { await reload() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -44,57 +42,35 @@ struct AICapabilitiesSettingsView: View {
 
     @ViewBuilder
     private var directoriesSection: some View {
-        Section {
-            SettingsListAddRow(accessibilityLabel: NSLocalizedString("添加技能目录", comment: "")) { chooseDirectory() }
-                .settingsHighlightTarget("skill-directories", router: app.settingsRouter)
+        LauncherCatalogSection(title: L10n.text("技能目录"), followsHero: true) {
+            DSAddActionCell(title: L10n.text("添加技能目录"), compact: true, loading: refreshing, action: chooseDirectory)
+        } content: {
             if settings.skillDirectories.isEmpty && loaded {
-                Text(NSLocalizedString("没有技能目录", comment: ""))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-            }
-            ForEach(settings.skillDirectories, id: \.self) { directory in
-                HStack(spacing: 12) {
-                    SettingsFolderLabel(title: directory)
-                        .help(directory)
-                    Spacer(minLength: 12)
-                    SettingsIconButton(systemImage: "trash") {
-                        settings.skillDirectories.removeAll { $0 == directory }
-                        save()
+                LauncherCatalogEmpty(message: L10n.text("没有技能目录"))
+            } else {
+                VStack(spacing: DSSpacing.none) {
+                    ForEach(settings.skillDirectories, id: \.self) { directory in
+                        DSCompactListRow(title: directory, icon: "folder", remove: {
+                            settings.skillDirectories.removeAll { $0 == directory }
+                            save()
+                        }).help(directory)
                     }
-                    .settingsTrailingIcon()
-                    .help(NSLocalizedString("删除", comment: ""))
-                    .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + directory)
                 }
+                .padding(.vertical, DSSpacing.accessoryGap)
             }
-        } header: {
-            SettingsSectionTitle(NSLocalizedString("技能目录", comment: ""))
         }
+        .settingsHighlightTarget("skill-directories", router: app.settingsRouter)
     }
 
-    @ViewBuilder
     private var skillsSection: some View {
-        Section {
+        DSFormCardBlock(heading: L10n.text("已发现的技能")) {
             if skills.isEmpty && loaded {
-                Text(NSLocalizedString("没有发现技能", comment: ""))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
+                LauncherCatalogEmpty(message: L10n.text("没有发现技能"))
             }
             ForEach(skills) { skill in
-                Toggle(isOn: skillBinding(skill.name)) {
-                    VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                        Text(skill.name)
-                        if !skill.summary.isEmpty {
-                            Text(skill.summary)
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(SettingsTextStyle.helper)
-                                .lineLimit(2)
-                        }
-                    }
-                    .help(skill.directory.path)
-                }
-                .toggleStyle(.settingsSwitch)
-                .controlSize(.small)
+                FeatureSwitchRow(title: skill.name, isOn: skillBinding(skill.name))
+                    .help([skill.summary, skill.directory.path].filter { !$0.isEmpty }.joined(separator: "\n"))
             }
-        } header: {
-            SettingsSectionTitle(NSLocalizedString("已发现的技能", comment: ""))
         }
     }
 
@@ -134,6 +110,8 @@ struct AICapabilitiesSettingsView: View {
     private func reload() async {
         refreshRevision &+= 1
         let refresh = refreshRevision
+        refreshing = true
+        defer { if refreshRevision == refresh { refreshing = false } }
         let writes = app.capabilitySettingsWrites
         let saveRevision = writes.revision
         await writes.pending?.value

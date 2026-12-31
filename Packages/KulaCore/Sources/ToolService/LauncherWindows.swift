@@ -176,8 +176,8 @@ enum AXWindowHelper {
         return { AXUIElementSetAttributeValue(application, enhancedUIAttribute, kCFBooleanTrue) }
     }
 
-    /// Tinycast's battle-tested `size → position → size` write sequence with rollback, origin-shift fixup,
-    /// and minimum-size re-seating respecting the placement anchor.
+    /// Read back the accepted size before positioning. A fixed-width window
+    /// belongs against the requested edge even when the tile is wider.
     static func writeFrame(
         _ target: CGRect, to window: AXUIElement, current: CGRect,
         canResize: Bool, destinationBounds: CGRect,
@@ -193,32 +193,24 @@ enum AXWindowHelper {
         }
 
         let roundedTarget = LauncherWindowDisplayLayout.rounded(target)
-        _ = setSize(roundedTarget.size, on: window)
-        guard setPosition(roundedTarget.origin, on: window) else {
+        if current.size != roundedTarget.size { _ = setSize(roundedTarget.size, on: window) }
+        let accepted = frame(of: window) ?? roundedTarget
+        let first = anchor.fitted(accepted.size, in: roundedTarget, bounds: destinationBounds)
+        if first.origin != accepted.origin && !setPosition(first.origin, on: window) {
             _ = setSize(current.size, on: window)
             return nil
         }
-        _ = setSize(roundedTarget.size, on: window)
-
-        guard var actual = frame(of: window) else { return roundedTarget }
-
-        // A second resize can shift the origin on apps anchored on another corner.
-        if abs(actual.minX - roundedTarget.minX) > clampTolerance
-            || abs(actual.minY - roundedTarget.minY) > clampTolerance
-        {
-            _ = setPosition(roundedTarget.origin, on: window)
+        // Only retry on a display transfer, where the previous screen may
+        // have constrained the first resize, or if moving changed the size.
+        var actual = frame(of: window) ?? first
+        let transferred = !destinationBounds.contains(CGPoint(x: current.midX, y: current.midY))
+        if actual.size != roundedTarget.size && (transferred || actual.size != accepted.size) {
+            _ = setSize(roundedTarget.size, on: window)
             actual = frame(of: window) ?? actual
         }
-
-        // If the app enforced a larger minimum size, re-seat once using the tile anchor and clamp.
-        if actual.width > roundedTarget.width + clampTolerance
-            || actual.height > roundedTarget.height + clampTolerance
-        {
-            let slot = LauncherWindowDisplayLayout.clamped(
-                anchor.place(actual.size, in: roundedTarget),
-                into: destinationBounds
-            )
-            _ = setPosition(LauncherWindowDisplayLayout.rounded(slot).origin, on: window)
+        let final = anchor.fitted(actual.size, in: roundedTarget, bounds: destinationBounds)
+        if abs(actual.minX - final.minX) > clampTolerance || abs(actual.minY - final.minY) > clampTolerance {
+            _ = setPosition(final.origin, on: window)
             actual = frame(of: window) ?? actual
         }
         return actual
@@ -460,8 +452,8 @@ enum AXWindowHelper {
         window.setFrame(plan.geometry.flip(targetAX), display: true)
 
         let actualAX = plan.geometry.flip(window.frame)
-        if actualAX.width > targetAX.width + clampTolerance
-            || actualAX.height > targetAX.height + clampTolerance
+        if abs(actualAX.width - targetAX.width) > clampTolerance
+            || abs(actualAX.height - targetAX.height) > clampTolerance
         {
             let reseated = LauncherWindowDisplayLayout.clamped(
                 LauncherWindowDisplayLayout.centered(actualAX.size, in: plan.desired),

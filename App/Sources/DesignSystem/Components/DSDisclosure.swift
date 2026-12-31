@@ -3,6 +3,7 @@ import SwiftUI
 struct DSDisclosureTitle: View {
     let title: String
     var icon: LauncherFunctionIcon.Kind?
+    var sidebar: SettingsTab?
     @Binding var expanded: Bool
     var fillsRow = false
     var detail: String?
@@ -15,22 +16,21 @@ struct DSDisclosureTitle: View {
         Button(action: toggle) {
             HStack(spacing: DSSpacing.sm) {
                 HStack(spacing: DSSpacing.sm) {
-                    if let icon {
-                        LauncherFunctionIcon(kind: icon).frame(width: DSSizing.cellIconSize, height: DSSizing.cellIconSize)
+                    if let sidebar {
+                        SettingsSidebarIcon(tab: sidebar, size: DSSizing.cellIconSize)
+                    } else if let icon {
+                        LauncherFunctionIcon(kind: icon).dsRowIcon(size: fillsRow ? DSSizing.cellIconSize : DSSizing.compactIcon)
+                    }
+                    HStack(spacing: DSSpacing.xs) {
+                        DSLabel(title).dsTextStyle(.cellTitle).lineLimit(1)
+                        Image(mingCute: "chevron.right", size: DSSpacing.md)
+                            .foregroundStyle(DSColor.Icon.secondary).rotationEffect(.degrees(expanded ? 90 : 0))
                             .accessibilityHidden(true)
                     }
-                    DSLabel(title).dsTextStyle(icon == nil ? .cellTitle : .body).lineLimit(1)
-                    Image(mingCute: "chevron.right", size: DSSizing.glyph)
-                        .foregroundStyle(DSColor.Icon.secondary).rotationEffect(.degrees(expanded ? 90 : 0))
-                        .accessibilityHidden(true)
                 }
                 .frame(height: DSSizing.buttonHeight)
-                .background {
-                    DSRadius.shape(DSRadius.sm).fill(expanded ? DSColor.Surface.controlFill : DSColor.Border.none)
-                        .padding(.horizontal, -DSSpacing.xs)
-                }
                 if fillsRow { Spacer(minLength: DSSpacing.none) }
-                if let detail { DSLabel(detail).dsTextStyle(.subheadline, color: DSColor.Text.tertiary) }
+                if let detail { DSLabel(detail).dsTextStyle(.cellTitle, color: DSColor.Text.tertiary) }
             }.contentShape(Rectangle())
         }
         .buttonStyle(.pressless).dsControlFocus()

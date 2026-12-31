@@ -165,7 +165,7 @@ extension SettingsInteractionRegression {
             let recorders = views(HotKeyRecorderField.self, host)
             guard fields.count == 2, recorders.count == 2,
                   SettingsMetrics.commandFieldFont == NSFont.systemFont(ofSize: 13, weight: .regular),
-                  SettingsMetrics.rowActionGlyphSize == 16, SettingsMetrics.rowActionSize == 28
+                  SettingsMetrics.rowActionGlyphSize == 16, SettingsMetrics.rowActionSize == DSSizing.iconButtonSize
             else { throw Failure("Command controls or action sizes") }
             for (field, recorder) in zip(fields, recorders) {
                 let alias = field.convert(field.bounds, to: host)
