@@ -32,11 +32,6 @@ extension CommandLinkDispatcher {
             if (id == "bookmark" && !model.canSearchBookmarks) || (id == "browserHistory" && !app.hasBrowserHistory) {
                 return .permissionDenied(id)
             }
-            if id == "windowPreviousDisplay" || id == "windowNextDisplay" {
-                let direction: WindowTilingCommandID = id == "windowPreviousDisplay" ? .previousDisplay : .nextDisplay
-                if prefs.disabledWindowCommands.contains(direction.rawValue) { return disabled("windows") }
-                if !ToolService.launcherHasMultipleDisplays { return .failed(L10n.text("当前仅有一块屏幕，无法切换")) }
-            }
         case .windowCommand:
             if let command = WindowTilingCatalog.command(rawValue: id),
                !prefs.isWindowCommandVisibleInLauncher(command.id) { return disabled("windows") }
@@ -78,7 +73,7 @@ extension CommandLinkDispatcher {
                 permission = .screenRecording
             } else if CalendarCommand(rawValue: link.id) != nil { permission = .calendar }
             else if ["contacts", "contacts-create"].contains(link.id) { permission = .contacts }
-            else if ["windows", "window-room-capture", "windowPreviousDisplay", "windowNextDisplay", "menuItems"].contains(link.id) {
+            else if ["windows", "window-room-capture", "menuItems"].contains(link.id) {
                 permission = .accessibility
             } else { return nil }
         default: return nil

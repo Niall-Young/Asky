@@ -52,8 +52,6 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("ai").assetName == "Launcher-ai")
         precondition(Kind.searchCommand("ai") == .ai)
         precondition(LauncherAction(action: .askAI(prompt: "test"), source: .askAI).actionIcon == .command(.ai))
-        precondition(Kind.searchCommand("windowPreviousDisplay").assetName == "Launcher-previous-display")
-        precondition(Kind.searchCommand("windowNextDisplay").assetName == "Launcher-next-display")
         precondition(Kind.searchCommand("clipboard").assetName == "Launcher-clipboard")
         precondition(Kind.searchCommand("colorPicker").assetName == "Launcher-colorPicker")
         precondition(Kind.searchCommand("colorHistory").assetName == "Launcher-colorHistory")
@@ -275,7 +273,7 @@ enum LauncherCommandArtworkRegression {
         let groups: [SettingsTab: [String]] = [
             .agent: ["ai", "newChat"], .apps: ["applications", "menuItems"],
             .search: ["files"], .chrome: ["tabs", "bookmark", "browserHistory", "link"],
-            .clipboard: ["clipboard"], .windows: ["windows", "windowManagement", "windowPreviousDisplay", "windowNextDisplay"],
+            .clipboard: ["clipboard"], .windows: ["windows", "windowManagement"],
             .systemActions: ["systemActions"], .systemSettings: ["systemSettings"], .extensions: ["plugins"],
             .quicklinks: AppModel.quicklinkCommandIDs,
             .shortcutAliases: ["shortcuts"], .screenshot: ScreenshotCommand.allCommandIDs,

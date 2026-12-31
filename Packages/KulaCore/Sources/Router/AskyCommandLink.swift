@@ -23,13 +23,24 @@ public struct AskyCommandLink: Equatable, Sendable {
         kind == .script || (kind == .command && Self.retiredScriptCommandIDs.contains(id))
     }
 
+    /// The display moves used to have a duplicate search command. Old links open the canonical window command.
+    public static let retiredDisplayCommandIDs: [String: String] = [
+        "windowPreviousDisplay": "previous-display",
+        "windowNextDisplay": "next-display",
+    ]
+
     public let kind: Kind
     public let id: String
     public let query: String?
 
     public init(_ kind: Kind, _ id: String, query: String? = nil) {
-        self.kind = kind
-        self.id = id
+        if kind == .command, let canonical = Self.retiredDisplayCommandIDs[id] {
+            self.kind = .windowCommand
+            self.id = canonical
+        } else {
+            self.kind = kind
+            self.id = id
+        }
         self.query = query?.isEmpty == true ? nil : query
     }
 
@@ -50,7 +61,7 @@ public struct AskyCommandLink: Equatable, Sendable {
     public var requiresConsent: Bool {
         if query != nil { return true }
         switch kind {
-        case .command: return ["windowPreviousDisplay", "windowNextDisplay", "window-room-capture"].contains(id)
+        case .command: return id == "window-room-capture"
         default: return true
         }
     }

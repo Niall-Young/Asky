@@ -545,7 +545,6 @@ extension LauncherModel {
     }
 
     func matchSearchCommands(for trimmed: String, pinyinQuery: [UInt8]?) -> [SearchResult] {
-        let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
         var exactMatches: [SearchResult] = []
         var exactTitleMatches: [SearchResult] = []
         var nameMatches: [SearchResult] = []
@@ -553,20 +552,13 @@ extension LauncherModel {
         for command in Self.preparedSearchCommands where app.isSearchCommandEnabled(command.id) {
             let keyword = app.commandKeyword(command.id)
             let exact = !trimmed.isEmpty && keyword.caseInsensitiveCompare(trimmed) == .orderedSame
-            // Keep explicit display keywords usable when window management also lists display actions.
-            if windowMgmtInLauncher, !exact,
-               (command.id == "windowPreviousDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.previousDisplay))
-                || (command.id == "windowNextDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.nextDisplay)) {
-                continue
-            }
             let snippetCommand = SnippetCommand(rawValue: command.id)
             let notepadCommand = NotepadCommand(rawValue: command.id)
             let calendarCommand = CalendarCommand(rawValue: command.id)
             let isCategory = command.id == AppModel.quicklinkCreate.0 || ScreenshotCommand(rawValue: command.id) != nil
                 || calendarCommand != nil || snippetCommand != nil || notepadCommand != nil
                 || ContactsCommand(rawValue: command.id) != nil || LauncherFilter(commandID: command.id) != nil
-                || ["newChat", "clipboard", "bookmark", "browserHistory", "tabs", "link", "colorPicker",
-                    "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
+                || ["newChat", "clipboard", "bookmark", "browserHistory", "tabs", "link", "colorPicker"].contains(command.id)
             var exactTitle = false
             var categoryName = false
             if isCategory && !trimmed.isEmpty {
@@ -766,31 +758,6 @@ extension LauncherModel {
             }
             return
         }
-        if r.target.identifier == "windowPreviousDisplay" || r.target.identifier == "windowNextDisplay" {
-            guard ToolService.launcherHasMultipleDisplays else {
-                status = L10n.text("当前仅有一块屏幕，无法切换")
-                return
-            }
-            let direction = r.target.identifier == "windowPreviousDisplay" ? -1 : 1
-            let ownWindow = behindLauncherOwnWindow
-            let externalPID = behindLauncherExternalPID
-            onHide()
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(50))
-                do {
-                    if let ownWindow, ownWindow.isVisible {
-                        try await ToolService.moveOwnWindowDisplay(direction, window: ownWindow)
-                    } else if let pid = externalPID ?? ToolService.frontmostExternalApplicationPID() {
-                        try await ToolService.moveApplicationWindowDisplay(direction, for: pid)
-                    }
-                } catch WindowSearchError.accessibility {
-                    await AccessibilityAlertPresenter.present(for: app)
-                } catch {
-                    // Ignore when no movable window is available behind the launcher.
-                }
-            }
-            return
-        }
         if let category = LauncherFilter(commandID: r.target.identifier) {
             setFilter(category, query: pendingCommandArgument)
             return
@@ -827,17 +794,11 @@ extension LauncherModel {
     }
 
     func defaultBuiltInSearchCommands() -> [SearchResult] {
-        let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
         return AppModel.searchCommands.compactMap { command in
             guard app.isSearchCommandEnabled(command.0),
                   command.0 != "browserHistory" || canSearchBrowserHistory,
                   command.0 != "bookmark" || canSearchBookmarks,
                   command.0 != "tabs" || tabCoordinator != nil else { return nil }
-            if windowMgmtInLauncher,
-               (command.0 == "windowPreviousDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.previousDisplay))
-                || (command.0 == "windowNextDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.nextDisplay)) {
-                return nil
-            }
             return SearchResult(
                 source: .keyword,
                 target: TargetRef(kind: "search-command", identifier: command.0),

@@ -249,7 +249,13 @@ import Testing
             #expect(AskyURLRoute.parse(url.absoluteString) == .success(.command(link)))
             #expect(link.requiresConsent)
         }
-        #expect(AskyCommandLink(.command, "windowNextDisplay").requiresConsent)
+        // Retired display search commands open the canonical window commands.
+        for (legacy, canonical) in [("windowPreviousDisplay", "previous-display"), ("windowNextDisplay", "next-display")] {
+            let link = AskyCommandLink(.command, legacy)
+            #expect(link == AskyCommandLink(.windowCommand, canonical) && link.requiresConsent)
+            #expect(AskyURLRoute.parse("asky://command/" + legacy) == .success(.command(link)))
+            #expect(link.url?.absoluteString == "asky://window-command/" + canonical)
+        }
         #expect(AskyCommandLink(.command, "files", query: String(repeating: "x", count: 513)).url == nil)
     }
 

@@ -117,13 +117,22 @@ private enum WindowSearchRegression {
                     "windows with unknown full-screen state retain display actions")
         model.windowActionCanMoveDisplay = false
         try require(model.secondaryActions.map(\.title) == windowActions, "single display omits display actions")
-        for (trigger, expectedID) in [("prev", "windowPreviousDisplay"), ("next", "windowNextDisplay")] {
+        let windowManagementEnabled = app.preferences.windowManagementEnabled
+        app.preferences.windowManagementEnabled = true
+        for (trigger, expectedID) in [("prev", "previous-display"), ("next", "next-display")] {
             let standalone = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
             standalone.inputText = trigger
-            try require(standalone.results.first?.target.kind == "search-command"
+            try require(standalone.results.first?.target.kind == "window-command"
                         && standalone.results.first?.target.identifier == expectedID,
-                        "standalone display command must match trigger \(trigger)")
+                        "display trigger \(trigger) must open the canonical window command")
+            let moves = standalone.results.filter {
+                $0.target.identifier.localizedCaseInsensitiveContains("display")
+            }
+            try require(moves.count == 1, "display trigger \(trigger) must not list duplicate display moves")
         }
+        app.preferences.windowManagementEnabled = windowManagementEnabled
+        try require(!AppModel.searchCommands.contains { ["windowPreviousDisplay", "windowNextDisplay"].contains($0.0) },
+                    "display moves must only exist as window commands")
         try require(app.preferences.shortcut(.windowPreviousDisplay).code == 123
                     && app.preferences.shortcut(.windowPreviousDisplay).modifiers == 512
                     && app.preferences.shortcut(.windowNextDisplay).code == 124

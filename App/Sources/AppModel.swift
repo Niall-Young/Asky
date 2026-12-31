@@ -962,8 +962,6 @@ final class AppModel {
         ("screenshotPin", "贴图", "capp"),
         ("screenshotPinFromClipboard", "从剪贴板贴图", "capcb"),
         ("screenshotAskAI", "截图问 AI", "capa"),
-        ("windowPreviousDisplay", "切换到上一块屏幕", "prev"),
-        ("windowNextDisplay", "切换到下一块屏幕", "next"),
         ("tabs", "搜索开启的标签页", "st"),
         ("bookmark", "搜索书签", "bm"),
         ("browserHistory", "搜索浏览器历史记录", LauncherInputState.browserHistoryKeyword),

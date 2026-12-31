@@ -40,9 +40,7 @@ struct WindowManagementSettingsView: View {
                                      isOn: $app.preferences.windowWrapsDisplays).disabled(!enabled)
                     FeatureSwitchRow(title: L10n.text("跨屏保持比例", table: .windowManagement),
                                      isOn: $app.preferences.windowKeepsProportions).disabled(!enabled)
-                    LauncherSearchCommandRow(app: app, commandID: "windowPreviousDisplay")
-                    LauncherSearchCommandRow(app: app, commandID: "windowNextDisplay")
-                }.environment(\.isShortcutsSettingsPage, true)
+                }
             }
             if preparation == .complete || preparation == .visible {
                 WindowRoomsSection(app: app)
@@ -282,7 +280,8 @@ struct WindowCommandSettingsRow: View {
             DSLabel(title).dsTextStyle(.body).lineLimit(1).help(title)
                 .frame(maxWidth: .infinity, alignment: .leading)
             WindowAliasField(title: title, identifier: "window-command-alias-" + command.id.rawValue,
-                             value: app.preferences.windowCommandAlias(command.id), toast: app.settingsToast) {
+                             value: app.preferences.windowCommandAlias(command.id),
+                             placeholder: WindowTilingCatalog.defaultAliases[command.id], toast: app.settingsToast) {
                 app.commandCoordinator.saveAlias($0, for: .windowCommand(command.id.rawValue))
             }.disabled(!showsInLauncher || !isVisible)
             // Hiding a tiling action in Launcher must not disable its direct shortcut.
@@ -313,6 +312,8 @@ struct WindowAliasField: View {
     let title: String
     let identifier: String
     let value: String
+    /// Default trigger shown while no custom alias is set.
+    var placeholder: String? = nil
     let toast: SettingsToastModel
     let save: (String) -> Result<String, CommandValidationError>
     @State private var draft = ""
@@ -322,7 +323,7 @@ struct WindowAliasField: View {
 
     var body: some View {
         let alias = L10n.text("别名")
-        TextField("", text: $draft, prompt: Text(alias).foregroundColor(DSColor.Text.placeholder))
+        TextField("", text: $draft, prompt: Text(placeholder ?? alias).foregroundColor(DSColor.Text.placeholder))
             .textFieldStyle(.plain).font(Font(DSTypography.Token.body.font)).foregroundStyle(DSColor.Text.primary)
             .lineLimit(1).offset(y: DSTypography.aliasEditorOffset).focused($focused).focusEffectDisabled()
             .padding(.horizontal, DSSpacing.sm)

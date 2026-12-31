@@ -443,17 +443,14 @@ struct CommandLinkDispatcher {
                     return .pending
                 }
             }
-            if ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(id) {
+            if id == "colorPicker" {
                 guard text.isEmpty else { return nil }
                 return Command(title) {
                     if !launcher.isVisible {
                         model.recordBehindLauncherTarget(ownWindow: nil, externalPID: ToolService.frontmostExternalApplicationPID())
                     }
-                    if id == "colorPicker" {
-                        model.onHide()
-                        return await model.sampleColor(afterHiding: true)
-                    }
-                    return await performWindowCommand(id == "windowPreviousDisplay" ? .previousDisplay : .nextDisplay)
+                    model.onHide()
+                    return await model.sampleColor(afterHiding: true)
                 }
             }
             guard id == "link" || id == "ai" else { return nil }

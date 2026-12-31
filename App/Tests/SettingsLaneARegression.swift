@@ -41,7 +41,7 @@ enum SettingsLaneARegression {
         app.preferences.disabledSearchCommands.insert("menuItems")
         let panels = ShortcutsSettingsView.panels.map(\.id)
         precondition(Set(panels).count == panels.count)
-        for id in ["windowPreviousDisplay", "windowNextDisplay", "link", "ai"] {
+        for id in ["link", "ai"] {
             precondition(panels.contains(id))
             _ = CommandShortcut.launcher(app, commandID: id)
         }

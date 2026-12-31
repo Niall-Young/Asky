@@ -181,8 +181,6 @@ struct LauncherFunctionIcon: View {
             case "screenshotPin": .screenshotPin
             case "screenshotPinFromClipboard": .screenshotPinFromClipboard
             case "screenshotAskAI": .screenshotAskAI
-            case "windowPreviousDisplay": .windowTiling(WindowTilingCatalog.command(.previousDisplay))
-            case "windowNextDisplay": .windowTiling(WindowTilingCatalog.command(.nextDisplay))
             case "calculator": .calculator
             case "conversion": .conversion
             case "currency": .currency

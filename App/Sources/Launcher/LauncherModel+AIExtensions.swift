@@ -270,7 +270,7 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
             return firstSearchCommand(["shortcuts"])
                 ?? firstApp(["Shortcuts.app"])
         case "source:windowManagement":
-            return lastSearchCommand(["windows", "windowManagement", "windowPreviousDisplay", "windowNextDisplay"])
+            return lastSearchCommand(["windows", "windowManagement"])
                 ?? results.firstIndex { ["window-command", "window-room", "window-room-capture"].contains($0.target.kind) }
         case "source:systemActions":
             return firstSearchCommand(["systemActions"])

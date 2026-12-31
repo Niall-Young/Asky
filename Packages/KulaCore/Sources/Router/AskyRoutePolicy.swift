@@ -20,7 +20,7 @@ extension AskyURLRoute {
             return switch link.id {
             case "notepad", "notepad-create", "notepad-search": .notepad
             case "snippets", "snippet-create", "snippet-manage": .snippets
-            case "windowManagement", "window-room-capture", "windowPreviousDisplay", "windowNextDisplay": .windowManagement
+            case "windowManagement", "window-room-capture": .windowManagement
             case "systemActions": .systemActions
             case "systemSettings": .systemSettings
             case "tabs", "bookmark", "browserHistory": .browserSearch

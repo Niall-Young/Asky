@@ -1015,6 +1015,19 @@ enum SettingsRegression {
                 let disabledTabCommand = try JSONDecoder().decode(SettingsPreferences.self,
                     from: Data(#"{"disabledSearchCommands":["tabs"]}"#.utf8))
                 precondition(disabledTabCommand.disabledSearchCommands == ["tabs"])
+                // Issue #219: retired display search commands hand their bindings to the canonical window commands.
+                var retiredDisplay = SettingsPreferences()
+                let displayHotKey = LauncherActionShortcut(code: 33, modifiers: 6656, label: "⌃⌥⇧ [")
+                retiredDisplay.commandKeywords = ["windowPreviousDisplay": "pd", "windowNextDisplay": "next"]
+                retiredDisplay.searchCommandHotKeys = ["windowPreviousDisplay": displayHotKey]
+                retiredDisplay.disabledSearchCommands = ["windowNextDisplay"]
+                let migratedDisplay = try JSONDecoder().decode(SettingsPreferences.self,
+                                                               from: JSONEncoder().encode(retiredDisplay))
+                precondition(migratedDisplay.windowCommandAliases == ["previous-display": "pd"])
+                precondition(migratedDisplay.windowHotKey(for: .previousDisplay)?.hasSameKeys(as: displayHotKey) == true)
+                precondition(migratedDisplay.windowHotKey(for: .nextDisplay) == nil)
+                precondition(migratedDisplay.commandKeywords.isEmpty && migratedDisplay.searchCommandHotKeys?.isEmpty != false)
+                precondition(migratedDisplay.disabledSearchCommands.isEmpty)
                 let explicitlyEnabled = try JSONDecoder().decode(SettingsPreferences.self,
                     from: Data(#"{"disabledBuiltInCommands":[]}"#.utf8))
                 precondition(explicitlyEnabled.disabledBuiltInCommands.isEmpty)
@@ -1138,7 +1151,7 @@ enum SettingsRegression {
                 searchLauncher.onAskAI = { unexpectedPrompts.append($0) }
                 let searchController = LauncherController(model: searchLauncher)
                 if CommandLine.arguments.contains("--search-commands") { searchController.show() }
-                let oneShotCommands = ["newChat", "notepad", "notepad-create", "colorPicker", "windowPreviousDisplay", "windowNextDisplay", "snippet-create", "snippet-manage"]
+                let oneShotCommands = ["newChat", "notepad", "notepad-create", "colorPicker", "snippet-create", "snippet-manage"]
                 for command in model.availableSearchCommands {
                     for customized in [false, true] {
                         let token = customized ? "custom" + command.0 : command.2
@@ -2157,7 +2170,7 @@ enum SettingsRegression {
             precondition(capture.terminationStatus == 0, "failed to capture native command controls")
         }
         precondition(model.settingsRouter.selectedTab == .shortcuts)
-        precondition(keywords().isSuperset(of: ["prev", "next", "link", "ai", "menu", "cb"]))
+        precondition(keywords().isSuperset(of: ["link", "ai", "menu", "cb"]) && keywords().isDisjoint(with: ["prev", "next"]))
         precondition(AppModel.searchCommands.first { $0.0 == "quickLinks" }?.1 == "搜索快速链接")
         try capture("search")
         model.settingsRouter.selectTab(.quicklinks)
@@ -2473,8 +2486,8 @@ enum SettingsRegression {
         let app = try AppModel(root: root)
         precondition(SettingsTab.allCases.count == 33 && Set(SettingsTab.allCases).count == 33)
         precondition(!SettingsTab.allCases.contains(.commands))
-        for (id, alias, tab) in [("windowPreviousDisplay", "prev", SettingsTab.windows),
-                                 ("windowNextDisplay", "next", .windows), ("link", "link", .chrome), ("ai", "ai", .agent)] {
+        precondition(ShortcutsSettingsView.panels.allSatisfy { !["windowPreviousDisplay", "windowNextDisplay"].contains($0.id) })
+        for (id, alias, tab) in [("link", "link", SettingsTab.chrome), ("ai", "ai", .agent)] {
             precondition(ShortcutsSettingsView.panels.filter { $0.id == id }.count == 1)
             precondition(app.commandKeyword(id) == alias)
             precondition(CommandsAndAliasesExtensionDescriptor.destination(id) == .tab(tab, highlightID: "command-" + id))
@@ -2759,13 +2772,13 @@ enum SettingsRegression {
             Quicklink(name: "Search", template: "asky://search?q=" + String(repeating: "long", count: 80), keyword: "ex")
         ]
         let pages: [(SettingsTab, [String])] = [
-            (.general, []), (.clipboard, ["cb"]), (.windows, ["wm", "sw", "prev", "next"]), (.systemActions, ["sa"]),
+            (.general, []), (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
             (.calendar, ["cal", "caln", "cals"]),
             (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st", LauncherInputState.browserHistoryKeyword, "link"]), (.snippets, ["sn", "snc", "snm"]),
             (.notepad, ["note", "nc", "ns"]), (.quicklinks, ["ql", "qlc", "gm", "ex"]),
             (.contacts, ["contact", "newcontact", "contacts"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
-            (.shortcuts, ["sw", "cb", "newchat", "menu", "prev", "next", "link", "ai", "math", "unit", "fx", "calc", "co", "coh", "bm", "st", LauncherInputState.browserHistoryKeyword]
+            (.shortcuts, ["sw", "cb", "newchat", "menu", "link", "ai", "math", "unit", "fx", "calc", "co", "coh", "bm", "st", LauncherInputState.browserHistoryKeyword]
                 + BuiltInSearchFeature.screenshot.commandIDs.map { app.commandKeyword($0) }
                 + ([PanelCommand.systemSettings] + PanelCommand.featurePanels + PanelCommand.calendarCommands).map { app.commandKeyword($0.id) })
         ]
@@ -2915,7 +2928,7 @@ enum SettingsRegression {
                             precondition(app.preferences.clipboardHotKey == GlobalHotKeySlot.clipboard.defaultShortcut)
                         }
                     }
-                    if ["co", "prev", "next", "st", "bm", "link", "ai", "go", "ql", "qlc"].contains(keyword) {
+                    if ["co", "st", "bm", "link", "ai", "go", "ql", "qlc"].contains(keyword) {
                         let id = AppModel.searchCommands.first { $0.2 == keyword }?.0 ?? keyword
                         var invoked: String?
                         app.onPanelHotKeyChange = { panel, _, _ in invoked = panel.id; return panel.id == id }
@@ -3107,14 +3120,14 @@ enum SettingsRegression {
             }
         }
         try await checkOpen()
-        guard let keyword = fields(in: content).first(where: { $0.stringValue == "prev" }) else {
+        guard let keyword = fields(in: content).first(where: { $0.stringValue == "sw" }) else {
             preconditionFailure("Missing first command keyword")
         }
         // Reopen as soon as the button returns, while the outgoing field can still be mounted.
         openSearch = nil
         precondition(window.makeFirstResponder(keyword))
         try await checkOpen()
-        precondition(keyword.currentEditor() == nil && keyword.stringValue == "prev")
+        precondition(keyword.currentEditor() == nil && keyword.stringValue == "sw")
         precondition(!window.isVisible && !window.isKeyWindow && !NSApp.isActive)
         print("Offscreen command search focus passed")
     }

@@ -519,7 +519,6 @@ struct ResultRow: View {
         // Some commands share the generic alias editor but belong to a more specific feature.
         switch id {
         case "ai": return .agent
-        case "windowPreviousDisplay", "windowNextDisplay": return .windows
         case "link": return .chrome
         default: break
         }

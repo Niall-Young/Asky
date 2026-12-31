@@ -22,7 +22,6 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
         if CalendarCommand(rawValue: id) != nil { return .calendar }
         switch id {
         case "applications", "menuItems": return .apps
-        case "windowPreviousDisplay", "windowNextDisplay": return .windows
         case "link": return .chrome
         case "ai": return .agent
         default: return nil

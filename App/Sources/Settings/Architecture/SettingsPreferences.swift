@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import Contracts
 import DirectActions
 import LocalStore
+import Router
 import ScreenshotCore
 import ToolService
 
@@ -660,6 +661,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         snippetsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .snippetsHotKey) ?? d.snippetsHotKey
         windowManagementHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .windowManagementHotKey) ?? d.windowManagementHotKey
         systemActionsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .systemActionsHotKey) ?? d.systemActionsHotKey
+        migrateRetiredDisplaySearchCommands()
         if let raw = try c.decodeIfPresent(String.self, forKey: .windowShortcutPreset),
            let preset = WindowShortcutPreset(rawValue: raw),
            WindowShortcutPreset.matching(windowShortcutSpecs) == preset {
@@ -672,6 +674,23 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         }
         if revealInFinderHotKey.hasSameKeys(as: .init(code: UInt32(kVK_Return), modifiers: UInt32(cmdKey), label: "")) {
             _ = setShortcut(.reveal, .revealInFinder)
+        }
+    }
+
+    /// The display moves once had a duplicate search command. Carry custom bindings over to the window command.
+    mutating func migrateRetiredDisplaySearchCommands() {
+        for (legacy, raw) in AskyCommandLink.retiredDisplayCommandIDs {
+            guard let command = WindowTilingCommandID(rawValue: raw) else { continue }
+            disabledSearchCommands.remove(legacy)
+            if let trigger = commandKeywords.removeValue(forKey: legacy)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !trigger.isEmpty, windowCommandAliases[raw] == nil,
+               trigger.caseInsensitiveCompare(WindowTilingCatalog.defaultAliases[command] ?? "") != .orderedSame {
+                windowCommandAliases[raw] = trigger
+            }
+            if let shortcut = searchCommandHotKeys?.removeValue(forKey: legacy), windowCommandHotKeys[raw] == nil,
+               !windowCommandHotKeys.values.contains(where: { $0.hasSameKeys(as: shortcut) }) {
+                windowCommandHotKeys[raw] = shortcut
+            }
         }
     }
 

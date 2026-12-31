@@ -418,9 +418,6 @@ struct LauncherResultSections {
         if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
             return L10n.text("窗口场景")
         }
-        if result.target.kind == "search-command", ["windowPreviousDisplay", "windowNextDisplay"].contains(result.target.identifier) {
-            return L10n.text("窗口")
-        }
         if result.target.kind == "application-menu-item" || result.target.kind == "application-menu-permission" {
             return L10n.text("应用菜单", table: .launcher)
         }
