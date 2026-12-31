@@ -258,7 +258,8 @@ extension InstalledPlugin {
             if manifest.apiVersion == 4 {
                 if configuration["$disabled." + command.entryName]?.boolValue == true { return nil }
                 let userRecord = command.indexedID != nil && command.entryName == manifest.settingsList?.command
-                if !userRecord && configuration["$disabled." + command.name]?.boolValue == true { return nil }
+                let prefix = userRecord ? "$disabled.record." : "$disabled."
+                if configuration[prefix + command.name]?.boolValue == true { return nil }
                 if let keyword = configuration["$keyword." + command.name]?.stringValue {
                     command.keyword = keyword.isEmpty ? nil : keyword
                 }

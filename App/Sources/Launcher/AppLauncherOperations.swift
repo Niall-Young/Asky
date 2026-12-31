@@ -223,8 +223,8 @@ import ToolService
             case .keyword: app.preferences.disabledBuiltInCommands.insert(id)
             case .shortcut: app.preferences.hiddenShortcutNames.insert(id)
             case .quickAction:
-                guard let index = app.preferences.quickActions.actions.firstIndex(where: { $0.id == id }) else { throw invalid }
-                app.preferences.quickActions.actions[index].enabled = false
+                guard app.preferences.quickActions.actions.contains(where: { $0.id == id }) else { throw invalid }
+                app.preferences.setRecord(.quickAction(id), enabled: false)
             default: throw invalid
             }
         } else { throw invalid }

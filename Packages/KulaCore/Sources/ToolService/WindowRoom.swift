@@ -156,6 +156,7 @@ public struct WindowRoomItem: Codable, Identifiable, Equatable, Hashable, Sendab
     public var windowIndex: Int
     public var display: WindowRoomDisplayTarget
     public var placement: WindowRoomPlacement
+    public var usesPreferredGap = true
 
     public init(
         id: UUID = UUID(),
@@ -179,7 +180,7 @@ public struct WindowRoomItem: Codable, Identifiable, Equatable, Hashable, Sendab
 
     private enum CodingKeys: String, CodingKey {
         case id, bundleIdentifier, applicationName, applicationPath
-        case windowTitleHint, windowIndex, display, placement
+        case windowTitleHint, windowIndex, display, placement, usesPreferredGap
     }
 
     public init(from decoder: Decoder) throws {
@@ -191,6 +192,7 @@ public struct WindowRoomItem: Codable, Identifiable, Equatable, Hashable, Sendab
         windowTitleHint = try c.decodeIfPresent(String.self, forKey: .windowTitleHint)
         windowIndex = max(0, try c.decodeIfPresent(Int.self, forKey: .windowIndex) ?? 0)
         display = try c.decodeIfPresent(WindowRoomDisplayTarget.self, forKey: .display) ?? .primary
+        usesPreferredGap = try c.decodeIfPresent(Bool.self, forKey: .usesPreferredGap) ?? true
         placement = try c.decodeIfPresent(WindowRoomPlacement.self, forKey: .placement) ?? .preset(.maximize)
     }
 }
@@ -205,6 +207,7 @@ public struct WindowRoom: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var items: [WindowRoomItem]
     public var autoLaunchMissingApps: Bool
     public var hideOtherWindows: Bool
+    public var isEnabled: Bool
     public var keyword: String?
     public var hotKey: WindowShortcutSpec?
 
@@ -215,6 +218,7 @@ public struct WindowRoom: Codable, Identifiable, Equatable, Hashable, Sendable {
         items: [WindowRoomItem] = [],
         autoLaunchMissingApps: Bool = true,
         hideOtherWindows: Bool = false,
+        isEnabled: Bool = true,
         keyword: String? = nil,
         hotKey: WindowShortcutSpec? = nil
     ) {
@@ -224,13 +228,14 @@ public struct WindowRoom: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.items = items
         self.autoLaunchMissingApps = autoLaunchMissingApps
         self.hideOtherWindows = hideOtherWindows
+        self.isEnabled = isEnabled
         self.keyword = keyword
         self.hotKey = hotKey
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, iconSymbol, items
-        case autoLaunchMissingApps, hideOtherWindows, keyword, hotKey
+        case autoLaunchMissingApps, hideOtherWindows, isEnabled, keyword, hotKey
     }
 
     public init(from decoder: Decoder) throws {
@@ -242,6 +247,7 @@ public struct WindowRoom: Codable, Identifiable, Equatable, Hashable, Sendable {
         items = try c.decodeIfPresent([WindowRoomItem].self, forKey: .items) ?? []
         autoLaunchMissingApps = try c.decodeIfPresent(Bool.self, forKey: .autoLaunchMissingApps) ?? true
         hideOtherWindows = try c.decodeIfPresent(Bool.self, forKey: .hideOtherWindows) ?? false
+        isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
         keyword = try c.decodeIfPresent(String.self, forKey: .keyword)
         hotKey = try c.decodeIfPresent(WindowShortcutSpec.self, forKey: .hotKey)
     }

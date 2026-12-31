@@ -58,7 +58,8 @@ extension ScriptCommandsRegression {
                 let page = mount(content, scheme, width: 608, height: 896)
                 defer { SettingsMoreMenuPresenter.shared.dismiss(animated: false); page.close() }
                 _ = try await snapshot(page)
-                let titles = [tab == .model ? L10n.text("检查模型能力") : L10n.text("编辑"), L10n.text("删除")]
+                let titles = tab == .model ? [L10n.text("检查模型能力"), L10n.text("删除")]
+                    : [L10n.text("编辑"), L10n.text("停用", table: .launcher), L10n.text("删除")]
                 guard let anchor = descendants(SettingsMoreMenuAnchorView.self, in: page.contentView!)
                     .first(where: { $0.itemTitles == titles }) else { fatalError("Missing \(tab) menu") }
                 frames.removeAll()
@@ -77,7 +78,7 @@ extension ScriptCommandsRegression {
                 let icons = titles.map { frames["icon-" + $0]! }
                 let texts = titles.map { frames["text-" + $0]! }
                 precondition(rows.allSatisfy { $0.minX == pad && rect.width - $0.maxX == pad })
-                precondition(rows[0].minY == pad && rect.height - rows[1].maxY == pad)
+                precondition(rows[0].minY == pad && rect.height - rows.last!.maxY == pad)
                 precondition(icons.allSatisfy { $0.minX == 16 && $0.size == CGSize(width: 16, height: 16) })
                 precondition(texts.allSatisfy { $0.minX == 40 })
                 menu.hover(last.id, inSubmenu: false)
@@ -146,14 +147,15 @@ extension ScriptCommandsRegression {
             let aliases = descendants(NSTextField.self, in: root).filter(\.isEditable).map(rect)
             precondition(buttons.count == app.preferences.quickActions.actions.count)
             let first = rect(buttons[0])
-            let rail = width - SettingsMetrics.contentHorizontalPadding - SettingsMetrics.rowHorizontalPadding
-            precondition(abs(first.midX + SettingsMetrics.rowActionGlyphSize / 2 - rail) <= 0.5)
+            let contentWidth = min(width - 2 * SettingsMetrics.contentHorizontalPadding, DSSizing.readingWidth)
+            let rail = (width + contentWidth) / 2 - DSSpacing.cardRowHorizontalPadding
+            precondition(abs(first.midX + DSSizing.iconButtonSize / 2 - rail) <= 0.5, "first=\(first) rail=\(rail), root=\(root.bounds)")
             for (index, button) in buttons.enumerated() {
                 let more = rect(button)
                 func sameRow(_ frame: CGRect) -> Bool { abs(frame.midY - more.midY) < 2 }
-                precondition(button.itemTitles == [L10n.text("编辑"), L10n.text("删除")])
-                // Each 56 pt row is separated by a one-pixel divider at 2x.
-                precondition(abs(more.midY - first.midY - CGFloat(index) * 56.5) <= 0.5 && more.maxX == first.maxX)
+                precondition(button.itemTitles == [L10n.text("编辑"), L10n.text("停用", table: .launcher), L10n.text("删除")])
+                // The divider overlays the 46 pt row.
+                precondition(abs(more.midY - first.midY - CGFloat(index) * DSSizing.commandRow) <= 0.5 && more.maxX == first.maxX)
                 precondition(!(boxes + selectors).contains(where: sameRow))
                 let alias = aliases.first(where: sameRow)!, recorder = recorders.first(where: sameRow)!
                 precondition(alias.maxX < recorder.minX && recorder.maxX < more.minX)
@@ -165,7 +167,7 @@ extension ScriptCommandsRegression {
             let opened = try await snapshot(page)
             guard let menu = SettingsMoreMenuPresenter.shared.activeOverlay?.model else { fatalError("Missing menu") }
             precondition(menu.entries.compactMap(\.title) == buttons[1].itemTitles)
-            precondition(menu.entries.compactMap(\.icon) == ["edit-3", "trash"])
+            precondition(menu.entries.compactMap(\.icon) == ["edit-3", "eye.slash", "trash"])
             menus.append(crop(opened, top: top, height: 382))
             menu.onInvoke(menu.entries[0].id)
             guard case .quickAction(let form) = model.activeForm, form.draft.preset == .rewrite else {
@@ -217,7 +219,7 @@ extension ScriptCommandsRegression {
     /// Caption each 2x crop in the comparison sheet without adding labels to the app.
     private static func menuTile(_ image: NSBitmapImageRep, tab: SettingsTab,
                                  scheme: ColorScheme, hover: Bool) -> NSBitmapImageRep {
-        let tile = bitmap(CGSize(width: AgentMenuLayout.width + 32, height: 144))
+        let tile = bitmap(CGSize(width: AgentMenuLayout.width + 32, height: 184))
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: tile)
@@ -229,7 +231,7 @@ extension ScriptCommandsRegression {
             .foregroundColor: ThemeColor.kTextSubtle.nsColor(for: scheme)
         ]
         caption.draw(at: CGPoint(x: floor((tile.size.width - caption.size(withAttributes: attributes).width) / 2),
-                                 y: 114), withAttributes: attributes)
+                                 y: 154), withAttributes: attributes)
         let origin = CGPoint(x: (tile.size.width - image.size.width) / 2, y: 14)
         // Only omit the cut-off shadow outside the menu in the contact sheet.
         let bounds = CGRect(origin: origin, size: image.size)
@@ -261,12 +263,14 @@ extension ScriptCommandsRegression {
             print("MENU", tab, scheme, image === hovered ? "hover" : "normal", icons.map(\.minX), texts.map(\.minX), colors, "red=0")
             // Match exactly at rest. Only the hover backing changes the composited ink.
             let tolerance = image === hovered ? 2 : 0
-            for i in [0, 2] {
-                precondition(zip(colors[i], colors[i + 1]).allSatisfy { abs($0 - $1) <= tolerance }, "\(colors)")
+            for group in [colors.prefix(icons.count), colors.suffix(texts.count)] {
+                for color in group.dropFirst() {
+                    precondition(zip(group.first!, color).allSatisfy { abs($0 - $1) <= tolerance }, "\(colors)")
+                }
             }
-            precondition(zip(colors[0], colors[2]).allSatisfy { abs($0 - $1) <= 2 }, "\(colors)")
+            precondition(zip(colors[0], colors[icons.count]).allSatisfy { abs($0 - $1) <= 2 }, "\(colors)")
         }
-        let y = Int(icons[1].midY * 2)
+        let y = Int(icons.last!.midY * 2)
         let changed = (0..<normal.pixelsWide).filter {
             let before = normal.colorAt(x: $0, y: y)!.usingColorSpace(.sRGB)!
             let after = hovered.colorAt(x: $0, y: y)!.usingColorSpace(.sRGB)!
@@ -340,11 +344,11 @@ extension ScriptCommandsRegression {
         print("HOVER", name, window.effectiveAppearance.name.rawValue, changes)
     }
 
-    private static func choices(_ window: NSWindow) -> [CGRect] {
+    private static func choices(_ window: NSWindow, edge: KeyPath<CGRect, CGFloat> = \.minX) -> [CGRect] {
         let root = window.contentView!
         let frames = descendants(SettingsChoiceAnchorView.self, in: root)
             .map { $0.convert($0.bounds, to: root) }.sorted { $0.minY < $1.minY }
-        precondition(frames.count >= 2 && frames.allSatisfy { !$0.isEmpty && abs(frames[0].minX - $0.minX) <= 0.5 },
+        precondition(frames.count >= 2 && frames.allSatisfy { !$0.isEmpty && abs(frames[0][keyPath: edge] - $0[keyPath: edge]) <= 0.5 },
                      "Unaligned controls \(frames)")
         return frames
     }
@@ -743,7 +747,7 @@ extension ScriptCommandsRegression {
                 return pane
             }
             precondition(panes.count == 2, "Expected sidebar and detail")
-            let offsets: [CGFloat] = [166, 142]
+            let offsets: [CGFloat] = [130, 142]
             for (pane, offset) in zip(panes, offsets) {
                 pane.contentView.scroll(to: CGPoint(x: 0, y: offset))
                 pane.reflectScrolledClipView(pane.contentView)
@@ -1050,7 +1054,7 @@ extension ScriptCommandsRegression {
             let initial = try await snapshot(launcher)
             let scriptX = choices(launcher).map(\.minX)
             precondition(scriptX.count == 2 && scriptX[0] == scriptX[1])
-            let dialogX = choices(dialog).map(\.minX)
+            let dialogX = choices(dialog, edge: \.maxX).map(\.maxX)
             let resize = try await checkResize(scheme)
             print("GEOMETRY", language, scheme, scriptX, dialogX, resize, L10n.text("解释器"), L10n.text("输出模式"))
             let samples = try await checkScrollFade(app, script: form.draft, scheme: scheme)
@@ -1188,12 +1192,18 @@ extension ScriptCommandsRegression {
             for (index, tab) in [SettingsTab.scriptCommands, .snippets, .quicklinks].enumerated() {
                 app.settingsRouter.selectTab(tab)
                 let page = mount(SettingsView(app: app).environment(\.previewRecordActions, true),
-                                 scheme, width: 608, height: [780, 896, 630][index])
+                                 scheme, width: 608, height: [850, 1180, 820][index])
                 defer { page.close() }
                 _ = try await snapshot(page)
                 if tab == .scriptCommands {
                     precondition(frames(page, id: "script-history").isEmpty)
-                    try await checkHover("settings-script-import", frame("script-import", page), in: page)
+                    let buttons = frames(page, role: .button, id: "script-import")
+                    guard let button = buttons.first, buttons.allSatisfy({ $0 == button }),
+                          button.height == DSSizing.cellSingleHeight,
+                          button.minX == SettingsMetrics.contentHorizontalPadding,
+                          page.contentView!.bounds.width - button.maxX == SettingsMetrics.contentHorizontalPadding
+                    else { fatalError("Invalid full-width import action \(buttons)") }
+                    try await checkHover("settings-script-import", button, in: page)
                 }
                 let root = page.contentView!
                 let fields = descendants(NSTextField.self, in: root).filter(\.isEditable)
@@ -1215,15 +1225,15 @@ extension ScriptCommandsRegression {
                 }!
                 let menu = anchor.convert(anchor.bounds, to: root)
                 precondition(item.maxX < recorder.minX && recorder.maxX < menu.minX)
-                precondition(anchor.itemTitles == [L10n.text("编辑"), L10n.text("删除")])
+                precondition(anchor.itemTitles == [L10n.text("编辑"), L10n.text("停用", table: .launcher), L10n.text("删除")])
                 print("LIST", tab.rawValue, scheme, item.maxX, recorder.maxX, menu.minX)
                 precondition(root.bounds.contains(menu.insetBy(dx: 0, dy: -18)))
                 pages[index * 2].append(try await snapshot(page))
                 anchor.openMenu()
                 guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay,
                       overlay.model.entries.compactMap(\.title) == anchor.itemTitles else { fatalError("Menu mismatch") }
-                precondition(overlay.model.entries.map(\.isSelectable) == [true, false, true])
-                guard case .divider = overlay.model.entries[1].kind else { fatalError("Missing record action divider") }
+                precondition(overlay.model.entries.map(\.isSelectable) == [true, true, false, true])
+                guard case .divider = overlay.model.entries[2].kind else { fatalError("Missing record action divider") }
                 let expanded = try await snapshot(page)
                 // Pair each full page with the expanded menu detail from the same window.
                 let top = min(expanded.size.height - 204, floor(menu.midY - 118))
@@ -1611,7 +1621,7 @@ extension ScriptCommandsRegression {
             for (i, rect) in rects.enumerated() {
                 let text = fields[i].convert(fields[i].bounds, to: root)
                 let inputRight = root.bounds.width - 16 - SettingsMetrics.rowHorizontalPadding
-                precondition(rect.width == 28 && rect.height == 28 && inputRight - rect.midX == 16)
+                precondition(rect.width == SettingsMetrics.rowActionSize && rect.height == 28 && inputRight - rect.midX == 16)
                 precondition(abs(text.midY - rect.midY) <= 1)
                 if i > 0 { precondition(abs(rect.midY - rects[i - 1].midY) == 56.5) }
             }

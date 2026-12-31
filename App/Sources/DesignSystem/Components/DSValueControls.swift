@@ -1,17 +1,30 @@
 import SwiftUI
 
 struct DSProgressBar: View {
-    let fraction: Double
+    let fraction: Double?
+    @State private var windowVisible = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        let progress = min(max(0, fraction), 1)
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 DSColor.Surface.tagSuccess
-                DSColor.Icon.success.frame(width: proxy.size.width * progress)
+                if let fraction {
+                    DSColor.Icon.success.frame(width: proxy.size.width * min(max(0, fraction), 1))
+                        .animation(reduceMotion ? nil : DSSizing.slide, value: fraction)
+                } else {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || !windowVisible)) { frame in
+                        let phase = frame.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6)
+                        let travel = reduceMotion ? 0.5 : (1 - cos(phase * .pi / 0.8)) / 2
+                        DSColor.Icon.success.frame(width: proxy.size.width / 3)
+                            .offset(x: proxy.size.width * 2 / 3 * travel)
+                    }
+                    .background(WindowVisibilityObserver(isVisible: $windowVisible))
+                }
             }
         }
         .frame(height: DSSizing.progress).clipShape(DSRadius.shape(DSRadius.xs))
-        .accessibilityRepresentation { ProgressView(value: progress) }
+        .accessibilityRepresentation { ProgressView(value: fraction) }
     }
 }
 

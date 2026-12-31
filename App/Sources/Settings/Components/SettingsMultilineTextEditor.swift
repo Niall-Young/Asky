@@ -416,7 +416,8 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
             editor.textColor = color
             editor.insertionPointColor = color
             editor.defaultParagraphStyle = paragraph
-            editor.placeholderColor = NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme))
+            editor.placeholderColor = usesDesignSystemBody ? NSColor(DSColor.Text.placeholder)
+                : NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme))
             if !richText {
                 editor.typingAttributes = attributes
             }

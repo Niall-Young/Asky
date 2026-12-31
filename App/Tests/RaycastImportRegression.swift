@@ -56,31 +56,27 @@ extension SettingsInteractionRegression {
                 throw Failure("Password autofocus")
             }
             func confirm() throws {
-                guard let button = views(NSButton.self, overlay).first(where: { $0.keyEquivalent == "\r" && $0.isEnabled }) else {
-                    throw Failure("Missing primary action")
-                }
-                button.performClick(nil)
+                SettingsControlRegression.press("settings-dialog-submit", in: overlay)
             }
             func captureSheet(preview: Bool = false) throws -> NSBitmapImageRep {
                 root.layoutSubtreeIfNeeded()
                 let rect = overlay.card.frame.integral.insetBy(dx: -26, dy: -26)
                 let bitmap = try captureOffscreen(overlay, in: rect)
-                guard let close = views(NSButton.self, overlay).first(where: {
-                    $0.accessibilityIdentifier() == "settings-dialog-close"
-                }) else { throw Failure("Missing dialog close button") }
-                let button = close.convert(close.bounds, to: overlay)
-                // Sample the glyph inside the bezel. The overlay is unflipped, the bitmap is top-down.
+                let button = SettingsControlRegression.frame("settings-dialog-close", in: overlay)
+                // The overlay is unflipped. Sample text against the clear cancel button's leading inset.
                 let x = Int((button.midX - rect.minX) * 2)
                 let y = Int((rect.maxY - button.midY) * 2)
-                let background = bitmap.colorAt(x: x - 14, y: y)!.redComponent
-                let ink = (x - 10...x + 10).filter {
-                    abs(bitmap.colorAt(x: $0, y: y)!.redComponent - background) > 0.2
+                let background = bitmap.colorAt(x: Int((button.minX - rect.minX + 3) * 2), y: y)!.redComponent
+                let visible = (x - 16...x + 16).contains { column in
+                    (y - 10...y + 10).contains { row in
+                        abs(bitmap.colorAt(x: column, y: row)!.redComponent - background) > 0.2
+                    }
                 }
-                guard !ink.isEmpty else { throw Failure("Invisible \(style) close glyph") }
+                guard visible else { throw Failure("Invisible \(style) cancel label") }
                 if preview {
                     guard let choice = views(SettingsChoiceAnchorView.self, overlay).first,
-                          abs(choice.convert(choice.bounds, to: overlay).maxX - button.maxX) <= 0.5
-                    else { throw Failure("Restore mode must align with the trailing edge of the header") }
+                          abs(choice.convert(choice.bounds, to: overlay).maxX - (overlay.card.frame.maxX - DSSpacing.xl)) <= 0.5
+                    else { throw Failure("Restore mode must align with the trailing edge of the content") }
                 }
                 return bitmap
             }
@@ -123,7 +119,7 @@ extension SettingsInteractionRegression {
             }
             try await click("backup-select-all", overlay)
             try await click("backup-select-all", overlay)
-            guard !views(NSButton.self, overlay).contains(where: { $0.keyEquivalent == "\r" && $0.isEnabled }) else {
+            guard !SettingsControlRegression.enabled("settings-dialog-submit", in: overlay) else {
                 throw Failure("Empty selection")
             }
             try await click("backup-select-all", overlay)

@@ -37,7 +37,10 @@ enum LauncherPopToRootBehavior: String, Codable, CaseIterable, Sendable {
 
 struct SettingsPreferences: Codable, Equatable, Sendable {
     var folderBackspaceBehavior: FolderBackspaceBehavior = .parent
+    var fileSearchEnabled = true
+    var terminalEnabled = true
     var showFilesInRootSearch = true
+    var includesRootFiles: Bool { fileSearchEnabled && showFilesInRootSearch }
     var launcherWindowMode: LauncherWindowMode = .compact
     var launcherPopToRootBehavior: LauncherPopToRootBehavior = .fiveMinutes
     var launcherInputSourceID: String?
@@ -116,6 +119,24 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var hiddenShortcutNames: Set<String> = []
     var quickActions = QuickActionSettings()
     var quicklinks: [Quicklink] = []
+
+    // Only explicit Settings choices disable records. Legacy payloads used
+    // enabled=false for records that have since been restored to service.
+    enum RecordID: Hashable, Codable, Sendable {
+        case snippet(String), script(UUID), quicklink(UUID), quickAction(String)
+    }
+    var disabledRecords: Set<RecordID> = []
+
+    var activeQuicklinks: [Quicklink] {
+        disabledRecords.isEmpty ? quicklinks : quicklinks.filter { !disabledRecords.contains(.quicklink($0.id)) }
+    }
+
+    mutating func setRecord(_ id: RecordID, enabled: Bool) {
+        if enabled { disabledRecords.remove(id) } else { disabledRecords.insert(id) }
+        if case .quickAction(let key) = id {
+            quickActions.update(key) { $0.enabled = enabled }
+        }
+    }
     var commandKeywords: [String: String] = [:]
     static let defaultDisabledBuiltInCommands: Set<String> = ["ds", "yt", "bd", "hb", "zh", "xhs", "wb"]
     var disabledBuiltInCommands = Self.defaultDisabledBuiltInCommands
@@ -289,12 +310,19 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         windowCommandAliases[command.rawValue] ?? ""
     }
 
+    var enabledWindowRooms: [WindowRoom] { windowRooms.filter(\.isEnabled) }
+
     func windowRoom(id: UUID) -> WindowRoom? {
         windowRooms.first { $0.id == id }
     }
 
+    func enabledWindowRoom(id: UUID) -> WindowRoom? {
+        guard let room = windowRoom(id: id), room.isEnabled else { return nil }
+        return room
+    }
+
     func windowRoomHotKey(for roomID: UUID) -> LauncherActionShortcut? {
-        guard let spec = windowRoom(id: roomID)?.hotKey else { return nil }
+        guard let spec = enabledWindowRoom(id: roomID)?.hotKey else { return nil }
         return LauncherActionShortcut(code: spec.code, modifiers: spec.modifiers, label: spec.label)
     }
 
@@ -406,6 +434,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case fileSearchEnabled, terminalEnabled
         case folderBackspaceBehavior, showFilesInRootSearch, launcherWindowMode, launcherPopToRootBehavior, launcherInputSourceID
         case colorPickerEnabled, browserSearchEnabled, screenColorFormat
         case screenshotBeautifySettings, screenshotEnabled, screenshotExportFormat, screenshotSaveDirectoryPath
@@ -422,7 +451,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         case agentHotKeyCode, agentHotKeyModifiers, agentHotKeyLabel
         case applicationHotKeyMode, addedApplicationPaths
         case revealInFinderHotKey, copyPathHotKey, localShortcuts, aliases, applicationHotKeys
-        case hiddenApplicationPaths, hiddenShortcutNames, quickActions, quicklinks, commandKeywords
+        case hiddenApplicationPaths, hiddenShortcutNames, quickActions, quicklinks, commandKeywords, disabledRecords
         case disabledBuiltInCommands, disabledSearchCommands
         case windowManagementEnabled, windowDragSnapEnabled, windowManagementShowInLauncher, windowGap, windowCycleMode
         case windowWrapsDisplays, windowKeepsProportions, windowCommandHotKeys, disabledWindowCommands
@@ -448,6 +477,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = SettingsPreferences()
         folderBackspaceBehavior = try c.decodeIfPresent(FolderBackspaceBehavior.self, forKey: .folderBackspaceBehavior) ?? d.folderBackspaceBehavior
+        fileSearchEnabled = try c.decodeIfPresent(Bool.self, forKey: .fileSearchEnabled) ?? d.fileSearchEnabled
+        terminalEnabled = try c.decodeIfPresent(Bool.self, forKey: .terminalEnabled) ?? d.terminalEnabled
         showFilesInRootSearch = try c.decodeIfPresent(Bool.self, forKey: .showFilesInRootSearch) ?? d.showFilesInRootSearch
         launcherWindowMode = try c.decodeIfPresent(LauncherWindowMode.self, forKey: .launcherWindowMode) ?? d.launcherWindowMode
         launcherPopToRootBehavior = try c.decodeIfPresent(LauncherPopToRootBehavior.self, forKey: .launcherPopToRootBehavior) ?? d.launcherPopToRootBehavior
@@ -518,8 +549,10 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         hiddenShortcutNames = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenShortcutNames) ?? []
         hiddenApplicationPaths = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenApplicationPaths) ?? []
         quickActions = try c.decodeIfPresent(QuickActionSettings.self, forKey: .quickActions) ?? QuickActionSettings()
+        disabledRecords = try c.decodeIfPresent(Set<RecordID>.self, forKey: .disabledRecords) ?? []
         for index in quickActions.actions.indices {
-            quickActions.actions[index].enabled = true
+            let id = quickActions.actions[index].id
+            quickActions.actions[index].enabled = !disabledRecords.contains(.quickAction(id))
         }
         quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks
         commandKeywords = try c.decodeIfPresent([String: String].self, forKey: .commandKeywords) ?? [:]
@@ -598,6 +631,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(folderBackspaceBehavior, forKey: .folderBackspaceBehavior)
+        try c.encode(fileSearchEnabled, forKey: .fileSearchEnabled)
+        try c.encode(terminalEnabled, forKey: .terminalEnabled)
         try c.encode(showFilesInRootSearch, forKey: .showFilesInRootSearch)
         try c.encode(launcherWindowMode, forKey: .launcherWindowMode)
         try c.encode(launcherPopToRootBehavior, forKey: .launcherPopToRootBehavior)
@@ -661,6 +696,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(hiddenShortcutNames, forKey: .hiddenShortcutNames)
         try c.encode(quickActions, forKey: .quickActions)
         try c.encode(quicklinks, forKey: .quicklinks)
+        try c.encode(disabledRecords, forKey: .disabledRecords)
         try c.encode(commandKeywords, forKey: .commandKeywords)
         try c.encode(disabledBuiltInCommands, forKey: .disabledBuiltInCommands)
         try c.encode(disabledSearchCommands, forKey: .disabledSearchCommands)

@@ -181,8 +181,9 @@ extension LauncherModel {
 
     var selectedSnippet: Snippet? {
         guard let result = selectedActionResult, result.target.kind == "snippet", app.preferences.snippetsEnabled else { return nil }
-        if filter == .snippets, snippetRows.indices.contains(selection) { return snippetRows[selection] }
-        return app.snippets.first { $0.id == result.target.identifier }
+        let id = filter == .snippets && snippetRows.indices.contains(selection)
+            ? snippetRows[selection].id : result.target.identifier
+        return app.snippets.first { $0.enabled && $0.id == id }
     }
 
     var selectedSnippetPreview: String? { selectedSnippet?.content }
@@ -238,7 +239,7 @@ extension LauncherModel {
 
     @discardableResult
     func runSnippet(_ snippet: Snippet, copy: Bool = false, direct: Bool = false) -> Task<OpenRouteOutcome, Never>? {
-        guard app.preferences.snippetsEnabled else { return nil }
+        guard app.preferences.snippetsEnabled, !app.preferences.disabledRecords.contains(.snippet(snippet.id)) else { return nil }
         let library = app.snippets
         let target = snippetPasteTarget
         let context = app.snippetContext(snippet, library: library, target: target)
@@ -247,9 +248,10 @@ extension LauncherModel {
             return deliver(result, to: target, copy: copy)
         } else {
             snippetForm = SnippetForm(name: snippet.name, arguments: result.missingArguments, direct: direct) { [weak self] values in
+                guard let self, !app.preferences.disabledRecords.contains(.snippet(snippet.id)) else { return }
                 var filled = context
                 filled.arguments = values
-                _ = self?.deliver(SnippetRenderer.render(snippet, allSnippets: library, context: filled), to: target, copy: copy)
+                _ = deliver(SnippetRenderer.render(snippet, allSnippets: library, context: filled), to: target, copy: copy)
             }
             return nil
         }

@@ -39,7 +39,7 @@ private struct DSFieldEditor: View {
     let focus: FocusState<Bool>.Binding
 
     var body: some View {
-        TextField("", text: $text, prompt: Text(placeholder).foregroundColor(DSColor.Text.quaternary))
+        TextField("", text: $text, prompt: Text(placeholder).foregroundColor(DSColor.Text.placeholder))
             .textFieldStyle(.plain).focusEffectDisabled().focused(focus)
             .font(Font(DSTypography.Token.control.font)).foregroundStyle(DSColor.Text.primary)
             .lineLimit(1).offset(y: DSTypography.editorOffset)
@@ -48,6 +48,7 @@ private struct DSFieldEditor: View {
 }
 
 struct DSInput: View {
+    @Environment(\.dsInlineField) private var inline
     enum Size { case compact, regular }
     @Binding var text: String
     let placeholder: String
@@ -71,8 +72,9 @@ struct DSInput: View {
             }
         }
         .padding(.horizontal, DSSpacing.sm)
-        .frame(height: size == .regular ? DSSizing.formInputHeight : DSSizing.inlineInputHeight)
+        .frame(height: size == .regular && !inline ? DSSizing.formInputHeight : DSSizing.inlineInputHeight)
         .fieldChrome(variant, focused: focused, hovered: hovered && enabled)
+        .dsGeometrySample("field")
         .onHover { hovered = $0 }.opacity(enabled ? 1 : DSColor.Interaction.disabledOpacity)
     }
 }
@@ -86,6 +88,7 @@ struct DSInlineSearchField: View {
 }
 
 struct DSPathField: View {
+    @Environment(\.dsInlineField) private var inline
     @Binding var path: String
     let placeholder: String
     var variant: DSFieldVariant = .settings
@@ -97,7 +100,7 @@ struct DSPathField: View {
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let size = DSSizing.formInputHeight
+        let size = inline ? DSSizing.inlineInputHeight : DSSizing.formInputHeight
         HStack(alignment: .center, spacing: DSSpacing.none) {
             DSFieldEditor(text: $path, placeholder: placeholder, focus: $focused)
                 .truncationMode(.middle).padding(.horizontal, DSSpacing.md)
@@ -112,8 +115,9 @@ struct DSPathField: View {
             .onHover { browseHovered = $0 }
             .accessibilityLabel(L10n.text("选择")).help(L10n.text("选择"))
         }
-        .frame(height: size).clipShape(DSRadius.shape(DSRadius.md))
+        .frame(height: size).dsGeometrySample("path").clipShape(DSRadius.shape(DSRadius.md))
         .fieldChrome(variant, focused: focused, hovered: hovered && enabled)
+        .dsGeometrySample("field")
         .onHover { hovered = $0 }.opacity(enabled ? 1 : DSColor.Interaction.disabledOpacity)
     }
 }
@@ -161,12 +165,13 @@ struct DSSelect<Value: Hashable>: View {
             if style == .field { Spacer(minLength: DSSpacing.sm) }
             SelectChevron(expanded: expanded, size: DSSizing.glyph, slot: DSSizing.compactIcon)
                 .foregroundStyle(DSColor.Icon.secondary)
-        }.padding(.horizontal, DSSpacing.sm).contentShape(Rectangle())
+        }.padding(.leading, DSSpacing.sm)
+            .padding(.trailing, style == .field ? DSSpacing.sm : DSSpacing.none).contentShape(Rectangle())
         if style == .field {
             label.frame(height: DSSizing.formInputHeight).fieldChrome(variant, focused: focused, hovered: hovered && enabled)
         } else {
             let shape = DSRadius.shape(DSRadius.sm)
-            label.frame(height: DSSizing.buttonHeight)
+            label.frame(height: DSSizing.buttonHeight).dsGeometrySample("select")
                 .background((hovered || expanded) && enabled ? DSColor.Surface.controlFill : DSColor.Border.none, in: shape)
                 .overlay {
                     if focused { shape.strokeBorder(DSColor.Border.focus, lineWidth: DSBorderWidth.regular) }

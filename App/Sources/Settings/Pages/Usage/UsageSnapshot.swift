@@ -66,6 +66,19 @@ extension UsageDay {
 /// The dashboard and exported image use the same frozen, Monday-first calendar.
 struct UsageSnapshot {
     static let weeks = 20
+    enum Activity: CaseIterable {
+        case total, launcher, questions
+
+        var title: String {
+            switch self {
+            case .total: L10n.text("总数")
+            case .launcher: L10n.text("启动器")
+            case .questions: "AI"
+            }
+        }
+    }
+
+    let activity: Activity
     let period: UsagePeriod
     let launches: Int
     let questions: Int
@@ -76,8 +89,9 @@ struct UsageSnapshot {
     let calendar: Calendar
 
     init(records: [UsageDay], period: UsagePeriod, page: Int,
-         now: Date = Date(), calendar: Calendar = Calendar(identifier: .gregorian)) {
+         activity: Activity = .total, now: Date = Date(), calendar: Calendar = Calendar(identifier: .gregorian)) {
         self.period = period
+        self.activity = activity
         self.calendar = calendar
         let today = calendar.startOfDay(for: now)
         self.today = today
@@ -113,7 +127,12 @@ struct UsageSnapshot {
     }
 
     func level(_ day: UsageDay) -> Int {
-        switch day.total {
+        let count = switch activity {
+        case .total: day.total
+        case .launcher: day.launcher
+        case .questions: day.questions
+        }
+        return switch count {
         case 0: 0
         case 1...4: 1
         case 5...14: 2

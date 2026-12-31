@@ -288,7 +288,15 @@ final class AppModel {
     @ObservationIgnored var onNotepadMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onSystemActionsMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onDockIconVisibilityChange: ((Bool) -> Void)?
+    var fileIndexStatus: LocalFileIndex.BuildStatus = .idle
+    @ObservationIgnored var onCancelFileIndex: (() -> Void)?
     @ObservationIgnored var onRebuildFileIndex: (() -> Void)?
+
+    func rebuildFileIndex() {
+        guard !fileIndexStatus.isIndexing, let onRebuildFileIndex else { return }
+        fileIndexStatus = .indexing(indexedCount: 0, progress: nil)
+        onRebuildFileIndex()
+    }
     @ObservationIgnored var onConfigurationImported: (() -> Void)?
     @ObservationIgnored private var isApplyingImportedConfiguration = false
     var pluginHotKeyErrors: [String: String] = [:]
@@ -359,7 +367,8 @@ final class AppModel {
                 }
             }
             if !isApplyingImportedConfiguration, preferences.snippetAutoExpandEnabled != oldValue.snippetAutoExpandEnabled
-                || preferences.snippetsEnabled != oldValue.snippetsEnabled {
+                || preferences.snippetsEnabled != oldValue.snippetsEnabled
+                || preferences.disabledRecords != oldValue.disabledRecords {
                 onSnippetsConfigChange?()
             }
             if preferences.systemSettingsEnabled != oldValue.systemSettingsEnabled {
@@ -403,12 +412,15 @@ final class AppModel {
                 || preferences.searchCommandHotKeys != oldValue.searchCommandHotKeys
                 || preferences.disabledSearchCommands != oldValue.disabledSearchCommands
                 || preferences.disabledBuiltInCommands != oldValue.disabledBuiltInCommands
+                || preferences.fileSearchEnabled != oldValue.fileSearchEnabled
+                || preferences.terminalEnabled != oldValue.terminalEnabled
                 || preferences.terminalHotKey != oldValue.terminalHotKey
                 || preferences.systemActionHotKeys != oldValue.systemActionHotKeys
                 || preferences.disabledSystemActions != oldValue.disabledSystemActions
                 || preferences.scriptHotKeys != oldValue.scriptHotKeys
                 || preferences.quicklinkHotKeys != oldValue.quicklinkHotKeys
                 || preferences.quicklinks != oldValue.quicklinks
+                || preferences.disabledRecords != oldValue.disabledRecords
                 || preferences.aliases != oldValue.aliases
                 || preferences.hiddenShortcutNames != oldValue.hiddenShortcutNames
                 || preferences.calculationHotKeys != oldValue.calculationHotKeys
@@ -430,7 +442,13 @@ final class AppModel {
                 || preferences.windowGap != oldValue.windowGap {
                 onWindowDragSnapChange?()
             }
-            if featuresChanged { onLauncherFeaturesChange?() }
+            if featuresChanged || preferences.fileSearchEnabled != oldValue.fileSearchEnabled
+                || preferences.terminalEnabled != oldValue.terminalEnabled
+                || preferences.showFilesInRootSearch != oldValue.showFilesInRootSearch
+                || !preferences.disabledSearchCommands.symmetricDifference(oldValue.disabledSearchCommands)
+                    .isDisjoint(with: ["terminal", "files"]) {
+                onLauncherFeaturesChange?()
+            }
             if preferences.appearance != oldValue.appearance {
                 AppAppearance.apply(preferences.appearance)
             }
@@ -438,10 +456,9 @@ final class AppModel {
                 chromeConfigurationChanged()
             } else if !preferences.disabledSearchCommands.symmetricDifference(oldValue.disabledSearchCommands)
                 .isDisjoint(with: BuiltInSearchFeature.browserSearch.commandIDs) {
-                onChromeConfigurationChange?()
-            }
-            if preferences.showFilesInRootSearch != oldValue.showFilesInRootSearch {
-                onSettingsChange?()
+                // Command visibility is independent from folder and Automation grants.
+                if let onBrowserCommandChange { onBrowserCommandChange() }
+                else { onChromeConfigurationChange?() }
             }
         }
     }
@@ -495,7 +512,7 @@ final class AppModel {
         didSet {
             guard oldValue != browserSearch else { return }
             store.setCodableSetting(BrowserSearchSettings.key, browserSearch)
-            chromeConfigurationChanged(previous: oldValue)
+            chromeConfigurationChanged(previous: oldValue, previousGrant: settings.chromeBookmarkFolderAccess)
             syncHotKeys()
         }
     }
@@ -529,25 +546,28 @@ final class AppModel {
     }
 
     var chromeEnabled: Bool { preferences.browserSearchEnabled && settings.enabledSources.contains(.chrome) }
+    @ObservationIgnored var onBrowserCommandChange: (() -> Void)?
     @ObservationIgnored var onChromeConfigurationChange: (() -> Void)?
     @ObservationIgnored private(set) var chromeRevision = 0
 
-    private func chromeConfigurationChanged(previous: BrowserSearchSettings? = nil) {
+    private func chromeConfigurationChanged(previous: BrowserSearchSettings? = nil, previousGrant: Data? = nil) {
         chromeRevision += 1
-        // A switch change must not clear other rows' verified access while providers rebuild.
-        if let previous {
-            browserBookmarkStates = browserBookmarkStates.filter { browser, _ in
-                browserSearch.bookmarkEnabled.contains(browser) && previous.folders[browser] == browserSearch.folders[browser]
-            }
-            browserHistoryStates = browserHistoryStates.filter { browser, _ in
-                browserSearch.historyEnabled.contains(browser) &&
-                    previous.historyGrant(for: browser, chromeAccess: settings.chromeBookmarkFolderAccess) ==
-                    browserSearch.historyGrant(for: browser, chromeAccess: settings.chromeBookmarkFolderAccess)
-            }
-        } else {
-            browserBookmarkStates = [:]
-            browserHistoryStates = [:]
+        // Preserve only unchanged, still-enabled grants. Never publish an
+        // empty intermediate snapshot while the next read is in flight.
+        let old = previous ?? browserSearch
+        let grant = settings.chromeBookmarkFolderAccess
+        let oldGrant = previous == nil ? grant : previousGrant
+        let bookmarks = browserBookmarkStates.filter { browser, _ in
+            chromeEnabled && browserSearch.bookmarkEnabled.contains(browser) &&
+                (browser == .chrome ? oldGrant == grant : old.folders[browser] == browserSearch.folders[browser])
         }
+        let history = browserHistoryStates.filter { browser, _ in
+            chromeEnabled && browserSearch.historyEnabled.contains(browser) &&
+                old.historyGrant(for: browser, chromeAccess: oldGrant) ==
+                browserSearch.historyGrant(for: browser, chromeAccess: grant)
+        }
+        if browserBookmarkStates != bookmarks { browserBookmarkStates = bookmarks }
+        if browserHistoryStates != history { browserHistoryStates = history }
         BrowserHistoryService.clearCache()
         if !chromeEnabled { Task { [tools] in await tools.cancelRequests(for: .chrome) } }
         registerLocalFaviconProvider()
@@ -630,7 +650,7 @@ final class AppModel {
             }
             if settings.enabledSources.contains(.chrome) != oldValue.enabledSources.contains(.chrome)
                 || settings.chromeBookmarkFolderAccess != oldValue.chromeBookmarkFolderAccess {
-                chromeConfigurationChanged()
+                chromeConfigurationChanged(previous: browserSearch, previousGrant: oldValue.chromeBookmarkFolderAccess)
             }
             if settings.enabledSources != oldValue.enabledSources { syncHotKeys() }
             if settings.approvalMode != oldValue.approvalMode || settings.enabledSources != oldValue.enabledSources {
@@ -857,10 +877,19 @@ final class AppModel {
     @ObservationIgnored var desktopScripts: [ScriptInvocation: ScriptActivity] = [:]
     @ObservationIgnored var scriptResultCopier: @MainActor (String) -> Bool = ToolService.copyPluginText
     var scriptStore: ScriptCommandStore { ScriptCommandStore(store) }
-    private(set) var scriptCommands: [ScriptCommand] = [] { didSet { syncHotKeys() } }
+    private var savedScripts: [ScriptCommand] = [] { didSet { syncHotKeys() } }
+    var scriptCommands: [ScriptCommand] {
+        let disabled = preferences.disabledRecords
+        guard !disabled.isEmpty else { return savedScripts }
+        var items = savedScripts
+        for index in items.indices where disabled.contains(.script(items[index].id)) {
+            items[index].isEnabled = false
+        }
+        return items
+    }
 
     func reloadScriptCommands() {
-        do { scriptCommands = try scriptStore.all() }
+        do { savedScripts = try scriptStore.all() }
         catch { WindowRoomHUD.shared.show(error.localizedDescription, kind: .error) }
     }
 
@@ -869,7 +898,12 @@ final class AppModel {
 
     var snippets: [Snippet] {
         _ = snippetsRevision
-        return snippetStore.all()
+        var items = snippetStore.all()
+        let disabled = preferences.disabledRecords
+        for index in items.indices where disabled.contains(.snippet(items[index].id)) {
+            items[index].enabled = false
+        }
+        return items
     }
 
     func upsertSnippet(_ snippet: Snippet) {
@@ -877,6 +911,7 @@ final class AppModel {
     }
     func deleteSnippet(id: String) {
         snippetStore.delete(id: id); preferences.snippetHotKeys.removeValue(forKey: id)
+        preferences.disabledRecords.remove(.snippet(id))
         snippetsRevision &+= 1; onSnippetsConfigChange?(); notifyCloudSyncSnippetsChanged()
     }
     func snippetKeywordProblem(_ value: String, excludingSnippetID id: String? = nil) -> String? {
@@ -902,7 +937,7 @@ final class AppModel {
     }
 
     var quicklinks: QuicklinkRegistry {
-        QuicklinkRegistry(quicklinks: preferences.quicklinks)
+        QuicklinkRegistry(quicklinks: preferences.activeQuicklinks)
     }
 
     nonisolated static let standaloneCommands = [
@@ -973,6 +1008,8 @@ final class AppModel {
         if CalendarCommand(rawValue: id) != nil { return calendarEnabled }
         if let feature = BuiltInSearchFeature.owner(of: id) { return preferences[keyPath: feature.enabledKey] }
         return switch id {
+        case "files": preferences.fileSearchEnabled
+        case "terminal": preferences.terminalEnabled
         case "contacts", "contacts-create", "contacts-manage": preferences.contactsEnabled
         case "snippets", "snippet-create", "snippet-manage": preferences.snippetsEnabled
         case "notepad", "notepad-create", "notepad-search": preferences.notepadEnabled
@@ -1008,7 +1045,7 @@ final class AppModel {
         let store = try LocalStore(root: root)
         try SettingsPreferences.migrateBuiltInFeatures(in: store)
         self.store = store
-        self.scriptCommands = try ScriptCommandStore(store).all()
+        self.savedScripts = try ScriptCommandStore(store).all()
         self.memoryMaintenanceHealth = MemoryMaintenanceHealthStore(store).snapshot()
         self.webSearchBrowserID = WebSearchBrowser.selection(in: store)
         if let saved = store.codableSetting(BrowserSearchSettings.key, as: BrowserSearchSettings.self) {

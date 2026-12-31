@@ -1,52 +1,51 @@
 import Contracts
 import SwiftUI
-import Theme
 import ToolService
 import Translation
 
 struct QuickActionsSettingsView: View {
     @Bindable var app: AppModel
-    @FocusState private var focusedAlias: String?
     @State private var anchor = AppDialogWeakViewBox()
     @State private var languages = ["zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru", "ar"]
 
     private var settings: QuickActionSettings { app.preferences.quickActions }
 
     var body: some View {
-        SettingsPageScaffold(tab: .quickActions) {
-            SettingsForm {
-                Section {
-                    Toggle(L10n.text("启用快速操作", table: .quickActions),
-                           isOn: $app.preferences.quickActions.enabled)
+        LauncherCatalogPage(app: app, tab: .quickActions, commands: [],
+                            extraChords: settings.actions.compactMap { $0.shortcut?.label }) {
+            DSFormCardBlock {
+                FeatureSwitchRow(title: L10n.text("启用快速操作", table: .quickActions),
+                                 isOn: $app.preferences.quickActions.enabled)
+            }
+            LauncherCatalogSection(title: L10n.text("快速操作", table: .quickActions)) {
+                DSAddActionCell(title: L10n.text("添加快速操作", table: .quickActions)) {
+                    app.onOpenLauncherForm?(.quickAction(QuickActionForm(nil)))
                 }
-                SettingsSection(L10n.text("快速操作", table: .quickActions)) {
-                    SettingsListAddRow {
-                        app.onOpenLauncherForm?(.quickAction(QuickActionForm(nil)))
-                    }
-                    ForEach(settings.actions) { item in
-                        row(item)
-                            .commandLinkMenu(app, .quickAction, item.id)
-                    }
+            } content: {
+                ForEach(settings.actions) { item in
+                    row(item).commandLinkMenu(app, .quickAction, item.id)
                 }
-                SettingsSection(L10n.text("模型")) {
-                    HStack(spacing: SettingsMetrics.rowSpacing) {
+            }
+            DSFormCardBlock {
+                DSCell(title: L10n.text("模型")) {
+                    HStack(spacing: DSSpacing.sm) {
                         QuickActionModelPicker(app: app, selection: $app.preferences.quickActions.modelChoice,
                                                defaultTitle: L10n.text("当前 AI 对话模型", table: .quickActions))
                         if defaultConfiguration == nil {
-                            SettingsButton(L10n.text("模型配置")) { app.settingsRouter.navigate(to: .tab(.model)) }
-                        }
-                    }
-                    if let config = defaultConfiguration,
-                       let effort = config.resolvedEffort(settings.effort ?? config.reasoningEffort) {
-                        LabeledContent(L10n.text("思考强度")) {
-                            SettingsChoice(selection: Binding(get: { effort }, set: { app.preferences.quickActions.effort = $0 }),
-                                           options: config.availableEfforts.map { ($0, $0.localizedTitle) })
+                            DSButton(title: L10n.text("模型配置")) { app.settingsRouter.navigate(to: .tab(.model)) }
                         }
                     }
                 }
-                if settings.actions.contains(where: { $0.preset == .translate }) {
-                    translationSettings
+                if let config = defaultConfiguration,
+                   let effort = config.resolvedEffort(settings.effort ?? config.reasoningEffort) {
+                    DSCell(title: L10n.text("思考强度")) {
+                        DSSelect(selection: Binding(get: { effort }, set: { app.preferences.quickActions.effort = $0 }),
+                                 options: config.availableEfforts.map { ($0, $0.localizedTitle) })
+                    }
                 }
+            }
+            if settings.actions.contains(where: { $0.preset == .translate }) {
+                translationSettings
             }
         }
         .background(AppDialogViewReader(box: anchor))
@@ -64,21 +63,24 @@ struct QuickActionsSettingsView: View {
             guard await AppDialog.present(alert, for: window) == .alertFirstButtonReturn,
                   settings.actions.contains(item) else { return }
             app.preferences.quickActions.delete(item.id)
+            app.preferences.disabledRecords.remove(.quickAction(item.id))
             app.settingsToast.showSuccess(L10n.text("已删除"))
         }
     }
 
     private var translationSettings: some View {
-        SettingsSection(L10n.text("翻译", table: .quickActions)) {
+        DSFormCardBlock(heading: L10n.text("翻译", table: .quickActions)) {
             if #available(macOS 26, *) {
-                Toggle(L10n.text("使用 Apple 翻译", table: .quickActions), isOn: $app.preferences.quickActions.useAppleTranslation)
+                FeatureSwitchRow(title: L10n.text("使用 Apple 翻译", table: .quickActions), isOn: $app.preferences.quickActions.useAppleTranslation)
             } else if settings.useAppleTranslation {
-                SettingsButton(L10n.text("使用 AI 模型", table: .quickActions)) {
-                    app.preferences.quickActions.useAppleTranslation = false
+                DSCell(title: L10n.text("使用 Apple 翻译", table: .quickActions)) {
+                    DSButton(title: L10n.text("使用 AI 模型", table: .quickActions)) {
+                        app.preferences.quickActions.useAppleTranslation = false
+                    }
                 }
             }
-            LabeledContent(L10n.text("翻译为", table: .quickActions)) {
-                SettingsChoice(selection: $app.preferences.quickActions.language,
+            DSCell(title: L10n.text("翻译为", table: .quickActions)) {
+                FeatureChoice(selection: $app.preferences.quickActions.language,
                                options: languageOptions, searchable: true)
             }
         }
@@ -112,17 +114,22 @@ struct QuickActionsSettingsView: View {
 
     private func row(_ item: QuickAction) -> some View {
         let edit: () -> Void = { app.onOpenLauncherForm?(.quickAction(QuickActionForm(item))) }
-        let record = SettingsRecordActions(edit: edit, delete: { confirmDelete(item) })
-        return SettingsCommandRow(title: item.title, record: record, editing: focusedAlias == item.id) {
-            LauncherFunctionIcon(kind: .quickAction(item.preset))
-                .settingsListIcon()
-            Text(item.title).lineLimit(1).settingsRowTitle()
-        } controls: {
-            SettingsAliasField(
-                placeholder: L10n.text("别名"), accessibilityLabel: item.title + " " + L10n.text("别名"),
-                identifier: "quick-action-alias-" + item.id, initialValue: item.alias,
-                width: SettingsMetrics.aliasInputWidth, focus: $focusedAlias, focusValue: item.id
-            ) { raw in
+        let record = SettingsRecordActions(edit: edit, enabled: app.recordEnabled(.quickAction(item.id)), delete: { confirmDelete(item) })
+        let shortcut = LauncherCatalogShortcut(label: item.shortcut?.label ?? "",
+            error: app.quickActionHotKeyErrors[item.id],
+            clear: { app.preferences.quickActions.update(item.id) { $0.shortcut = nil } },
+            apply: { code, modifiers, label in
+                guard settings.actions.contains(where: { $0.id == item.id }) else { return .rejected("") }
+                let result = app.shortcutCoordinator.validateHotKey(.quickAction(item.id), code: code, modifiers: modifiers)
+                guard result == .accepted else { return result }
+                app.preferences.quickActions.update(item.id) {
+                    $0.shortcut = .init(code: code, modifiers: modifiers, label: label)
+                }
+                return .accepted
+            })
+        return LauncherCatalogRow(app: app, title: item.title, icon: .quickAction(item.preset),
+            aliasID: "quick-action-alias-" + item.id, alias: item.alias, save: { raw in
+                guard settings.actions.contains(where: { $0.id == item.id }) else { return .success("") }
                 let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard value.count <= 512 else { return .failure(.invalid(L10n.text("输入内容过长", table: .quickActions))) }
                 if !value.isEmpty, let problem = app.commandCoordinator.quickActionAliasProblem(value, excluding: item.id) {
@@ -130,19 +137,9 @@ struct QuickActionsSettingsView: View {
                 }
                 app.preferences.quickActions.update(item.id) { $0.alias = value }
                 return .success(value)
+            }, shortcut: shortcut, record: record) {
+                LauncherFunctionIcon(kind: .quickAction(item.preset))
             }
-            HotKeyRecorder(label: item.shortcut?.label ?? "", allowsPlainKey: false,
-                           onClear: { app.preferences.quickActions.update(item.id) { $0.shortcut = nil } },
-                           onRecordingChange: { app.onHotKeyRecordingChange?($0) }) { code, modifiers, label in
-                let result = app.shortcutCoordinator.validateHotKey(.quickAction(item.id), code: code, modifiers: modifiers)
-                guard result == .accepted else { return result }
-                app.preferences.quickActions.update(item.id) {
-                    $0.shortcut = .init(code: code, modifiers: modifiers, label: label)
-                }
-                return .accepted
-            }
-            .help(app.quickActionHotKeyErrors[item.id] ?? L10n.text("快捷键"))
-        }
     }
 }
 
@@ -168,9 +165,7 @@ struct QuickActionModelPicker: View {
                 LauncherSelectField(title: L10n.text("模型"), selection: current,
                                     options: items, searchable: choices.count > 8)
             } else {
-                LabeledContent(L10n.text("模型")) {
-                    SettingsChoice(selection: current, options: items, searchable: choices.count > 8)
-                }
+                FeatureChoice(selection: current, options: items, searchable: choices.count > 8)
             }
         }
         .task(id: catalog.profiles.compactMap(\.configuration.localProvider)) {

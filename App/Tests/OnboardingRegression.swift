@@ -65,9 +65,9 @@ extension SettingsInteractionRegression {
                 try await click("onboarding-import", root)
                 try await wait("First launch import") { element("backup-section-snippets", root) != nil }
                 guard let dialog = views(SettingsDialogOverlay.self, root).first,
-                      let confirm = views(NSButton.self, dialog).first(where: { $0.keyEquivalent == "\r" && $0.isEnabled }),
+                      SettingsControlRegression.find("settings-dialog-submit", in: dialog)?.action != nil,
                       !defaults.bool(forKey: key) else { throw Failure("Import preview completed onboarding") }
-                confirm.performClick(nil)
+                SettingsControlRegression.press("settings-dialog-submit", in: dialog)
                 try await wait("Imported " + action) { app.snippets.map(\.name) == ["Restore"] && !controller.isOpen }
             }
             guard !window.isVisible, !controller.isOpen, finished == (action == "ready"),
@@ -429,9 +429,7 @@ extension SettingsInteractionRegression {
             return overlay
         }
         func confirm() throws {
-            guard let button = views(NSButton.self, try dialog()).first(where: { $0.keyEquivalent == "\r" && $0.isEnabled })
-                else { throw Failure("Import action") }
-            button.performClick(nil)
+            SettingsControlRegression.press("settings-dialog-submit", in: try dialog())
         }
         func cancel() async throws {
             try await click("settings-dialog-close", root)

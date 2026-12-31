@@ -12,16 +12,30 @@ struct CommandsAndAliasesSettingsView: View {
 
     // The outgoing page must not rebuild its catalog for the next sidebar selection.
     let selectedTab: CommandsAndAliasesTab
-    var loadShortcutNames: () async throws -> [String] = { try await ToolService.refreshLauncherShortcuts() }
+    #if DEBUG
+    // Whole-window regressions must never query the user's Shortcuts library.
+    static var shortcutNamesForTesting: [String]?
+    #endif
+    var loadShortcutNames: @MainActor () async throws -> [String] = {
+        #if DEBUG
+        if let fixture = CommandsAndAliasesSettingsView.shortcutNamesForTesting { return fixture }
+        #endif
+        return try await ToolService.refreshLauncherShortcuts()
+    }
     @State private var resolvedPaths: [String: String] = [:]
+    @State private var appCatalog = LauncherCatalogCache()
+    @State private var shortcutCatalog = LauncherCatalogCache()
     @State private var applications: [LauncherCatalogItem] = []
     @State private var shortcuts: [LauncherCatalogItem] = []
     @State private var shortcutRefresh = 0
+    @State private var manualRefresh = false
     @State private var loadingShortcuts = true
     @State private var query = ""
     @State private var editor: AliasDraft?
     @State private var appHotKeyEditor: AppHotKeyDraft?
-    @FocusState private var focusedCommand: String?
+    @State private var dialogAnchor = AppDialogWeakViewBox()
+    @State private var loadedShortcuts = false
+    @State private var loadingApplications = true
 
     private var isSearching: Bool {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -34,7 +48,7 @@ struct CommandsAndAliasesSettingsView: View {
     private var filteredSearchCommands: [(String, String, String)] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let pool = app.availableSearchCommands.filter {
-            term.isEmpty ? app.isStandaloneSearchCommand($0.0) : belongsToLauncherCommandTabs($0.0)
+            belongsToLauncherCommandTabs($0.0)
         }
         guard !term.isEmpty else { return pool }
         let search = SettingsCommandSearch(term)
@@ -79,6 +93,8 @@ struct CommandsAndAliasesSettingsView: View {
 
     private func reloadApplications() async {
         guard showsApplications else { return }
+        loadingApplications = true
+        defer { if !Task.isCancelled { loadingApplications = false } }
         let provider = app.launcherApps
         let items = await Task.detached(priority: .userInitiated) {
             provider.applicationCatalog().map { LauncherCatalogItem(kind: .app, target: $0.path, title: $0.name) }
@@ -91,7 +107,17 @@ struct CommandsAndAliasesSettingsView: View {
         loadingShortcuts = true
         defer { if !Task.isCancelled { loadingShortcuts = false } }
         // Page entry and app activation refresh the catalog silently. Keep the last good list.
-        guard let names = try? await loadShortcutNames(), !Task.isCancelled else { return }
+        let manual = manualRefresh
+        manualRefresh = false
+        let names: [String]
+        do { names = try await loadShortcutNames() }
+        catch {
+            if manual && !Task.isCancelled { app.settingsToast.showError(error.localizedDescription) }
+            return
+        }
+        guard !Task.isCancelled else { return }
+        if manual { app.settingsToast.showSuccess(L10n.text("已刷新")) }
+        loadedShortcuts = true
         let entries = app.launcherShortcuts.replaceNames(names)
         if entries.map(\.name) != shortcuts.map(\.target) {
             shortcuts = entries.map { LauncherCatalogItem(kind: .shortcut, target: $0.name) }
@@ -114,121 +140,112 @@ struct CommandsAndAliasesSettingsView: View {
         if name == nil { query = "" }
     }
 
+    private var refresh: SettingsPageIconAction? {
+        guard selectedTab == .shortcut else { return nil }
+        return SettingsPageIconAction(image: Image(mingCute: "arrow.clockwise"), title: L10n.text("刷新"),
+            identifier: "shortcut-refresh", isLoading: loadingShortcuts, action: {
+                guard !loadingShortcuts else { return }
+                manualRefresh = true
+                loadingShortcuts = true
+                shortcutRefresh &+= 1
+            })
+    }
+
+    private var commandIDs: [String] {
+        if isSearching { return filteredSearchCommands.map(\.0) }
+        switch selectedTab {
+        case .app: return ["applications", "menuItems"]
+        case .quicklinks: return AppModel.quicklinkCommandIDs
+        case .shortcut: return ["shortcuts"]
+        case .search, .builtIn: return []
+        }
+    }
+
     var body: some View {
         @Bindable var router = app.settingsRouter
-        let apps = showsApplications ? LauncherCatalogItem.rows(applications, kind: .app, preferences: app.preferences, query: query, resolvedPaths: resolvedPaths) : []
-        let actions = showsShortcuts ? LauncherCatalogItem.rows(shortcuts, kind: .shortcut, preferences: app.preferences, query: query) : []
-        SettingsPageScaffold(tab: selectedTab.sidebarTab,
-            search: .init(query: $query, prompt: L10n.text("搜索指令或名称"),
-                          identifier: "command-search")) {
-            ScrollViewReader { proxy in
-                SettingsForm {
-                    let searches = isSearching || selectedTab == .search ? filteredSearchCommands : []
-                    let builtIns = isSearching ? Self.filteredWebCommands(app: app, query: query) : []
-                    let links = isSearching || selectedTab == .quicklinks ? filteredQuicklinks : []
-                    if isSearching && searches.isEmpty && builtIns.isEmpty
-                        && links.isEmpty && apps.isEmpty && actions.isEmpty && !loadingShortcuts {
-                        Section {
-                            SettingsCommandSearch.emptyMessage
-                        }
+        let apps = showsApplications ? appCatalog.rows(applications, kind: .app, preferences: app.preferences,
+            query: query, resolvedPaths: resolvedPaths) : []
+        let actions = showsShortcuts ? shortcutCatalog.rows(shortcuts, kind: .shortcut, preferences: app.preferences,
+            query: query) : []
+        let ids = commandIDs
+        let links = isSearching || selectedTab == .quicklinks ? filteredQuicklinks : []
+        let sites = isSearching ? Self.filteredWebCommands(app: app, query: query).map(\.keyword) : []
+        let chords = (ids + sites).map { CommandShortcut.launcher(app, commandID: $0).label }
+            + (apps + actions).compactMap { $0.hotKey?.label }
+            + links.compactMap { app.preferences.quicklinkHotKeys?[$0.id.uuidString]?.label }
+        LauncherCatalogPage(tab: selectedTab.sidebarTab, router: router,
+            search: .init(query: $query, prompt: L10n.text("搜索指令或名称"), identifier: "command-search"),
+            action: refresh, chords: chords) {
+            if !isSearching && selectedTab == .app {
+                DSFormCardBlock {
+                    DSCell(title: L10n.text("应用快捷键行为")) {
+                        DSSelect(selection: $app.preferences.applicationHotKeyMode, options: [
+                            (.toggleVisibility, L10n.text("切换显隐")),
+                            (.alwaysShow, L10n.text("始终唤出窗口"))
+                        ]).accessibilityIdentifier("application-hotkey-mode")
                     }
-                    if isSearching || selectedTab == .search {
-                        searchCommandsSection(searches)
-                    }
-                    if isSearching {
-                        builtInCommandsSection(builtIns)
-                    }
-                    if !isSearching && selectedTab == .quicklinks {
-                        SettingsSection(L10n.text("指令与快捷键")) {
-                            ForEach(AppModel.quicklinkCommandIDs, id: \.self) { id in
-                                LauncherSearchCommandRow(app: app, commandID: id, focus: $focusedCommand)
-                                    .disabled(!app.isCommandAvailable(id))
-                                    .settingsHighlightID("command-" + id)
-                            }
-                        }
-                    }
-                    if isSearching || selectedTab == .quicklinks {
-                        quicklinksSection(links)
-                    }
-                    if !isSearching && selectedTab == .app {
-                        Section {
-                            LabeledContent(L10n.text("应用快捷键行为")) {
-                                SettingsChoice(selection: $app.preferences.applicationHotKeyMode, options: [
-                                    (.toggleVisibility, L10n.text("切换显隐")),
-                                    (.alwaysShow, L10n.text("始终唤出窗口"))
-                                ])
-                                .accessibilityIdentifier("application-hotkey-mode")
-                            }
-                        }
-                        tabOwnedSearchCommandSection("applications")
-                    }
-                    if showsApplications { catalogSection(apps, kind: .app) }
-                    if !isSearching && selectedTab == .shortcut {
-                        tabOwnedSearchCommandSection("shortcuts")
-                    }
-                    if showsShortcuts { catalogSection(actions, kind: .shortcut) }
-                }
-                .lazyCommandSections(router: router, lazyRows: true)
-                .task(id: savedApplicationPaths) {
-                    let paths = savedApplicationPaths
-                    let resolved = await Task.detached(priority: .userInitiated) {
-                        Dictionary(uniqueKeysWithValues: paths.map { ($0, SettingsPreferences.normalizedApplicationPath($0)) })
-                    }.value
-                    if !Task.isCancelled { resolvedPaths = resolved }
-                }
-                .task(id: showsApplications ? app.applicationIndexRevision : nil) { await reloadApplications() }
-                .task(id: showsShortcuts ? shortcutRefresh : nil) { await reloadShortcuts() }
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    if showsShortcuts { shortcutRefresh &+= 1 }
-                }
-                .onChange(of: router.highlightNonce) { _, _ in query = "" }
-                .task(id: router.pendingCommandEditToken) {
-                    // The grouped Form on macOS 14 doesn't use the lazy stack's scroll targets.
-                    if #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility { return }
-                    guard let commandID = router.pendingCommandEditID else { return }
-                    query = ""
-                    await Task.yield()
-                    guard !Task.isCancelled else { return }
-                    proxy.scrollTo(commandID, anchor: .center)
-                }
-                .task(id: router.pendingQuicklinkEditToken) {
-                    guard let quicklinkID = router.pendingQuicklinkEditID else { return }
-                    query = ""
-                    await Task.yield()
-                    guard !Task.isCancelled else { return }
-                    if let item = app.preferences.quicklinks.first(where: { $0.id == quicklinkID }) {
-                        proxy.scrollTo("quicklink-\(quicklinkID.uuidString)", anchor: .center)
-                        app.onOpenLauncherForm?(.quicklink(QuicklinkForm(item)))
-                    }
-                    router.pendingQuicklinkEditID = nil
-                }
-                .task(id: router.pendingAppAliasToken) {
-                    guard let target = router.pendingAppAliasTarget else { return }
-                    query = ""
-                    await Task.yield()
-                    guard !Task.isCancelled else { return }
-                    let normalized = SettingsPreferences.normalizedApplicationPath(target)
-                    if let existing = app.preferences.aliases.first(where: {
-                        $0.kind == "app" && ($0.target == target || SettingsPreferences.normalizedApplicationPath($0.target) == normalized)
-                    }) {
-                        editor = AliasDraft(existing)
-                    } else {
-                        editor = AliasDraft(kind: "app", target: target)
-                    }
-                    router.pendingAppAliasTarget = nil
-                }
-                .task(id: router.pendingAppHotKeyToken) {
-                    guard let target = router.pendingAppHotKeyTarget else { return }
-                    query = ""
-                    await Task.yield()
-                    guard !Task.isCancelled else { return }
-                    appHotKeyEditor = AppHotKeyDraft(
-                        target: target,
-                        shortcut: app.preferences.applicationHotKey(forPath: target)
-                    )
-                    router.pendingAppHotKeyTarget = nil
                 }
             }
+            LauncherCatalogCommands(app: app, ids: ids,
+                heading: selectedTab == .quicklinks && !isSearching ? L10n.text("指令与快捷键") : L10n.text("搜索指令"),
+                followsHero: selectedTab != .app || isSearching)
+            LauncherCatalogCommands(app: app, ids: sites, heading: L10n.text("内置指令"))
+            if !links.isEmpty || (!isSearching && selectedTab == .quicklinks) { quicklinksSection(links) }
+            if showsApplications { catalogSection(apps, kind: .app) }
+            if showsShortcuts { catalogSection(actions, kind: .shortcut) }
+            if isSearching && ids.isEmpty && sites.isEmpty && links.isEmpty && apps.isEmpty && actions.isEmpty {
+                LauncherCatalogEmpty().dsActivityOverlay(loadingShortcuts || loadingApplications)
+            }
+        }
+        .background(AppDialogViewReader(box: dialogAnchor))
+        .task(id: savedApplicationPaths) {
+            let paths = savedApplicationPaths
+            let resolved = await Task.detached(priority: .userInitiated) {
+                Dictionary(uniqueKeysWithValues: paths.map { ($0, SettingsPreferences.normalizedApplicationPath($0)) })
+            }.value
+            if !Task.isCancelled { resolvedPaths = resolved }
+        }
+        .task(id: showsApplications ? app.applicationIndexRevision : nil) { await reloadApplications() }
+        .task(id: showsShortcuts ? shortcutRefresh : nil) { await reloadShortcuts() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if showsShortcuts && !loadingShortcuts { shortcutRefresh &+= 1 }
+        }
+        .onChange(of: router.highlightNonce) { _, _ in query = "" }
+        .task(id: router.pendingQuicklinkEditToken) {
+            guard let quicklinkID = router.pendingQuicklinkEditID else { return }
+            query = ""
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            if let item = app.preferences.quicklinks.first(where: { $0.id == quicklinkID }) {
+                app.onOpenLauncherForm?(.quicklink(QuicklinkForm(item)))
+            }
+            router.pendingQuicklinkEditID = nil
+        }
+        .task(id: router.pendingAppAliasToken) {
+            guard let target = router.pendingAppAliasTarget else { return }
+            query = ""
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            let normalized = SettingsPreferences.normalizedApplicationPath(target)
+            if let existing = app.preferences.aliases.first(where: {
+                $0.kind == "app" && ($0.target == target || SettingsPreferences.normalizedApplicationPath($0.target) == normalized)
+            }) {
+                editor = AliasDraft(existing)
+            } else {
+                editor = AliasDraft(kind: "app", target: target)
+            }
+            router.pendingAppAliasTarget = nil
+        }
+        .task(id: router.pendingAppHotKeyToken) {
+            guard let target = router.pendingAppHotKeyTarget else { return }
+            query = ""
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            appHotKeyEditor = AppHotKeyDraft(
+                target: target,
+                shortcut: app.preferences.applicationHotKey(forPath: target)
+            )
+            router.pendingAppHotKeyTarget = nil
         }
         .settingsDialog(isPresented: editor != nil || appHotKeyEditor != nil) {
             if let draft = editor {
@@ -241,113 +258,63 @@ struct CommandsAndAliasesSettingsView: View {
         }
     }
 
-    @ViewBuilder
-    private func tabOwnedSearchCommandSection(_ commandID: String) -> some View {
-        if let item = app.availableSearchCommands.first(where: { $0.0 == commandID }) {
-            SettingsSection(L10n.text("搜索指令")) {
-                searchCommandRow(item)
-            }
-        }
-    }
-
-    private func searchCommandRow(_ item: (String, String, String)) -> some View {
-        LauncherSearchCommandRow(app: app, commandID: item.0, titleKey: item.1, focus: $focusedCommand)
-            .settingsHighlightID("command-" + item.0)
-    }
-
-    @ViewBuilder
-    private func searchCommandsSection(_ items: [(String, String, String)]) -> some View {
-        if !isSearching || !items.isEmpty {
-            Section {
-                if items.isEmpty {
-                    Text(L10n.text("未找到匹配的指令", table: .commands))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                }
-                ForEach(items, id: \.0) { item in
-                    searchCommandRow(item)
-                }
-            } header: {
-                if isSearching { SettingsSectionTitle(L10n.text("搜索指令")) }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func builtInCommandsSection(_ items: [KeywordCommand]) -> some View {
-        if !isSearching || !items.isEmpty {
-            Section {
-                if items.isEmpty {
-                    Text(L10n.text("未找到匹配的指令", table: .commands))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                }
-                ForEach(items) { command in
-                    LauncherSearchCommandRow(app: app, commandID: command.keyword, titleKey: command.name,
-                                             builtIn: true, focus: $focusedCommand)
-                        .settingsHighlightID("command-" + command.keyword)
-                }
-            } header: {
-                if isSearching { SettingsSectionTitle(L10n.text("内置指令")) }
-            }
-        }
-    }
-
-    @ViewBuilder
     private func quicklinksSection(_ items: [Quicklink]) -> some View {
-        if !isSearching || !items.isEmpty {
-            Section {
-                if !isSearching {
-                    SettingsListAddRow(identifier: "add-quicklink-button") {
-                        app.onOpenLauncherForm?(.quicklink(QuicklinkForm()))
-                    }
-                }
-                if items.isEmpty {
-                    Text(isSearching ? L10n.text("未找到匹配的快速链接", table: .commands) : L10n.text("暂无自定义快速链接", table: .commands))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                }
-                ForEach(items) { item in
-                    let shortcut = CommandShortcut(app: app, panel: .quicklink(item.id))
-                    let commandURL = item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil
-                    let actions = quicklinkActions(item, shortcut: shortcut)
-                    SettingsCommandRow(title: item.name, record: actions,
-                                       editing: focusedCommand == item.id.uuidString) {
-                        QuicklinkArtwork(item: item).settingsListIcon()
-                        Text(item.name)
-                            .font(.system(size: SettingsMetrics.rowTitleSize))
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1)
-                            .help(item.template)
-                    } controls: {
-                        SettingsAliasField(
-                            placeholder: L10n.text("别名"), accessibilityLabel: item.name + " " + L10n.text("别名"),
-                            identifier: "quicklink-keyword-" + item.id.uuidString, initialValue: item.normalizedKeyword ?? "",
-                            width: SettingsMetrics.aliasInputWidth, focus: $focusedCommand, focusValue: item.id.uuidString
-                        ) { raw in
-                            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if let problem = app.commandCoordinator.quicklinkKeywordProblem(value, excludingQuicklinkID: item.id) {
-                                return .failure(.invalid(problem))
-                            }
-                            if let index = app.preferences.quicklinks.firstIndex(where: { $0.id == item.id }) {
-                                app.preferences.quicklinks[index].keyword = value.isEmpty ? nil : value
-                            }
-                            return .success(value)
-                        }
-                        shortcut.recorder(app)
-                    }
-                    .environment(\.settingsMoreMenuMotion, .quick)
-                    .commandLinkMenu(app, url: commandURL)
-                    .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)
-                }
-            } header: {
-                if isSearching { SettingsSectionTitle(L10n.text("快速链接")) }
+        LauncherCatalogSection(title: L10n.text("快速链接")) {
+            if !isSearching {
+                DSAddActionCell(title: L10n.text("创建快速链接")) {
+                    app.onOpenLauncherForm?(.quicklink(QuicklinkForm()))
+                }.accessibilityIdentifier("add-quicklink-button")
+            }
+        } content: {
+            if items.isEmpty { LauncherCatalogEmpty(message: L10n.text("暂无自定义快速链接", table: .commands), symbol: .quicklinks) }
+            LazyVStack(spacing: DSSpacing.none) {
+                ForEach(items) { item in quicklinkRow(item).id("quicklink-" + item.id.uuidString) }
             }
         }
+    }
+
+    private func quicklinkRow(_ item: Quicklink) -> some View {
+        let shortcut = CommandShortcut(app: app, panel: .quicklink(item.id))
+        let actions = quicklinkActions(item, shortcut: shortcut)
+        let record = SettingsRecordActions(edit: actions.edit, enabled: actions.enabled, delete: {
+            guard let window = dialogAnchor.view?.window else { return }
+            let alert = AppDialog.make()
+            alert.messageText = L10n.text("删除快速链接")
+            alert.informativeText = item.name
+            alert.addButton(withTitle: L10n.text("删除"))
+            alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+            Task {
+                guard await AppDialog.present(alert, for: window) == .alertFirstButtonReturn,
+                      app.preferences.quicklinks.contains(where: { $0.id == item.id }) else { return }
+                actions.delete()
+            }
+        })
+        let local = item.template.hasPrefix("/") || item.template.hasPrefix("~/") || item.template.hasPrefix("file:")
+        return LauncherCatalogRow(app: app, title: item.name, detail: local ? item.template : nil, help: item.template,
+            icon: .quickLinks, aliasID: "quicklink-keyword-" + item.id.uuidString,
+            alias: item.normalizedKeyword ?? "", save: { raw in
+                let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let problem = app.commandCoordinator.quicklinkKeywordProblem(value, excludingQuicklinkID: item.id) {
+                    return .failure(.invalid(problem))
+                }
+                if let index = app.preferences.quicklinks.firstIndex(where: { $0.id == item.id }) {
+                    app.preferences.quicklinks[index].keyword = value.isEmpty ? nil : value
+                }
+                return .success(value)
+            }, shortcut: .command(shortcut), record: record) {
+                QuicklinkArtwork(item: item)
+            }
+            .environment(\.settingsMoreMenuMotion, .quick)
+            .commandLinkMenu(app, url: item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil)
+            .settingsHighlightTarget("quicklink-" + item.id.uuidString, router: app.settingsRouter)
     }
 
     func quicklinkActions(_ item: Quicklink, shortcut: CommandShortcut) -> SettingsRecordActions {
         SettingsRecordActions(edit: {
             app.onOpenLauncherForm?(.quicklink(QuicklinkForm(item)))
-        }, delete: {
+        }, enabled: app.recordEnabled(.quicklink(item.id)), delete: {
             shortcut.clear()
+            app.preferences.disabledRecords.remove(.quicklink(item.id))
             app.preferences.quicklinks.removeAll { $0.id == item.id }
             app.settingsToast.showSuccess(L10n.text("已删除"))
         })
@@ -355,75 +322,103 @@ struct CommandsAndAliasesSettingsView: View {
 
     @ViewBuilder
     private func catalogSection(_ items: [LauncherCatalogItem], kind: AliasKind) -> some View {
-        if !items.isEmpty || (!isSearching && (kind == .app || !loadingShortcuts)) {
-            Section {
-                if kind == .app && !isSearching {
-                    SettingsListAddRow(L10n.text("选择其他位置应用…"), identifier: "add-application-button") {
-                        AppHotKeyEditor.pickApplication { url in
-                            let path = SettingsPreferences.normalizedApplicationPath(url.path)
-                            // Start from an empty draft. Choosing another app must never transfer an existing key.
-                            var draft = AppHotKeyDraft(target: "", shortcut: nil)
-                            draft.target = path
-                            draft.shortcut = app.preferences.applicationHotKey(forPath: path)
-                            appHotKeyEditor = draft
-                        }
+        let waiting = kind == .app ? loadingApplications : loadingShortcuts
+        if !items.isEmpty || !isSearching {
+            LauncherCatalogSection(title: kind.title) {
+                if !isSearching {
+                    if kind == .app {
+                        DSAddActionCell(title: L10n.text("选择其他位置应用…"), checkboxColumn: true, action: pickApplication)
+                            .accessibilityIdentifier("add-application-button")
+                    } else {
+                        DSAddActionCell(title: L10n.text("添加"), checkboxColumn: true) { openShortcutEditor() }
+                            .accessibilityIdentifier("add-shortcut-button")
                     }
                 }
-                if kind == .shortcut && !isSearching {
-                    SettingsListAddRow(identifier: "add-shortcut-button") { openShortcutEditor() }
+            } content: {
+                if items.isEmpty {
+                    LauncherCatalogEmpty(message: kind == .app ? L10n.text("暂无可用应用", table: .launcher)
+                        : L10n.text("暂无快捷指令", table: .commands))
+                        .dsActivityOverlay(waiting)
+                } else {
+                    let duplicates = Set(Dictionary(grouping: items, by: \.title).filter { $0.value.count > 1 }.keys)
+                    let known = Set(shortcuts.map(\.target))
+                    LazyVStack(spacing: DSSpacing.none) {
+                        ForEach(items) { item in
+                            catalogRow(item, duplicate: duplicates.contains(item.title),
+                                missing: kind == .shortcut && loadedShortcuts && !waiting && !known.contains(item.target))
+                                .id(item.highlightID)
+                                .overlay(alignment: .bottom) {
+                                    if item.id != items.last?.id { DSDivider(inset: DSSpacing.cardRowHorizontalPadding) }
+                                }
+                        }
+                    }
+                    .transformPreference(DSRowBounds.self) { $0.removeAll() }.dsRowBoundary()
                 }
-                if items.isEmpty && kind == .shortcut { Text(L10n.text("暂无快捷指令", table: .commands)).foregroundStyle(ThemeColor.kTextSubtle) }
-                ForEach(items) { item in
-                    catalogRow(item)
-                }
-            } header: {
-                SettingsSectionTitle(kind.title)
             }
         }
     }
 
-    private func catalogRow(_ item: LauncherCatalogItem) -> some View {
-        let shortcut = item.kind == .shortcut ? CommandShortcut(app: app, panel: .shortcutAlias(item.aliasID, item.target)) : nil
-        let enabled = Binding(get: { item.enabled }, set: { item.setEnabled($0, in: &app.preferences) })
-        return SettingsCommandRow(title: item.title, editing: focusedCommand == item.id) {
-            AliasTargetIcon(kind: item.kind.rawValue, target: item.target)
-                .settingsListIcon()
-            Text(item.title).fileNameLineLimit(1).help(item.target)
-        } controls: {
-            SettingsAliasField(
-                placeholder: L10n.text("别名"), accessibilityLabel: item.title + " " + L10n.text("别名"),
-                identifier: "alias-keyword-" + item.id, initialValue: item.alias?.alias ?? "",
-                width: SettingsMetrics.aliasInputWidth, focus: $focusedCommand, focusValue: item.id
-            ) { item.saveAlias($0, in: app) }
-            if let shortcut { shortcut.recorder(app) }
-            else { applicationRecorder(path: item.target, label: item.hotKey?.label ?? "") }
-        } checkbox: {
-            Toggle(item.title, isOn: enabled)
-                .toggleStyle(SettingsCheckboxStyle())
-                .accessibilityIdentifier("alias-enabled-" + item.id)
+    private func pickApplication() {
+        AppHotKeyEditor.pickApplication { url in
+            let path = SettingsPreferences.normalizedApplicationPath(url.path)
+            var draft = AppHotKeyDraft(target: "", shortcut: nil)
+            draft.target = path
+            draft.shortcut = app.preferences.applicationHotKey(forPath: path)
+            appHotKeyEditor = draft
         }
-        .commandLinkMenu(app, url: item.kind == .shortcut ? AskyCommandLink(.shortcut, item.target).url : nil)
-        .settingsHighlightTarget("alias-" + item.aliasID.uuidString, router: app.settingsRouter)
     }
 
-    private func applicationRecorder(path: String, label: String) -> some View {
-        HotKeyRecorder(
-            label: label,
-            allowsPlainKey: false,
-            onClear: {
-                app.preferences.setApplicationHotKey(nil, forPath: path)
-            },
-            onRecordingChange: { app.onHotKeyRecordingChange?($0) }
-        ) { code, modifiers, label in
-            let result = app.shortcutCoordinator.validateHotKey(.applicationHotKey(path), code: code, modifiers: modifiers)
-            guard result == .accepted else { return result }
-            app.preferences.setApplicationHotKey(
-                LauncherActionShortcut(code: code, modifiers: modifiers, label: label),
-                forPath: path
-            )
-            return .accepted
-        }
-        .help(app.applicationHotKeyErrors[path] ?? L10n.text("快捷键"))
+    private func catalogRow(_ item: LauncherCatalogItem, duplicate: Bool, missing: Bool) -> some View {
+        let isApp = item.kind == .app
+        let shortcut: LauncherCatalogShortcut = isApp ? item.applicationShortcut(in: app) :
+            .command(CommandShortcut(app: app, panel: .shortcutAlias(item.aliasID, item.target)))
+        let visibility = Binding(get: { item.enabled }, set: { item.setEnabled($0, in: &app.preferences) })
+        let cleanup: [SettingsMoreMenuItem] = missing ? [
+            .action(L10n.text("移除", table: .systemActions), icon: "trash") {
+                removeMapping(item)
+            }
+        ] : []
+        return LauncherCatalogRow(app: app, title: item.title, detail: isApp && duplicate ? item.target : nil,
+            middleTruncate: isApp, help: item.target, icon: isApp ? .applications : .shortcuts, aliasID: "alias-keyword-" + item.id,
+            alias: item.alias?.alias ?? "", save: { item.saveAlias($0, in: app) }, shortcut: shortcut,
+            visibility: visibility, checkID: "alias-enabled-" + item.id, actions: cleanup,
+            edit: isApp || missing ? nil : { openShortcutEditor(item.target) }) {
+                AliasTargetIcon(kind: item.kind.rawValue, target: item.target)
+            }
+            .commandLinkMenu(app, url: isApp ? nil : AskyCommandLink(.shortcut, item.target).url)
+            .settingsHighlightTarget(item.highlightID, router: app.settingsRouter)
     }
 
+    private func removeMapping(_ item: LauncherCatalogItem) {
+        guard let window = dialogAnchor.view?.window else { return }
+        let alert = AppDialog.make()
+        alert.messageText = L10n.text("移除", table: .systemActions)
+        alert.informativeText = item.title
+        alert.addButton(withTitle: L10n.text("移除", table: .systemActions))
+        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+        Task {
+            guard await AppDialog.present(alert, for: window) == .alertFirstButtonReturn,
+                  !shortcuts.contains(where: { $0.target == item.target }) else { return }
+            var prefs = app.preferences
+            prefs.aliases.removeAll { $0.id == item.aliasID && $0.kind == "shortcut" && $0.target == item.target }
+            if !prefs.aliases.contains(where: { $0.kind == "shortcut" && $0.target == item.target }) {
+                prefs.hiddenShortcutNames.remove(item.target)
+            }
+            app.preferences = prefs
+        }
+    }
+
+}
+
+extension LauncherCatalogItem {
+    @MainActor func applicationShortcut(in app: AppModel) -> LauncherCatalogShortcut {
+        let path = target
+        return LauncherCatalogShortcut(label: hotKey?.label ?? "", error: app.applicationHotKeyErrors[path],
+            clear: { app.preferences.setApplicationHotKey(nil, forPath: path) }) { code, modifiers, label in
+                let result = app.shortcutCoordinator.validateHotKey(.applicationHotKey(path), code: code, modifiers: modifiers)
+                guard result == .accepted else { return result }
+                app.preferences.setApplicationHotKey(.init(code: code, modifiers: modifiers, label: label), forPath: path)
+                return .accepted
+            }
+    }
 }

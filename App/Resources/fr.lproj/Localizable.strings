@@ -1227,7 +1227,13 @@
 "筛选类型" = "Filtrer par type";
 "本地索引" = "Index local";
 "重建索引" = "Reconstruire l’index";
-"已触发索引重建" = "Reconstruction de l’index lancée";
+"正在重建" = "Reconstruction";
+"取消重建" = "Annuler la reconstruction";
+"已扫描 %d 个文件" = "%d fichiers analysés";
+"已索引 %d 个文件" = "%d fichiers indexés";
+"更新时间 %@" = "Mise à jour le %@";
+"重建中…" = "Reconstruction";
+"索引重建失败" = "Échec de la reconstruction de l’index";
 "授权完全磁盘访问以索引桌面、文稿与下载" = "Autoriser l’accès complet au disque pour indexer Bureau, Documents et Téléchargements";
 "设置与计算换算" = "Réglages et calculatrice";
 "查询、展开、创建或修改本机文本片段" = "Rechercher, développer, créer ou modifier des extraits de texte locaux";
@@ -1733,7 +1739,6 @@
 "上次同步" = "Dernière synchronisation";
 "待上传" = "Envois en attente";
 "通过 iCloud 在多台 Mac 之间自动同步所选数据" = "Synchronise automatiquement les données sélectionnées entre vos Mac via iCloud";
-"%d 项变更等待同步" = "%d modifications en attente de synchronisation";
 "立即同步" = "Synchroniser maintenant";
 "正在同步" = "Synchronisation";
 "重新检测" = "Vérifier à nouveau";
@@ -1862,3 +1867,9 @@
 "切换显隐" = "Afficher ou masquer";
 "始终唤出窗口" = "Toujours afficher";
 "选择其他位置应用…" = "Choisir une app à un autre emplacement";
+"添加排除应用" = "Ajouter une app exclue";
+"启用文件搜索" = "Activer la recherche de fichiers";
+"启用终端" = "Activer le terminal";
+"连接失败，无法加载工具" = "Échec de la connexion. Impossible de charger les outils";
+"清除筛选" = "Effacer les filtres";
+"暂无项目" = "Aucun élément";

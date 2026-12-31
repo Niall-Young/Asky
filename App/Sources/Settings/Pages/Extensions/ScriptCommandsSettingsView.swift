@@ -7,33 +7,28 @@ import UniformTypeIdentifiers
 
 struct ScriptCommandsSettingsView: View {
     @Bindable var app: AppModel
+    @State private var importing = false
     @State private var anchor = AppDialogWeakViewBox()
-    @FocusState private var focused: String?
 
     var body: some View {
-        SettingsPageScaffold(tab: .scriptCommands) {
-            SettingsForm {
-                SettingsSection(L10n.text("指令与快捷键")) {
-                    ForEach(AppModel.scriptCommandIDs, id: \.self) { id in
-                        LauncherSearchCommandRow(app: app, commandID: id, focus: $focused)
-                            .settingsHighlightID("command-" + id)
-                    }
-                }
-                Section {
-                    SettingsListAddRow(L10n.text("新建快捷脚本"), identifier: "script-create") {
-                        app.openScriptEditor()
-                    }
+        let ids = AppModel.scriptCommandIDs
+        let chords = ids.map { CommandShortcut.launcher(app, commandID: $0).label }
+            + app.preferences.scriptHotKeys.values.map(\.label)
+        LauncherCatalogPage(tab: .scriptCommands, router: app.settingsRouter, chords: chords) {
+            LauncherCatalogCommands(app: app, ids: ids, followsHero: true)
+            LauncherCatalogSection(title: L10n.text("快捷脚本")) {
+                DSAddActionCell(title: L10n.text("新建快捷脚本")) { app.openScriptEditor() }
+                    .accessibilityIdentifier("script-create")
                     .settingsHighlightTarget("script-create", router: app.settingsRouter)
-                    SettingsListAddRow(L10n.text("导入脚本…"), symbol: "arrow.down.to.line", identifier: "script-import", action: selectFile)
-                        .settingsHighlightTarget("script-import", router: app.settingsRouter)
-                }
-                if !app.scriptCommands.isEmpty {
-                    Section {
-                        ForEach(app.scriptCommands) { item in row(item) }
-                    }
+                DSAddActionCell(title: L10n.text("导入脚本…"), icon: "arrow.down.to.line", loading: importing, action: selectFile)
+                    .accessibilityIdentifier("script-import")
+                    .settingsHighlightTarget("script-import", router: app.settingsRouter)
+            } content: {
+                if app.scriptCommands.isEmpty { LauncherCatalogEmpty(message: L10n.text("暂无快捷脚本"), symbol: .scripts) }
+                LazyVStack(spacing: DSSpacing.none) {
+                    ForEach(app.scriptCommands) { item in row(item) }
                 }
             }
-            .lazyCommandSections(router: app.settingsRouter, lazyRows: true)
         }
         .background(AppDialogViewReader(box: anchor))
     }
@@ -42,23 +37,18 @@ struct ScriptCommandsSettingsView: View {
         let id = item.id.uuidString
         let shortcut = CommandShortcut(app: app, panel: .script(item.id))
         let record = SettingsRecordActions(edit: { app.openScriptEditor(editing: item) },
-                                           delete: { confirmDelete(item) })
-        return SettingsCommandRow(title: item.title, record: record, editing: focused == id) {
-            SettingsListGlyph(symbol: ScriptLauncherDomain.listGlyph)
-            Text(item.title)
-                .settingsRowTitle()
-                .font(.system(size: SettingsMetrics.rowTitleSize))
-                .foregroundStyle(ThemeColor.kText)
-                .lineLimit(1)
-        } controls: {
-            SettingsAliasField(placeholder: L10n.text("别名"), accessibilityLabel: item.title + " " + L10n.text("别名"),
-                                 identifier: "script-alias-" + id, initialValue: app.preferences.scriptAlias(for: id) ?? "",
-                                 width: SettingsMetrics.aliasInputWidth, focus: $focused, focusValue: id) {
-                app.commandCoordinator.saveAlias($0, for: .script(id))
+                                           enabled: app.recordEnabled(.script(item.id)), delete: { confirmDelete(item) })
+        return LauncherCatalogRow(app: app, title: item.title, detail: item.workingDirectory, middleTruncate: true,
+            help: item.workingDirectory ?? item.title, icon: .scriptSearch, aliasLabel: L10n.text("别名"),
+            aliasID: "script-alias-" + id,
+            alias: app.preferences.scriptAlias(for: id) ?? "", save: {
+                guard app.scriptCommands.contains(where: { $0.id == item.id }) else { return .success("") }
+                return app.commandCoordinator.saveAlias($0, for: .script(id))
+            }, shortcut: .command(shortcut), record: record) {
+                DSCellGlyph(symbol: ScriptLauncherDomain.listGlyph, size: LauncherIconTile.size)
+                    .foregroundStyle(DSColor.Icon.secondary)
             }
-            shortcut.recorder(app)
-        }
-        .settingsHighlightTarget("script-" + id, router: app.settingsRouter)
+            .settingsHighlightTarget("script-" + id, router: app.settingsRouter)
     }
 
     private func selectFile() {
@@ -67,7 +57,10 @@ struct ScriptCommandsSettingsView: View {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.beginSettingsSelection { url in
+            guard !importing else { return }
+            importing = true
             Task {
+                defer { importing = false }
                 do {
                     let item = try await Task.detached(priority: .userInitiated) { try ScriptCommand.importing(url) }.value
                     try app.scriptStore.upsert(item)
@@ -89,6 +82,7 @@ struct ScriptCommandsSettingsView: View {
                   app.scriptCommands.contains(item) else { return }
             do {
                 try app.scriptStore.delete(id: item.id)
+                app.preferences.disabledRecords.remove(.script(item.id))
                 app.preferences.scriptAliases[item.id.uuidString] = nil
                 app.preferences.scriptHotKeys[item.id.uuidString] = nil
                 app.reloadScriptCommands()

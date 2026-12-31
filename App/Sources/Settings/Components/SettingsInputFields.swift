@@ -50,20 +50,6 @@ private struct SettingsFieldRow<Control: View>: View {
     }
 }
 
-struct SettingsTextField: View {
-    let title: String
-    @Binding var text: String
-    var prompt: Text? = nil
-    init(_ title: String, text: Binding<String>, prompt: Text? = nil) {
-        self.title = title; _text = text; self.prompt = prompt
-    }
-    var body: some View {
-        SettingsFieldRow(title: title) {
-            SettingsInputField(title, text: $text, prompt: prompt)
-        }
-    }
-}
-
 /// The actual Settings input, reusable without its labeled-row layout or fixed column width.
 struct SettingsInputField: View {
     let title: String

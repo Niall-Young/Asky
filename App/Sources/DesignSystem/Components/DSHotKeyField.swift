@@ -45,7 +45,6 @@ struct DSKeycaps: View {
                             .foregroundStyle(DSColor.Text.primary)
                     } else {
                         DSLabel(key).dsTextStyle(.kbd).fixedSize()
-                            .scaleEffect(square ? 1.06 : 1)
                             .padding(.horizontal, square ? DSSpacing.none : DSSpacing.keyInset)
                     }
                 }
@@ -61,6 +60,60 @@ struct DSKeycaps: View {
     }
 }
 
+private struct DSAliasHover: ViewModifier {
+    let editing: Bool
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+
+    func body(content: Content) -> some View {
+        content.contentShape(Rectangle())
+            .background(enabled && hovered && !editing ? DSColor.Interaction.hover : DSColor.Border.none,
+                        in: DSRadius.shape(DSRadius.sm))
+            .onHover { hovered = $0 }
+    }
+}
+
+extension View {
+    func dsAliasHover(editing: Bool) -> some View { modifier(DSAliasHover(editing: editing)) }
+}
+
+/// The recorder overlays the same value bounds whether the pointer is inside or outside.
+struct DSShortcutValue: View {
+    let label: String
+    let placeholder: String
+    let hasDefault: Bool
+    let hovered: Bool
+
+    static func cardText(_ label: String) -> String {
+        HotKeyRecorderField.keyCaps(for: label).joined(separator: " ")
+    }
+
+    static func cardWidth(_ label: String) -> CGFloat {
+        let value = cardText(label) as NSString
+        return ceil(value.size(withAttributes: [.font: DSTypography.Token.body.font]).width) + 2 * DSSpacing.sm
+    }
+
+    var body: some View {
+        // Keep the AppKit recorder attached when its value switches between text and keycaps.
+        HStack(spacing: DSSpacing.none) {
+            if label.isEmpty {
+                DSLabel(placeholder).dsTextStyle(.body, color: DSColor.Text.placeholder).lineLimit(1)
+            } else if hasDefault {
+                DSLabel(Self.cardText(label)).dsTextStyle(.body).fixedSize()
+            } else {
+                DSKeycaps(shortcut: label)
+            }
+        }
+        .padding(.leading, hasDefault ? DSSpacing.sm : DSSpacing.xs)
+        .padding(.trailing, hasDefault ? DSSpacing.sm : DSSpacing.none)
+        .frame(maxWidth: hasDefault ? nil : .infinity, alignment: .leading)
+        .frame(height: DSSizing.shortcutHeight)
+        .background(hasDefault ? DSColor.Surface.controlFill : DSColor.Border.none, in: DSRadius.shape(DSRadius.sm))
+        .background(hovered ? DSColor.Interaction.hover : DSColor.Border.none, in: DSRadius.shape(DSRadius.sm))
+        .accessibilityHidden(true)
+    }
+}
+
 private final class DSRecorderReference {
     weak var field: HotKeyRecorderField?
 }
@@ -71,16 +124,18 @@ struct DSHotKeyField: View {
     var title = "Hotkey"
     var icon: LauncherFunctionIcon.Kind = .shortcuts
     var previewHover = false
+    var defaultValue: String?
     var reset: (() -> Void)?
     var apply: ((UInt32, UInt32, String) -> HotKeyApplyResult)?
     @State private var recording = false
     @State private var hovered = false
     @State private var clearHovered = false
+    @Environment(\.dsCommandDimmed) private var rowDimmed
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dsGlassOverride) private var glassOverride
 
-    private var reveal: Bool { (hovered || previewHover) && enabled && !value.isEmpty }
+    private var reveal: Bool { reset == nil && (hovered || previewHover) && enabled && !value.isEmpty }
 
     private func clear() {
         recorder.field?.cancelRecording()
@@ -105,21 +160,9 @@ struct DSHotKeyField: View {
 
     var body: some View {
         HStack(spacing: DSSpacing.accessoryGap) {
-            ZStack(alignment: .leading) {
-                if value.isEmpty {
-                    DSLabel("Add Hotkey").dsTextStyle(.body, color: DSColor.Text.quaternary).lineLimit(1)
-                } else {
-                    DSKeycaps(shortcut: value)
-                }
-            }
-            .padding(.leading, DSSpacing.xs)
-            .frame(minWidth: max(DSSizing.shortcutColumn, DSKeycaps.width(for: value) + DSSizing.shortcutAccessory),
-                   maxWidth: reset == nil ? .infinity : nil, alignment: .leading)
-            .frame(height: DSSizing.shortcutHeight)
-            .background {
-                if reveal { DSRadius.shape(DSRadius.md).fill(DSColor.Surface.tag) }
-            }
-            .accessibilityHidden(true)
+            DSShortcutValue(label: value, placeholder: "Add Hotkey", hasDefault: reset != nil,
+                            hovered: enabled && (hovered || previewHover))
+                .frame(minWidth: reset == nil ? max(DSSizing.shortcutColumn, DSKeycaps.width(for: value) + DSSizing.shortcutAccessory) : nil)
             .overlay { if enabled { recorderControl } }
             .onChange(of: glassOverride) { _, _ in recorder.field?.cancelRecording() }
             .onChange(of: scheme) { _, _ in recorder.field?.cancelRecording() }
@@ -144,8 +187,8 @@ struct DSHotKeyField: View {
             .contentShape(Rectangle())
             .dsMetrics()
             if let reset {
-                DSButton(title: L10n.text("重置"), style: .iconOnly, icon: "arrow.counterclockwise", action: reset)
+                DSResetButton(action: reset).disabled(value == defaultValue)
             }
-        }.opacity(enabled ? 1 : DSColor.Interaction.disabledOpacity)
+        }.opacity(enabled || rowDimmed ? 1 : DSColor.Interaction.disabledOpacity)
     }
 }

@@ -61,9 +61,26 @@ struct SettingsView: View {
             case .general:
                 GeneralSettingsView(app: app)
             case .search, .calculator, .clipboard, .terminal, .extensions, .shortcuts,
-                 .windows, .snippets, .notepad, .calendar, .contacts, .chrome, .colorPicker, .screenshot, .systemActions, .systemSettings, .commands, .apps, .builtIn, .quicklinks, .scriptCommands, .shortcutAliases:
+                 .windows, .snippets, .notepad, .calendar, .contacts, .chrome, .colorPicker, .screenshot, .systemActions, .systemSettings, .apps, .builtIn, .quicklinks, .scriptCommands, .shortcutAliases:
                 SettingsFeatureStack(app: app, tab: tab)
                     .id(tab)
+            case .commands:
+                // Retain the raw ID for existing backups, hotkeys and asky://settings/commands.
+                SettingsFeatureStack(app: app, tab: .shortcuts)
+                    .task(id: app.settingsRouter.pendingCommandEditToken) {
+                        let router = app.settingsRouter
+                        guard router.selectedTab == .commands else { return }
+                        let edit = router.pendingCommandEditID
+                        let id = edit ?? router.highlightTargetID.flatMap {
+                            $0.hasPrefix("command-") ? String($0.dropFirst("command-".count)) : nil
+                        }
+                        router.navigate(to: id.flatMap(CommandsAndAliasesExtensionDescriptor.destination)
+                            ?? .tab(.shortcuts))
+                        if let edit, router.selectedTab != .shortcuts {
+                            router.pendingCommandEditID = edit
+                            router.pendingCommandEditToken = UUID()
+                        }
+                    }
             case .quickActions:
                 QuickActionsSettingsView(app: app)
             case .settingsPages:
@@ -76,7 +93,9 @@ struct SettingsView: View {
                 AgentSettingsView(app: app)
             case .aiCapabilities:
                 AICapabilitiesSettingsView(app: app)
-            case .dataAndMCP, .mcp:
+            case .dataAndMCP:
+                DataSourcesSettingsView(app: app)
+            case .mcp:
                 DataAndMCPSettingsView(app: app)
                     .id(tab)
             case .usage:

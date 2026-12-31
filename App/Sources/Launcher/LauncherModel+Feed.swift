@@ -128,7 +128,7 @@ extension LauncherModel {
             limit: Self.defaultExpandedSuggestedLimit * 2,
             excludingPinned: true
         )
-        if app.preferences.showFilesInRootSearch {
+        if app.preferences.includesRootFiles {
             checkUsageFiles(pinnedRecords + suggestedRecords)
         }
         var suggestedCount = 0
@@ -143,7 +143,7 @@ extension LauncherModel {
         }
 
         // 3. Recently modified working files from the warm local index cache (sub-millisecond, TTL-cached).
-        if app.preferences.showFilesInRootSearch,
+        if app.preferences.includesRootFiles,
            let recentFiles = files.cachedRecentFiles(limit: Self.defaultExpandedRecentFileLimit * 2, type: .file) {
             var recentCount = 0
             for file in recentFiles {
@@ -200,7 +200,7 @@ extension LauncherModel {
         case .app:
             return apps.cachedAppResult(forPath: record.targetID)
         case .file:
-            guard app.preferences.showFilesInRootSearch,
+            guard app.preferences.includesRootFiles,
                   fileAvailability[record.targetID] == true else { return nil }
             let url = URL(filePath: record.targetID, directoryHint: .notDirectory)
             let parent = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath

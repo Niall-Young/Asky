@@ -61,16 +61,15 @@ struct MCPClientArtwork: Equatable, Sendable {
 private struct MCPConnectionTile<Content: View>: View {
     let size: CGFloat
     @ViewBuilder let content: Content
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let tile = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+        let tile = DSRadius.shape(DSRadius.xxl)
         content
             .frame(width: size, height: size)
-            .background(SolidWindowPalette.cardBackground(scheme))
+            .background(DSColor.Surface.card)
             .clipShape(tile)
-            .overlay(tile.strokeBorder(SettingsPalette.separator(scheme), lineWidth: 1 / scale))
+            .overlay(tile.strokeBorder(DSColor.Border.divider, lineWidth: DSBorderWidth.regular / scale))
     }
 }
 
@@ -79,7 +78,7 @@ struct MCPClientIcon: View {
     var appPath: String?
     var bundleIdentifier: String?
     @State private var image: NSImage?
-    var size: CGFloat = SettingsMetrics.listIconSize
+    var size: CGFloat = DSSizing.cellIconSize
     @Environment(\.mcpApplicationPaths) private var paths
 
     var body: some View {
@@ -89,7 +88,7 @@ struct MCPClientIcon: View {
             path: appPath ?? (bundleIdentifier == nil ? paths[appName.lowercased()] : nil),
             bundleIdentifier: bundleIdentifier
         )
-        let isListIcon = size == SettingsMetrics.listIconSize
+        let isListIcon = size == DSSizing.cellIconSize
         Group {
             if isListIcon {
                 icon(preset, name: appName, compact: true)
@@ -122,19 +121,17 @@ struct MCPClientIcon: View {
             ModelProviderIcon(image: image, size: size * 1.25)
         } else if let preset, let icon = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
             if compact {
-                ModelProviderIcon(image: icon, size: size).foregroundStyle(ThemeColor.kIconSubtle)
+                ModelProviderIcon(image: icon, size: size).foregroundStyle(DSColor.Icon.secondary)
             } else {
                 ModelProviderIcon(image: icon, size: size * 0.68)
             }
         } else {
-            Text(verbatim: name.prefix(1).uppercased())
-                .font(.system(size: size * 0.56, weight: .semibold, design: .rounded))
-                .foregroundStyle(ThemeColor.kTextSubtle)
+            DSLabel(name.prefix(1).uppercased())
+                .dsTextStyle(compact ? .caption : .heroTitle, color: DSColor.Text.secondary)
                 .frame(width: size, height: size)
                 .background {
                     if compact {
-                        RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-                            .fill(ThemeColor.kInteractionHover)
+                        DSRadius.shape(DSRadius.xs).fill(DSColor.Interaction.hover)
                     }
                 }
         }
@@ -148,18 +145,18 @@ private struct MCPConnectionHero: View {
     let subtitle: String
 
     var body: some View {
-        VStack(spacing: SettingsMetrics.sectionSpacing) {
+        VStack(spacing: DSSpacing.sectionGap) {
             HStack(spacing: 16) {
                 MCPConnectionTile(size: Self.iconSize) {
                     Image("AskyLauncherMark")
                         .resizable()
                         .frame(width: Self.iconSize * 0.74, height: Self.iconSize * 0.74)
-                        .foregroundStyle(ThemeColor.kText)
+                        .foregroundStyle(DSColor.Text.primary)
                 }
                 HStack(spacing: 6) {
                     ForEach(0..<3, id: \.self) { _ in
-                        Circle()
-                            .fill(listening && instance.enabled ? ThemeColor.kTextPositive : ThemeColor.kTextSubtlest)
+                        DSRadius.shape(DSRadius.xs)
+                            .fill(listening && instance.enabled ? DSColor.Text.success : DSColor.Text.tertiary)
                             .frame(width: 5, height: 5)
                     }
                 }
@@ -169,15 +166,10 @@ private struct MCPConnectionHero: View {
             .accessibilityHidden(true)
             .padding(.top, 6)
             VStack(spacing: 10) {
-                Text(instance.name)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(ThemeColor.kText)
+                DSLabel(instance.name).dsTextStyle(.heroTitle)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(subtitle)
-                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                    .foregroundStyle(SettingsTextStyle.helper)
-                    .multilineTextAlignment(.center)
+                DSLabel(subtitle).dsTextStyle(.caption, color: DSColor.Text.secondary, alignment: .center)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -190,14 +182,9 @@ private struct MCPWritePermissionRow: View {
     @Binding var allowWrite: Bool
 
     var body: some View {
-        SettingsCardRow {
-            Toggle(isOn: $allowWrite) {
-                SettingsRowLabel(
-                    title: NSLocalizedString("允许写操作", comment: ""),
-                    subtitle: NSLocalizedString("关闭时仅可读取；开启后每次写入都会先请你确认", comment: "")
-                )
-            }
-            .toggleStyle(.settingsSwitch)
+        let title = L10n.text("允许写操作")
+        DSCell(title: title, subtitle: L10n.text("关闭时仅可读取；开启后每次写入都会先请你确认")) {
+            DSSwitch(title: title, isOn: $allowWrite)
         }
     }
 }
@@ -249,12 +236,17 @@ struct MCPConnectClientDialog: View {
             if let (instance, credential) = handoff {
                 MCPCredentialHandoffView(app: app, instance: instance, credential: credential, close: close)
             } else {
-                VStack(alignment: .leading, spacing: SettingsMetrics.contentTopSpacing) {
-                    SettingsDialogHeader(title: NSLocalizedString("连接应用", comment: ""), close: close)
-                    SettingsSegmentedControl(selection: $mode, options: [
+                DSSettingsDialogTemplate(
+                    title: L10n.text("连接应用"),
+                    width: SettingsMetrics.dialogWidthStandard,
+                    primaryTitle: mode == .custom ? L10n.text("创建") : nil,
+                    primaryDisabled: name.isEmpty, primaryAction: create,
+                    cancelTitle: L10n.text("取消"), close: close
+                ) {
+                    DSSegmentedControl(selection: $mode, options: [
                         (.presets, NSLocalizedString("常用应用", comment: "")),
                         (.custom, NSLocalizedString("自定义应用", comment: ""))
-                    ], accessibilityLabel: NSLocalizedString("连接应用", comment: ""))
+                    ]).accessibilityLabel(L10n.text("连接应用"))
                     // Keep the preset list as the sizing reference without mounting an inactive text field.
                     ZStack(alignment: .topLeading) {
                         VStack(alignment: .leading, spacing: 10) {
@@ -270,14 +262,6 @@ struct MCPConnectClientDialog: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 description(NSLocalizedString("为任意支持 MCP 的外部 Agent 生成独立凭据与配置", comment: ""))
                                 custom
-                                Spacer(minLength: 6)
-                                SettingsDialogActions(
-                                    primaryTitle: NSLocalizedString("创建", comment: ""),
-                                    primaryDisabled: name.isEmpty,
-                                    primaryAction: create,
-                                    cancelTitle: NSLocalizedString("取消", comment: ""),
-                                    cancelAction: close
-                                )
                             }
                         }
                     }
@@ -285,37 +269,30 @@ struct MCPConnectClientDialog: View {
                 }
             }
         }
-        .settingsDialogSurface(width: SettingsMetrics.dialogWidthStandard)
-        .onExitCommand(perform: close)
     }
 
     private func description(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-            .foregroundStyle(SettingsTextStyle.helper)
+        DSLabel(text).dsTextStyle(.caption, color: DSColor.Text.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     private var presets: some View {
-        SettingsDialogCard {
+        DSFormCardBlock {
             ForEach(MCPClientPreset.allCases) { preset in
                 let connected = isConnected(preset.displayName)
                 let action = connected ? NSLocalizedString("重新连接", comment: "") : NSLocalizedString("连接", comment: "")
-                if preset != MCPClientPreset.allCases.first { SettingsCardDivider() }
-                HStack(spacing: SettingsMetrics.listIconSpacing) {
-                    SettingsIconLabel {
-                        MCPClientIcon(name: preset.displayName)
-                        Text(preset.displayName).settingsRowTitle()
-                    }
+                HStack(spacing: DSSizing.cellIconSpacing) {
+                    MCPClientIcon(name: preset.displayName)
+                    DSLabel(preset.displayName).dsTextStyle(.cellTitle)
                     if connected {
-                        SettingsStatusBadge(title: NSLocalizedString("已连接", comment: ""), tone: .positive)
+                        DSTag(title: L10n.text("已连接"), tone: .success)
                             .fixedSize()
                     }
                     Spacer(minLength: 0)
-                    SettingsButton(action) { onConnectPreset(preset) }
+                    DSButton(title: action) { onConnectPreset(preset) }
                         .accessibilityLabel(action + " " + preset.displayName)
                 }
-                .settingsCardRow()
+                .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
                 .help(preset.displayConfigPath)
             }
         }
@@ -343,35 +320,22 @@ struct MCPConnectClientDialog: View {
     }
 
     private var custom: some View {
-        SettingsDialogCard {
-            SettingsCardRow {
-                LabeledContent(NSLocalizedString("应用程序", comment: "")) {
-                    SettingsFilePicker(
-                        value: draft.application?.displayName,
-                        helpText: draft.application?.path,
-                        emptyButtonTitle: L10n.text("选择应用…", table: .commands) + "…",
-                        changeButtonTitle: L10n.text("更换…") + "…",
-                        onChoose: chooseApplication
-                    ) {
-                        if let app = draft.application {
-                            MCPClientIcon(name: app.displayName, appPath: app.path, bundleIdentifier: app.bundleIdentifier)
-                        }
+        DSFormCardBlock {
+            DSCell(title: L10n.text("应用程序")) {
+                HStack(spacing: DSSpacing.sm) {
+                    if let app = draft.application {
+                        MCPClientIcon(name: app.displayName, appPath: app.path, bundleIdentifier: app.bundleIdentifier)
+                        DSLabel(app.displayName).dsTextStyle(.body).fileNameLineLimit(1).help(app.path)
                     }
+                    DSButton(title: draft.application == nil ? L10n.text("选择应用…", table: .commands) : L10n.text("更换…"),
+                             action: chooseApplication).fixedSize()
                 }
             }
-            SettingsCardDivider()
-            SettingsCardRow {
-                SettingsTextField(
-                    NSLocalizedString("连接名称", comment: ""), text: $draft.name,
-                    prompt: Text(NSLocalizedString("例如 asky-windsurf", comment: ""))
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                )
-                .focused($nameFocused)
-                .task { nameFocused = true }
-                .onSubmit(create)
+            DSCell(title: L10n.text("连接名称")) {
+                DSInput(text: $draft.name, placeholder: L10n.text("例如 asky-windsurf"), submit: create)
+                    .frame(width: SettingsMetrics.standardInputWidth)
+                    .focused($nameFocused).task { nameFocused = true }
             }
-            SettingsCardDivider()
             MCPWritePermissionRow(allowWrite: $allowWrite)
         }
     }
@@ -420,7 +384,7 @@ private struct MCPCredentialHandoffView: View {
     private var maskedCredential: String { "••••••••" + credential.suffix(6) }
 
     // Size all three formats from the longest one, including preset-specific JSON properties.
-    private let lineHeight: CGFloat = 17
+    private let lineHeight = DSTypography.Token.monoCode.lineHeight
     private var previewHeight: CGFloat {
         let json = snippet(.json, credential: maskedCredential)
         return CGFloat(json.split(separator: "\n", omittingEmptySubsequences: false).count) * lineHeight + 24
@@ -440,43 +404,38 @@ private struct MCPCredentialHandoffView: View {
                     .frame(height: lineHeight)
             }
         }
-        .font(.system(size: 12, design: .monospaced))
-        .foregroundStyle(ThemeColor.kText)
+        .font(Font(DSTypography.Token.monoCode.font))
+        .foregroundStyle(DSColor.Text.primary)
         .textSelection(.disabled)
-        .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     var body: some View {
-        VStack(spacing: SettingsMetrics.contentTopSpacing) {
+        DSSettingsDialogTemplate(title: "", width: SettingsMetrics.dialogWidthStandard,
+                                 primaryTitle: L10n.text("完成"), primaryAction: close, close: close) {
             MCPConnectionHero(
                 instance: instance, listening: app.isMCPListening,
                 subtitle: regenerated
                     ? NSLocalizedString("旧凭据已失效，请在关闭前复制新配置", comment: "")
                     : NSLocalizedString("请在关闭前复制配置，粘贴到目标应用的 MCP 设置中", comment: "")
             )
-            .overlay(alignment: .topTrailing) { SettingsDialogHeader(title: "", close: close) }
             VStack(spacing: 12) {
                 HStack {
-                    SettingsSegmentedControl(selection: $format, options: [
+                    DSSegmentedControl(selection: $format, options: [
                         (.json, "JSON"), (.fields, NSLocalizedString("字段", comment: "")), (.toml, "TOML")
-                    ], accessibilityLabel: NSLocalizedString("配置格式", comment: ""))
+                    ]).accessibilityLabel(L10n.text("配置格式"))
                     Spacer()
                     if format != .fields {
                         let copied = copiedTarget == .snippet(format)
-                        SettingsButton(
-                            copied ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制配置", comment: ""),
-                            systemImage: copied ? "checkmark" : "copy"
-                        ) { copy(snippet(format, credential: credential), to: .snippet(format)) }
+                        DSButton(title: copied ? L10n.text("已复制") : L10n.text("复制配置")) { copy(snippet(format, credential: credential), to: .snippet(format)) }
                     }
                 }
-                SettingsDialogCard {
+                DSFormCardBlock {
                     if format == .fields {
                         field(.command, NSLocalizedString("命令路径", comment: ""), value: AppModel.bridgeExecutablePath)
-                        SettingsCardDivider()
                         field(.environment, NSLocalizedString("环境变量", comment: ""), value: MCPClientConnector.credentialEnvKey)
-                        SettingsCardDivider()
                         field(.credential, NSLocalizedString("凭据", comment: ""), value: credential)
                     } else {
                         codePreview
@@ -485,9 +444,6 @@ private struct MCPCredentialHandoffView: View {
                 // Reserve the same space across tabs without stretching the three field rows.
                 .frame(height: previewHeight, alignment: .top)
             }
-            SettingsButton(NSLocalizedString("完成", comment: ""), isProminent: true, action: close)
-                .keyboardShortcut(.defaultAction)
-                .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .task(id: copyID) {
             guard copyID != nil else { return }
@@ -498,23 +454,17 @@ private struct MCPCredentialHandoffView: View {
 
     private func field(_ key: FieldKey, _ title: String, value: String) -> some View {
         let target = CopyTarget.field(key)
-        return SettingsCardRow {
-            HStack(spacing: SettingsMetrics.rowSpacing) {
-                Text(title).fixedSize()
-                Text(verbatim: key == .credential ? maskedCredential : value)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                SettingsIconButton(systemImage: copiedTarget == target ? "checkmark" : "copy") {
-                    copy(value, to: target)
-                }
-                .accessibilityLabel(NSLocalizedString("复制", comment: "") + " " + title)
-                .help(NSLocalizedString("复制", comment: ""))
-                .settingsTrailingIcon()
+        return HStack(spacing: DSSpacing.sm) {
+            DSLabel(title).dsTextStyle(.cellTitle).fixedSize()
+            DSLabel(key == .credential ? maskedCredential : value)
+                .dsTextStyle(.monoCode, color: DSColor.Text.secondary)
+                .fileNameLineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
+            DSButton(title: L10n.text("复制") + " " + title, style: .iconOnly,
+                     icon: copiedTarget == target ? "checkmark" : "copy") {
+                copy(value, to: target)
             }
         }
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
     }
 
     private func copy(_ value: String, to target: CopyTarget) {
@@ -552,30 +502,29 @@ struct MCPConnectedAppDetailDialog: View {
             if let credential {
                 MCPCredentialHandoffView(app: app, instance: instance, credential: credential, regenerated: true, close: close)
             } else {
-                // Leave room for the dialog surface padding and a margin above and below the card.
-                let limit = max(0, availableHeight - 80)
-                ViewThatFits(in: .vertical) {
-                    VStack(spacing: SettingsMetrics.contentTopSpacing) {
-                        header
-                        detailCards
+                DSSettingsDialogTemplate(title: "", width: SettingsMetrics.dialogWidthStandard,
+                                         cancelTitle: L10n.text("关闭"), close: close) {
+                    let limit = max(0, availableHeight - 128)
+                    ViewThatFits(in: .vertical) {
+                        VStack(spacing: DSSpacing.md) {
+                            header
+                            detailCards
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        VStack(spacing: DSSpacing.md) {
+                            header
+                            AskyScrollView { detailCards }
+                        }
+                        .frame(idealHeight: limit, maxHeight: limit)
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                    VStack(spacing: SettingsMetrics.contentTopSpacing) {
-                        header
-                        AskyScrollView { detailCards }
-                    }
-                    .frame(idealHeight: limit, maxHeight: limit)
+                    .frame(maxHeight: limit)
                 }
-                .frame(maxHeight: limit)
             }
         }
-        .settingsDialogSurface(width: SettingsMetrics.dialogWidthStandard)
-        .onExitCommand(perform: close)
     }
 
     private var header: some View {
         MCPConnectionHero(instance: instance, listening: app.isMCPListening, subtitle: subtitle)
-            .overlay(alignment: .topTrailing) { SettingsDialogHeader(title: "", close: close) }
     }
 
     private var subtitle: String {
@@ -585,8 +534,8 @@ struct MCPConnectedAppDetailDialog: View {
     }
 
     private var detailCards: some View {
-        VStack(alignment: .leading, spacing: SettingsMetrics.contentTopSpacing) {
-            SettingsDialogCard {
+        VStack(alignment: .leading, spacing: DSSpacing.md) {
+            DSFormCardBlock {
                 MCPWritePermissionRow(allowWrite: $allowWrite)
                 if MCPClientPreset.match(instanceName: instance.name) != nil {
                     actionRow(L10n.text("客户端配置"), button: L10n.text("重新写入配置"), action: onRewrite)
@@ -596,29 +545,17 @@ struct MCPConnectedAppDetailDialog: View {
             }
             let prompts = examples
             if !prompts.isEmpty {
-                VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
-                    SettingsSectionTitle(NSLocalizedString("试试这样用", comment: ""))
-                        .padding(.leading, SettingsMetrics.rowHorizontalPadding)
-                    SettingsDialogCard {
-                        ForEach(Array(prompts.enumerated()), id: \.offset) { index, prompt in
-                            if index > 0 { SettingsCardDivider() }
-                            MCPExampleRow(prompt: prompt, toast: app.settingsToast)
-                        }
+                DSFormCardBlock(heading: L10n.text("试试这样用")) {
+                    ForEach(prompts, id: \.self) { prompt in
+                        MCPExampleRow(prompt: prompt, toast: app.settingsToast)
                     }
                 }
             }
         }
     }
 
-    @ViewBuilder private func actionRow(_ title: String, button: String,
-                                        action: @escaping () -> Void) -> some View {
-        SettingsCardDivider()
-        SettingsCardRow {
-            LabeledContent(title) {
-                SettingsButton(button, action: action)
-            }
-            .labeledContentStyle(SettingsLabelStyle())
-        }
+    private func actionRow(_ title: String, button: String, action: @escaping () -> Void) -> some View {
+        DSCell(title: title) { DSButton(title: button, action: action) }
     }
 
     private var examples: [String] {
@@ -649,13 +586,13 @@ private struct MCPExampleRow: View {
                 toast.showError(NSLocalizedString("复制失败，请重试", comment: ""))
             }
         } label: {
-            HStack(spacing: SettingsMetrics.rowSpacing) {
-                Text(String(format: NSLocalizedString("“%@”", comment: ""), prompt))
+            HStack(spacing: DSSpacing.sm) {
+                DSLabel(L10n.format("“%@”", prompt)).dsTextStyle(.body)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                SettingsListGlyph(symbol: "copy")
+                Image(mingCute: "copy", size: DSSizing.glyph).foregroundStyle(DSColor.Icon.secondary)
             }
-            .settingsCardRow()
+            .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).frame(minHeight: DSSizing.cellSingleHeight).dsRowBoundary()
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)

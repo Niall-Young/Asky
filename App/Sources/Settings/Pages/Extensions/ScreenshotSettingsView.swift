@@ -1,7 +1,6 @@
 import AppKit
 import ScreenshotCore
 import SwiftUI
-import Theme
 import ToolService
 
 struct ScreenshotExtensionDescriptor: SettingsExtensionDescriptor {
@@ -78,95 +77,92 @@ struct ScreenshotSettingsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold(tab: .screenshot) {
-            SettingsForm {
-                Section {
-                    Toggle(L10n.text("启用"), isOn: $app.preferences.screenshotEnabled)
+        let ids = ScreenshotCommand.allCommandIDs
+        LauncherCatalogPage(app: app, tab: .screenshot, commands: ids) {
+            DSFormCardBlock {
+                FeatureSwitchRow(title: L10n.text("启用"), isOn: $app.preferences.screenshotEnabled)
 
-                    if active {
-                        FeaturePermissionRow(permission: .screenRecording, toast: app.settingsToast)
-                    }
+                if active {
+                    FeaturePermissionCell(permission: .screenRecording, toast: app.settingsToast)
+                }
+            }
+
+            DSFormCardBlock(heading: L10n.text("保存与导出")) {
+                DSCell(title: L10n.text("导出格式")) {
+                    DSSelect(
+                        selection: $app.preferences.screenshotExportFormat,
+                        options: ScreenshotExportFormat.allCases.map { ($0, $0.displayName) }
+                    )
+                    .fixedSize()
+                }
+                .settingsHighlightTarget("screenshot-format", router: app.settingsRouter)
+
+                DSCell(title: L10n.text("完成后默认动作")) {
+                    DSSelect(
+                        selection: $app.preferences.screenshotDefaultAction,
+                        options: defaultActionOptions
+                    )
+                    .fixedSize()
                 }
 
-                SettingsSection(L10n.text("保存与导出"), rowsEnabled: active) {
-                    LabeledContent(L10n.text("导出格式")) {
-                        SettingsChoice(
-                            selection: $app.preferences.screenshotExportFormat,
-                            options: ScreenshotExportFormat.allCases.map { ($0, $0.displayName) }
+                DSCell(title: L10n.text("保存位置")) {
+                    let directory = app.preferences.resolvedScreenshotSaveDirectory
+                    FeatureDirectoryField(title: L10n.text("保存位置"), value: PathInputMode.display(directory),
+                                          mode: .output(.downloadsDirectory)) { value in
+                        let path = PathInputMode.absolute(value)
+                        let isDefault = path == URL.downloadsDirectory.standardizedFileURL.path
+                        app.preferences.screenshotSaveDirectoryPath = isDefault ? nil : path
+                        app.settingsToast.showSuccess(isDefault ? L10n.text("已恢复默认") : L10n.text("已保存"))
+                    }
+                }
+                .settingsHighlightTarget("screenshot-folder", router: app.settingsRouter)
+            }
+            .disabled(!active)
+
+            DSFormCardBlock(heading: L10n.text("捕获与浮窗")) {
+                FeatureSwitchRow(title: L10n.text("窗口截图保留阴影"), isOn: $app.preferences.screenshotIncludeWindowShadow)
+                FeatureSwitchRow(title: L10n.text("截图包含鼠标指针"), isOn: $app.preferences.screenshotIncludeCursor)
+                FeatureSwitchRow(title: L10n.text("截完显示可拖拽预览浮窗"), isOn: previewEnabledBinding)
+                    .settingsHighlightTarget("screenshot-preview", router: app.settingsRouter)
+
+                if app.preferences.screenshotPreviewPosition.isEnabled {
+                    ScreenshotPreviewPositionSetting(selection: $app.preferences.screenshotPreviewPosition)
+
+                    DSCell(title: L10n.text("预览浮窗停留时长")) {
+                        DSSelect(
+                            selection: $app.preferences.screenshotPreviewAutoDismissSeconds,
+                            options: previewDismissOptions
                         )
                         .fixedSize()
-                    }
-                    .settingsHighlightTarget("screenshot-format", router: app.settingsRouter)
-
-                    LabeledContent(L10n.text("完成后默认动作")) {
-                        SettingsChoice(
-                            selection: $app.preferences.screenshotDefaultAction,
-                            options: defaultActionOptions
-                        )
-                        .fixedSize()
-                    }
-
-                    LabeledContent(L10n.text("保存位置")) {
-                        SettingsOutputDirectoryPicker(
-                            title: L10n.text("保存位置"),
-                            directory: app.preferences.resolvedScreenshotSaveDirectory,
-                            defaultDirectory: .downloadsDirectory
-                        ) { path in
-                            app.preferences.screenshotSaveDirectoryPath = path
-                            app.settingsToast.showSuccess(path == nil ? L10n.text("已恢复默认") : L10n.text("已保存"))
-                        }
-                    }
-                    .settingsHighlightTarget("screenshot-folder", router: app.settingsRouter)
-                }
-
-                SettingsSection(L10n.text("捕获与浮窗"), rowsEnabled: active) {
-                    Toggle(L10n.text("窗口截图保留阴影"), isOn: $app.preferences.screenshotIncludeWindowShadow)
-                    Toggle(L10n.text("截图包含鼠标指针"), isOn: $app.preferences.screenshotIncludeCursor)
-                    Toggle(L10n.text("截完显示可拖拽预览浮窗"), isOn: previewEnabledBinding)
-                        .settingsHighlightTarget("screenshot-preview", router: app.settingsRouter)
-
-                    if app.preferences.screenshotPreviewPosition.isEnabled {
-                        ScreenshotPreviewPositionSetting(selection: $app.preferences.screenshotPreviewPosition)
-
-                        LabeledContent(L10n.text("预览浮窗停留时长")) {
-                            SettingsChoice(
-                                selection: $app.preferences.screenshotPreviewAutoDismissSeconds,
-                                options: previewDismissOptions
-                            )
-                            .fixedSize()
-                        }
-                    }
-                }
-
-                SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: active) {
-                    ForEach(ScreenshotCommand.allCommandIDs, id: \.self) { id in
-                        LauncherSearchCommandRow(app: app, commandID: id)
                     }
                 }
             }
+            .disabled(!active)
+            LauncherCatalogCommands(app: app, ids: ids)
         }
     }
-
 }
 
 private struct ScreenshotPreviewPositionSetting: View {
     @Binding var selection: ScreenshotPreviewPosition
 
     var body: some View {
-        HStack(alignment: .top, spacing: 24) {
-            Text(L10n.text("预览浮窗位置"))
-            Spacer(minLength: 16)
-            VStack(spacing: 12) {
-                HStack(spacing: 14) {
+        HStack(alignment: .top, spacing: DSSpacing.xxl) {
+            DSLabel(L10n.text("预览浮窗位置")).dsTextStyle(.cellTitle)
+            Spacer(minLength: DSSpacing.lg)
+            VStack(spacing: DSSpacing.md) {
+                HStack(spacing: DSSpacing.lg) {
                     card(.topLeft, L10n.text("左上角"))
                     card(.topRight, L10n.text("右上角"))
                 }
-                HStack(spacing: 14) {
+                HStack(spacing: DSSpacing.lg) {
                     card(.bottomLeft, L10n.text("左下角"))
                     card(.bottomRight, L10n.text("右下角"))
                 }
             }
         }
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).padding(.vertical, DSSpacing.md)
+        .dsRowBoundary()
     }
 
     private func card(_ position: ScreenshotPreviewPosition, _ title: String) -> some View {

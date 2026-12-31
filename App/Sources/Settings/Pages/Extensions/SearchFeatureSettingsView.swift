@@ -1,7 +1,6 @@
 import DirectActions
 import ScreenshotCore
 import SwiftUI
-import Theme
 import ToolService
 
 enum BuiltInSearchFeature: CaseIterable, Sendable {
@@ -27,6 +26,12 @@ enum BuiltInSearchFeature: CaseIterable, Sendable {
         case .screenshot: ScreenshotCommand.allCommandIDs
         case .browserSearch: ["bookmark", "tabs", "browserHistory"]
         }
+    }
+
+    // The standalone link command shares this table, but does not require
+    // browser search, a browser data source or a browser permission.
+    var settingsCommandIDs: [String] {
+        self == .browserSearch ? commandIDs + ["link"] : commandIDs
     }
 
     private static let owners = Dictionary(uniqueKeysWithValues: allCases.flatMap { feature in
@@ -82,73 +87,68 @@ struct SearchFeatureSettingsView: View {
     @State private var expandedBrowser: SearchBrowser?
 
     var body: some View {
-        let active = app.preferences[keyPath: feature.enabledKey]
-        SettingsPageScaffold(tab: feature.module.sidebarTab) {
-            SettingsForm {
-                if feature == .browserSearch {
-                    Section {
-                        Toggle(L10n.text("启用浏览器搜索", table: .plugins),
-                               isOn: $app.preferences.browserSearchEnabled)
-                            .settingsHighlightTarget("browser-enabled", router: app.settingsRouter)
-                        LabeledContent(L10n.text("搜索打开方式", table: .plugins)) {
-                            BrowserOpenChoice(app: app)
-                        }
-                        .settingsHighlightTarget("browser-open", router: app.settingsRouter)
-                        webSearchEntry
-                            .accessibilityIdentifier("built-in-web-search-entry")
+        let ids = feature.settingsCommandIDs
+        LauncherCatalogPage(app: app, tab: feature.module.sidebarTab, commands: ids) {
+            if feature == .browserSearch {
+                browserSettings
+            } else if feature == .colorPicker {
+                DSFormCardBlock {
+                    FeatureSwitchRow(title: L10n.text("启用"), isOn: $app.preferences.colorPickerEnabled)
+                    DSCell(title: L10n.text("默认色值格式")) {
+                        DSSelect(selection: $app.preferences.screenColorFormat,
+                                 options: ScreenColorFormat.allCases.map { ($0, $0.rawValue) })
+                            .fixedSize()
                     }
-                } else if feature == .colorPicker {
-                    Section {
-                        Toggle(L10n.text("启用"), isOn: $app.preferences[dynamicMember: feature.enabledKey])
-                        LabeledContent(L10n.text("默认色值格式")) {
-                            SettingsChoice(selection: $app.preferences.screenColorFormat,
-                                           options: ScreenColorFormat.allCases.map { ($0, $0.rawValue) })
-                                .fixedSize()
+                    .settingsHighlightTarget("color-format", router: app.settingsRouter)
+                    .disabled(!app.preferences.colorPickerEnabled)
+                    DSCell(title: L10n.text("取色历史")) {
+                        DSButton(title: L10n.text("清空")) {
+                            Task { await confirmClearHistory() }
                         }
-                        .settingsHighlightTarget("color-format", router: app.settingsRouter)
-                        .disabled(!active)
-                        LabeledContent(L10n.text("取色历史")) {
-                            SettingsButton(L10n.text("清空")) {
-                                Task { await confirmClearHistory() }
-                            }
-                            .disabled(app.colorHistory.entries.isEmpty)
-                        }
-                    }
-                }
-                if feature == .browserSearch {
-                    SettingsSection(L10n.text("浏览器", table: .plugins)) {
-                        if active && !app.chromeEnabled {
-                            SettingsNavigationRow(
-                                L10n.format("「%@」已关闭", table: .plugins, L10n.text("Chrome 标签与书签")),
-                                value: L10n.text("打开数据来源", table: .plugins)
-                            ) {
-                                app.settingsRouter.navigate(to: .dataAndMCP(.sources))
-                            }
-                        }
-                        ForEach(SearchBrowser.allCases, id: \.self) { browser in
-                            BrowserSearchRow(app: app, browser: browser, expandedBrowser: $expandedBrowser)
-                                .disabled(!app.chromeEnabled)
-                        }
-                    }
-                }
-                SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: active) {
-                    ForEach(feature.commandIDs, id: \.self) { id in
-                        LauncherSearchCommandRow(app: app, commandID: id)
-                            .settingsHighlightID("command-" + id)
+                        .disabled(app.colorHistory.entries.isEmpty)
                     }
                 }
             }
-            .lazyCommandSections(router: feature == .browserSearch ? app.settingsRouter : nil, lazyRows: true)
+            LauncherCatalogCommands(app: app, ids: ids)
         }
     }
 
-    var webSearchEntry: SettingsNavigationRow<EmptyView> {
-        SettingsNavigationRow(
-            L10n.text("内置网页搜索", table: .plugins),
-            value: L10n.format("已启用 %d 项", app.keywords.commands.count)
-        ) {
-            app.settingsRouter.extensionPath.append(.builtInWebSearch)
+    @ViewBuilder private var browserSettings: some View {
+        DSFormCardBlock {
+            FeatureSwitchRow(title: L10n.text("启用浏览器搜索", table: .plugins),
+                             isOn: $app.preferences.browserSearchEnabled)
+                .settingsHighlightTarget("browser-enabled", router: app.settingsRouter)
+            DSCell(title: L10n.text("搜索打开方式", table: .plugins)) {
+                BrowserOpenChoice(app: app)
+            }
+            .settingsHighlightTarget("browser-open", router: app.settingsRouter)
+            let entry = webSearchEntry
+            DSNavigationCell(title: L10n.text("内置网页搜索", table: .plugins),
+                             detail: entry.value, action: entry.action)
+                .accessibilityIdentifier("built-in-web-search-entry")
         }
+        DSFormCardBlock(heading: L10n.text("系统权限")) {
+            FeaturePermissionCell(permission: .automation, toast: app.settingsToast)
+        }
+        DSFormCardBlock(heading: L10n.text("浏览器", table: .plugins)) {
+            if app.preferences.browserSearchEnabled && !app.chromeEnabled {
+                DSNavigationCell(
+                    title: L10n.format("「%@」已关闭", table: .plugins, L10n.text("Chrome 标签与书签")),
+                    detail: L10n.text("打开数据来源", table: .plugins)
+                ) {
+                    app.settingsRouter.navigate(to: .dataAndMCP(.sources))
+                }
+            }
+            ForEach(SearchBrowser.allCases, id: \.self) { browser in
+                BrowserSearchRow(app: app, browser: browser, expandedBrowser: $expandedBrowser)
+                    .disabled(!app.chromeEnabled)
+            }
+        }
+    }
+
+    var webSearchEntry: (value: String, action: () -> Void) {
+        (L10n.format("已启用 %d 项", app.keywords.commands.count),
+         { app.settingsRouter.extensionPath.append(.builtInWebSearch) })
     }
 
     private func confirmClearHistory() async {
@@ -170,7 +170,6 @@ private struct BuiltInWebSearchSubpage: View {
     @Bindable var app: AppModel
     let onBack: () -> Void
     @State private var query = ""
-    @FocusState private var focusedCommand: String?
 
     var body: some View {
         let entries = CommandsAndAliasesSettingsView.filteredWebCommands(app: app, query: query)
@@ -179,19 +178,28 @@ private struct BuiltInWebSearchSubpage: View {
         ) {
             SettingsSubpageHeader(title: L10n.text("内置网页搜索", table: .plugins), onBack: onBack)
         } content: {
-            SettingsForm {
-                Section {
-                    if entries.isEmpty {
-                        Text(L10n.text("未找到匹配的指令", table: .commands)).foregroundStyle(ThemeColor.kTextSubtle)
+            ScrollViewReader { proxy in
+                SettingsPageScrollView {
+                    Group {
+                        if entries.isEmpty {
+                            DSFormCardBlock {
+                                LauncherCatalogEmpty(message: L10n.text("未找到匹配的指令", table: .commands))
+                            }
+                        } else {
+                            DSFormCardBlock(inset: DSSpacing.cardRowHorizontalPadding) {
+                                ForEach(entries) { command in
+                                    LauncherSearchCommandRow(app: app, commandID: command.keyword,
+                                                             titleKey: command.name, builtIn: true)
+                                }
+                            }
+                            .environment(\.isShortcutsSettingsPage, true)
+                        }
                     }
-                    ForEach(entries) { command in
-                        LauncherSearchCommandRow(app: app, commandID: command.keyword, titleKey: command.name,
-                                                 builtIn: true, focus: $focusedCommand)
-                            .settingsHighlightID("command-" + command.keyword)
-                    }
+                    .frame(maxWidth: DSSizing.readingWidth)
+                    .frame(maxWidth: .infinity)
+                    .environment(\.settingsScrollProxy, proxy)
                 }
             }
-            .lazyCommandSections(router: app.settingsRouter, lazyRows: true)
             .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
         }
     }
@@ -230,7 +238,7 @@ private struct BrowserOpenChoice: View {
 
     var body: some View {
         // SettingsChoice displays the first option if a saved application has disappeared.
-        SettingsChoice(selection: $app.webSearchBrowserID,
+        FeatureChoice(selection: $app.webSearchBrowserID,
                        options: [("", L10n.text("系统默认浏览器", table: .plugins))] + catalog.browsers.map { ($0.bundleID, $0.name) },
                        images: catalog.icons)
             .accessibilityIdentifier("browser-open-choice")
@@ -249,73 +257,57 @@ private struct BrowserSearchRow: View {
     let app: AppModel
     let browser: SearchBrowser
     @Binding var expandedBrowser: SearchBrowser?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var requesting: BrowserSearchOption?
     @State private var needsAutomationGrant = false
     @Environment(\.colorScheme) private var scheme
-
-    private var disclosureAnimation: Animation? {
-        reduceMotion ? nil : .easeInOut(duration: 0.16)
-    }
 
     private var selected: Bool { app.browserSearch.enabled.contains(browser) }
     private var expanded: Bool { selected && app.chromeEnabled && expandedBrowser == browser }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
-            HStack(spacing: SettingsMetrics.rowSpacing) {
-                Button {
-                    withAnimation(disclosureAnimation) {
-                        expandedBrowser = expanded ? nil : browser
-                    }
-                } label: {
-                    SettingsIconLabel {
-                        Image("Browser-" + browser.rawValue)
-                            .renderingMode(.original)
-                            .resizable()
-                            .settingsListIcon()
-                        Text(browser == .chrome ? "Chrome" : browser.name).settingsRowTitle()
-                        if selected && app.chromeEnabled {
-                            Image(mingCute: "chevron.right", size: 13)
-                                .rotationEffect(.degrees(expanded ? 90 : 0))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
-                    .contentShape(Rectangle())
+        let name = browser == .chrome ? "Chrome" : browser.name
+        VStack(alignment: .leading, spacing: DSSpacing.none) {
+            HStack(spacing: DSSpacing.sm) {
+                Image("Browser-" + browser.rawValue)
+                    .renderingMode(.original).resizable()
+                    .frame(width: DSSizing.cellIconSize, height: DSSizing.cellIconSize)
+                    .clipShape(DSRadius.shape(DSRadius.xs))
+                if selected && app.chromeEnabled {
+                    DSDisclosureTitle(title: name, expanded: Binding(
+                        get: { expanded }, set: { expandedBrowser = $0 ? browser : nil }
+                    ), fillsRow: true)
+                    .accessibilityIdentifier("browser-details-" + browser.rawValue)
+                } else {
+                    DSLabel(name).dsTextStyle(.cellTitle).lineLimit(1)
+                    Spacer(minLength: DSSpacing.none)
                 }
-                .buttonStyle(.pressless)
-                .disabled(!selected)
-                .accessibilityIdentifier("browser-details-" + browser.rawValue)
-
-                Toggle(browser.name, isOn: Binding(get: { selected }, set: { value in
+                DSSwitch(title: browser.name, isOn: Binding(get: { selected }, set: { value in
                     if value { app.browserSearch.enabled.insert(browser) }
                     else {
-                        withAnimation(expanded ? disclosureAnimation : nil) {
-                            if expandedBrowser == browser { expandedBrowser = nil }
-                            app.browserSearch.enabled.remove(browser)
-                        }
+                        if expandedBrowser == browser { expandedBrowser = nil }
+                        app.browserSearch.enabled.remove(browser)
                     }
                 }))
-                .toggleStyle(.settingsSwitch(showsLabel: false))
             }
-            if expanded {
-                VStack(spacing: SettingsMetrics.sectionSpacing) {
+            .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+            .frame(height: DSSizing.cellSingleHeight)
+            DSDisclosureContent(expanded: expanded) {
+                VStack(spacing: DSSpacing.none) {
                     ForEach(BrowserSearchOption.allCases, id: \.self) { option in
-                        Toggle(option.title, isOn: selection(for: option))
-                            .toggleStyle(.settingsSwitch)
-                            .frame(minHeight: SettingsMetrics.rowMinHeight)
+                        DSCell(title: option.title) {
+                            DSActivitySlot(busy: requesting == option)
+                            DSSwitch(title: option.title, isOn: selection(for: option))
+                        }
                             .accessibilityIdentifier("browser-" + option.rawValue + "-" + browser.rawValue)
                     }
                 }
-                .disabled(requesting != nil)
-                .padding(.leading, SettingsMetrics.listTextInset)
+                .dsInteractionLocked(requesting != nil).disabled(!expanded)
+                .padding(.leading, DSSizing.cellIconSize + DSSpacing.sm)
                 .onPermissionRefresh(poll: false) { await refreshAccess() }
-                .transition(.opacity)
             }
+            .transformPreference(DSRowBounds.self) { $0.removeAll() }
         }
-        .clipped()
+        .dsRowBoundary()
     }
 
     private func selection(for option: BrowserSearchOption) -> Binding<Bool> {

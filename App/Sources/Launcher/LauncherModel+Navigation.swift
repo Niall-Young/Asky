@@ -69,6 +69,31 @@ struct BuiltInCommandMatcher {
 }
 
 extension LauncherModel {
+    var terminalTrigger: String {
+        app.isSearchCommandEnabled("terminal") ? app.settings.terminalCommandKeyword : ""
+    }
+
+    var router: IntentRouter {
+        IntentRouter(
+            keywords: app.keywords,
+            terminalKeyword: terminalTrigger,
+            defaultCurrencyCode: app.preferences.defaultCurrencyCode,
+            defaultTimeZoneIdentifier: app.preferences.defaultTimeZoneIdentifier,
+            useNumberGroupingSeparator: app.preferences.useNumberGroupingSeparator
+        )
+    }
+
+    var commandInput: (command: KeywordCommand, text: String)? {
+        inputState.command.map { (command: $0, text: inputState.text) }
+    }
+
+    var terminalApplication: LauncherTerminalApplication {
+        app.settings.terminalApplicationID.flatMap(LauncherTerminalApplication.init(rawValue:)) ?? .system
+    }
+
+    var terminalIcon: NSImage? { ToolService.launcherTerminalIcon(terminalApplication) }
+
+    var isTerminalScope: Bool { inputState.terminal }
     static let preparedSearchCommands: [(id: String, rawTitle: String, localizedTitle: String, rawPinyin: PinyinCandidate?, localizedPinyin: PinyinCandidate?)] = AppModel.searchCommands.map { command in
         let localized = L10n.text(command.1)
         return (command.0, command.1, localized, PinyinCandidate(command.1), localized == command.1 ? nil : PinyinCandidate(localized))
@@ -119,6 +144,7 @@ extension LauncherModel {
     }
 
     func setFilter(_ value: LauncherFilter, query: String? = nil) {
+        guard value != .files || app.preferences.fileSearchEnabled else { return }
         typeMenu.close()
         tagMenu.close()
         fileType = .all
@@ -426,7 +452,7 @@ extension LauncherModel {
             return quicklink(for: result)?.normalizedKeyword
         }
         if result.target.kind == "window-room", let id = UUID(uuidString: result.target.identifier) {
-            return app.preferences.windowRoom(id: id)?.keyword
+            return app.preferences.enabledWindowRoom(id: id)?.keyword
         }
         if result.target.kind == "window-command",
            let command = WindowTilingCommandID(rawValue: result.target.identifier) {
@@ -509,7 +535,7 @@ extension LauncherModel {
             return trigger.isEmpty ? nil : trigger
         }
         if kind == "window-room", let uuid = UUID(uuidString: id) {
-            let trigger = app.preferences.windowRoom(id: uuid)?.keyword ?? ""
+            let trigger = app.preferences.enabledWindowRoom(id: uuid)?.keyword ?? ""
             return trigger.isEmpty ? nil : trigger
         }
         if kind == "window-command", let command = WindowTilingCommandID(rawValue: id) {
@@ -1110,6 +1136,7 @@ extension LauncherModel {
     // MARK: Terminal (explicit `>` only)
 
     func runTerminal(_ command: String) {
+        guard app.isSearchCommandEnabled("terminal") else { return }
         guard !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         terminalTask?.cancel()
         let cwd = URL(filePath: app.settings.terminalWorkingDirectory)
@@ -1117,7 +1144,7 @@ extension LauncherModel {
         let revision = inputRevision
         terminalTask = Task {
             defer { if !Task.isCancelled { terminalTask = nil } }
-            guard isCurrentAction(revision) else { return }
+            guard isCurrentAction(revision), app.isSearchCommandEnabled("terminal") else { return }
             do {
                 try await terminalOpener(command, cwd, application)
                 guard isCurrentAction(revision) else { return }

@@ -12,7 +12,7 @@ struct WindowRoomsSubpage: View {
     @Bindable var app: AppModel
     let onBack: () -> Void
     @State private var query = ""
-    @State private var shortcutWidth: CGFloat = 0
+    @State private var restoring: UUID?
     @State private var dialog: Dialog?
     @Environment(\.colorScheme) private var scheme
 
@@ -33,48 +33,45 @@ struct WindowRoomsSubpage: View {
     var body: some View {
         SettingsPageScaffold(
             search: .init(query: $query, prompt: L10n.text("搜索场景或应用", table: .windowManagement),
-                          identifier: "window-rooms-search")) {
+                          identifier: "window-rooms-search"),
+            iconAction: SettingsPageIconAction(image: Image(mingCute: "plus"),
+                title: L10n.text("手动创建", table: .windowManagement),
+                identifier: "window-rooms-manual-add-button", isDisabled: !enabled) { dialog = .editor(nil) }) {
             SettingsSubpageHeader(title: L10n.text("多窗口场景"), onBack: onBack)
         } content: {
-            SettingsForm {
-                let rooms = filteredRooms
-                Section {
-                    if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        SettingsListAddRow(L10n.text("从当前窗口创建", table: .windowManagement),
-                                           symbol: "macwindow.on.rectangle", identifier: "window-rooms-capture-button") {
-                            query = ""
-                            app.onOpenLauncherForm?(.capture(WindowRoomCaptureForm(app: app)))
+            ScrollViewReader { proxy in
+                SettingsPageScrollView {
+                    let rooms = filteredRooms
+                    DSFormCardBlock(inset: DSSpacing.cardRowHorizontalPadding) {
+                        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            DSAddActionCell(title: L10n.text("从当前窗口创建", table: .windowManagement),
+                                            icon: "macwindow.on.rectangle") {
+                                query = ""
+                                app.onOpenLauncherForm?(.capture(WindowRoomCaptureForm(app: app)))
+                            }.accessibilityIdentifier("window-rooms-capture-button")
                         }
-                        SettingsListAddRow(L10n.text("手动创建", table: .windowManagement),
-                                           identifier: "window-rooms-manual-add-button") {
-                            dialog = .editor(nil)
+                        if rooms.isEmpty {
+                            LauncherCatalogEmpty(message: app.preferences.windowRooms.isEmpty
+                                ? L10n.text("暂无场景", table: .windowManagement) : L10n.text("没有匹配的内容"))
+                        }
+                        let width = app.preferences.windowCommandColumnWidth
+                        ForEach(rooms) { room in
+                            WindowRoomSettingsRow(
+                                app: app, room: room, enabled: enabled, shortcutWidth: width, restoring: restoring,
+                                onRestore: { Task { await restoreRoomFromSettings(room) } },
+                                onEdit: { dialog = .editor(room) },
+                                onDelete: { Task { await confirmDeleteRoom(room) } }
+                            )
+                            .commandLinkMenu(app, .windowRoom, room.id.uuidString)
+                            .settingsHighlightTarget("window-room-\(room.id.uuidString)", router: app.settingsRouter)
                         }
                     }
-                    if rooms.isEmpty {
-                        Text(app.preferences.windowRooms.isEmpty
-                             ? L10n.text("暂无场景", table: .windowManagement)
-                             : L10n.text("没有匹配的内容"))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                    }
-                    ForEach(rooms) { room in
-                        WindowRoomSettingsRow(
-                            app: app,
-                            room: room,
-                            enabled: enabled,
-                            shortcutWidth: shortcutWidth,
-                            onRestore: { Task { await restoreRoomFromSettings(room) } },
-                            onEdit: { dialog = .editor(room) },
-                            onDelete: { Task { await confirmDeleteRoom(room) } }
-                        )
-                        .commandLinkMenu(app, .windowRoom, room.id.uuidString)
-                        .settingsHighlightTarget("window-room-\(room.id.uuidString)", router: app.settingsRouter)
-                    }
+                    .disabled(!enabled)
+                    .frame(maxWidth: DSSizing.readingWidth).frame(maxWidth: .infinity)
+                    .environment(\.settingsScrollProxy, proxy)
                 }
-                .disabled(!enabled)
-                .opacity(enabled ? 1 : 0.5)
             }
         }
-        .onPreferenceChange(RoomShortcutWidth.self) { shortcutWidth = $0 }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
         .settingsDialog(isPresented: dialog != nil) {
             switch dialog {
@@ -96,6 +93,9 @@ struct WindowRoomsSubpage: View {
     }
 
     private func restoreRoomFromSettings(_ room: WindowRoom) async {
+        guard restoring == nil, app.preferences.enabledWindowRoom(id: room.id) != nil else { return }
+        restoring = room.id
+        defer { restoring = nil }
         do {
             let report = try await ToolService.restoreWindowRoom(room, options: app.preferences.windowTilingOptions)
             let message = WindowRoomHUD.summaryMessage(for: report)
@@ -132,78 +132,64 @@ struct WindowRoomsSubpage: View {
     }
 }
 
-/// Keep Restore and Keyword aligned even when the trailing shortcuts differ in length.
-private struct RoomShortcutWidth: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 struct WindowRoomSettingsRow: View {
     @Bindable var app: AppModel
     let room: WindowRoom
     let enabled: Bool
     let shortcutWidth: CGFloat
+    var restoring: UUID?
     let onRestore: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
 
-    @FocusState private var keywordFocus: UUID?
-    private var registrationError: String? { app.windowRoomHotKeyErrors[room.id] }
+    @FocusState private var focused: Bool
 
     var body: some View {
-        SettingsCommandRow(title: room.name, record: .init(edit: onEdit, delete: onDelete),
-                           editing: keywordFocus == room.id) {
-            LauncherFunctionIcon(kind: .windowRoom(room.iconSymbol))
-                .settingsListIcon()
-
-            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                Text(room.name)
-                    .settingsRowTitle()
-                    .font(.system(size: SettingsMetrics.rowTitleSize))
-                    .foregroundStyle(ThemeColor.kText)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                HStack(spacing: 8) {
-                    Text(L10n.format("%d 个窗口", room.items.count)).fixedSize()
-                    if !room.uniqueApplicationNames.isEmpty {
-                        Text(ListFormatter.localizedString(byJoining: room.uniqueApplicationNames))
-                    }
+        let icon = LauncherFunctionIcon.Kind.windowRoom(room.iconSymbol)
+        let names = ListFormatter.localizedString(byJoining: room.uniqueApplicationNames)
+        DSCell(title: room.name,
+               preview: true, middleTruncate: true, helpText: room.name + "\n" + names, edit: onEdit,
+               artwork: { LauncherFunctionIcon(kind: icon).dsRowIcon() }) {
+            HStack(spacing: DSSpacing.sm) {
+                WindowAliasField(title: room.name, identifier: "room-keyword-" + room.id.uuidString,
+                                 value: room.keyword ?? "", toast: app.settingsToast) {
+                    app.commandCoordinator.saveWindowRoomKeyword($0, for: room.id)
                 }
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(SettingsTextStyle.helper)
-                .lineLimit(1)
-                .truncationMode(.middle)
+                LauncherCatalogRecorder(app: app, title: room.name, icon: icon, shortcut: .init(
+                    label: room.hotKey?.label ?? "", error: app.windowRoomHotKeyErrors[room.id],
+                    clear: { app.shortcutCoordinator.clearWindowRoomHotKey(room.id) },
+                    apply: { app.shortcutCoordinator.applyWindowRoomHotKey(room.id, code: $0, modifiers: $1, label: $2) }
+                )).frame(width: max(shortcutWidth, DSSizing.shortcutColumn), alignment: .leading)
+                SettingsRowActions(items: menuItems, rowTitle: room.name)
+                    .dsActivityOverlay(restoring == room.id).disabled(restoring == room.id)
             }
-        } controls: {
-            SettingsButton(NSLocalizedString("恢复", comment: ""), action: onRestore)
-                .disabled(!enabled || room.items.isEmpty)
-            SettingsAliasField(
-                placeholder: L10n.text("别名"), accessibilityLabel: room.name + " " + L10n.text("别名"),
-                identifier: "room-keyword-" + room.id.uuidString, initialValue: room.keyword ?? "",
-                width: SettingsMetrics.aliasInputWidth, focus: $keywordFocus, focusValue: room.id
-            ) { value in
-                app.commandCoordinator.saveWindowRoomKeyword(value, for: room.id)
-            }
-            HotKeyRecorder(
-                label: room.hotKey?.label ?? "",
-                allowsPlainKey: false,
-                allowsDoubleTapModifier: false,
-                onClear: { app.shortcutCoordinator.clearWindowRoomHotKey(room.id) },
-                onRecordingChange: { app.onHotKeyRecordingChange?($0) },
-                apply: { code, modifiers, label in
-                    app.shortcutCoordinator.applyWindowRoomHotKey(room.id, code: code, modifiers: modifiers, label: label)
-                }
-            )
-            .help(registrationError ?? L10n.text("快捷键"))
-            .background {
-                GeometryReader { proxy in
-                    Color.clear.preference(key: RoomShortcutWidth.self, value: proxy.size.width)
-                }
-            }
-            .frame(minWidth: shortcutWidth, alignment: .trailing)
         }
+        .dsCommandAppearance(enabled: enabled && room.isEnabled)
+        .focused($focused)
+    }
+
+    var menuItems: [SettingsMoreMenuItem] {
+        let title = room.isEnabled ? L10n.text("停用", table: .launcher) : L10n.text("启用")
+        return [
+            .action(L10n.text("恢复"), icon: "arrow.counterclockwise",
+                    disabled: restoring != nil || !enabled || !room.isEnabled || room.items.isEmpty, onRestore),
+            .action(L10n.text("编辑"), icon: "edit-3", onEdit),
+            .action(title, icon: room.isEnabled ? "eye.slash" : "eye") {
+                guard let index = app.preferences.windowRooms.firstIndex(where: { $0.id == room.id }) else { return }
+                let current = app.preferences.windowRooms[index]
+                guard current.isEnabled == room.isEnabled else { return }
+                if !current.isEnabled, let key = current.hotKey,
+                   case .rejected(let error) = app.shortcutCoordinator.validateWindowRoomDraftHotKey(
+                       current.id, code: key.code, modifiers: key.modifiers) {
+                    app.settingsToast.showError(error)
+                    return
+                }
+                app.preferences.windowRooms[index].isEnabled.toggle()
+                app.windowRoomHotKeyErrors[current.id] = nil
+            },
+            .divider,
+            .action(L10n.text("删除"), icon: "trash", onDelete)
+        ]
     }
 }
 
@@ -222,7 +208,7 @@ struct WindowRoomAppIcon: View {
                 LauncherFunctionIcon(kind: .applications)
             }
         }
-        .frame(width: 22, height: 22)
+        .frame(width: DSSizing.cellIconSize, height: DSSizing.cellIconSize)
         .accessibilityHidden(true)
     }
 }

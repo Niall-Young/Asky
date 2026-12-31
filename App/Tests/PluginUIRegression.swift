@@ -1,6 +1,7 @@
 import AppKit
 import Contracts
 import DirectActions
+import LocalStore
 import SwiftUI
 import ToolService
 
@@ -11,7 +12,8 @@ struct PluginUIRegression {
         Task {
             do {
                 try await check()
-                print("Plugin UI integration passed")
+                precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+                print("Plugin UI integration passed, isActive=false Keychain.systemOperationCount=0")
                 exit(0)
             } catch { print("Plugin UI integration failed", error); exit(1) }
         }
@@ -246,11 +248,26 @@ struct PluginUIRegression {
         try await wait(model, {
             content.layoutSubtreeIfNeeded()
             return views(content).compactMap { $0 as? SettingsMoreMenuAnchorView }.contains {
-                $0.itemTitles == [L10n.text("编辑"), L10n.text("删除")]
+                $0.itemTitles == [L10n.text("编辑"), L10n.text("停用", table: .launcher), L10n.text("删除")]
             }
         })
         precondition(!window.isVisible && !window.isKeyWindow)
-        precondition(views(content).compactMap { $0 as? NSSwitch }.first?.controlSize == .small)
+        let available = plugin.availableCommands.count
+        func toggleRecord(_ title: String, count: Int) async throws {
+            let anchor = views(content).compactMap { $0 as? SettingsMoreMenuAnchorView }
+                .first { $0.itemTitles.contains(title) }!
+            anchor.openMenu()
+            let menu = SettingsMoreMenuPresenter.shared.activeOverlay!.model
+            menu.onInvoke(menu.entries.first { $0.title == title }!.id)
+            try await wait(model, {
+                content.layoutSubtreeIfNeeded()
+                return app.uiPlugins.first(where: { $0.id == plugin.id })?.availableCommands.count == count
+            })
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        try await toggleRecord(L10n.text("停用", table: .launcher), count: available - 1)
+        try await toggleRecord(L10n.text("启用"), count: available)
+        precondition(!window.isVisible && !window.isKeyWindow)
         // Exercise the Settings search handoff without ordering either window.
         let link = Quicklink(name: "Example", template: "https://example.com")
         app.preferences.quicklinks = [link]
@@ -267,7 +284,8 @@ struct PluginUIRegression {
         app.onOpenLauncherForm = nil
         app.preferences.quicklinks = []
         app.settingsRouter.selectTab(.general)
-        let volume = SystemActionConfigDialog(app: app, action: SystemActionCatalog.action(for: .volumeUp), close: {})
+        DSDialogActionView.isProbing = true
+        defer { DSDialogActionView.isProbing = false }
         for scheme in [ColorScheme.light, .dark] {
             let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 620, height: 520),
                                 styleMask: .borderless, backing: .buffered, defer: true)
@@ -289,17 +307,16 @@ struct PluginUIRegression {
                     to: URL(fileURLWithPath: "build/studio-\(name)-\(scheme).png"))
                 return dialog
             }
-            let dialog = try await render("volume", volume)
-            precondition(dialog.initialFocusControl == nil && dialog.acceptsFirstResponder)
-            let buttons = views(dialog).compactMap { $0 as? LegacyCompatibleButton }.filter { !$0.title.isEmpty }
-            precondition(Set(buttons.map(\.keyEquivalent)) == ["\r", "\u{1b}"])
-            precondition(buttons.allSatisfy { $0.focusRingMaskBounds == $0.bounds })
             let editor = PluginConfigurationEditor(plugin: plugin, manager: manager, saved: {}, close: {})
-            let overlay = try await render("config", editor)
+            let probe = DSActionProbe()
+            let overlay = try await render("config", editor.environment(\.dsActionProbe, probe))
             let controls = views(overlay)
+            let actions = controls.compactMap { $0 as? DSDialogActionView }
+            precondition(actions.count == 2 && Set(actions.map(\.submit)) == [false, true])
+            precondition(actions.allSatisfy { $0.action != nil && !$0.title.isEmpty })
             precondition(overlay.initialFocusControl is NSTextField)
-            precondition(controls.compactMap { $0 as? NSSwitch }.map(\.controlSize) == [.small])
-            precondition(controls.compactMap { $0 as? NSButton }.first { $0.keyEquivalent == "\r" }?.isEnabled == true)
+            precondition(probe.actions.keys.filter { $0.hasPrefix("switch:") }.count == 1)
+            precondition(controls.compactMap { $0 as? DSDialogActionView }.first { $0.submit }?.action != nil)
             for original in [nil, first] {
                 let form = PluginItemForm(plugin: plugin, list: list, original: original)
                 precondition(form.canSave == (original != nil))

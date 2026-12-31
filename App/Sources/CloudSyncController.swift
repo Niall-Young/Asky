@@ -278,6 +278,7 @@ final class CloudSyncController {
     private(set) var preferences: CloudSyncPreferences
     private(set) var status: CloudSyncStatusSnapshot
     private var recheckingAvailability = false
+    private var manualSyncPending = false
 
     init(app: AppModel) {
         self.app = app
@@ -338,11 +339,10 @@ final class CloudSyncController {
             syncSnippets: preferences.syncSnippets,
             syncMemory: preferences.syncMemory,
             syncSettings: preferences.syncSettings,
-            displayState: resolvedDisplayState,
+            displayState: manualSyncPending ? .syncing : resolvedDisplayState,
             backendKind: status.backendKind,
             canEnable: canEnable,
             lastSyncedAt: status.lastSyncedAt,
-            pendingCount: status.pendingUploadCount,
             recheckingAvailability: recheckingAvailability
         )
     }
@@ -446,11 +446,10 @@ final class CloudSyncController {
     }
 
     func recheckAvailabilityAndSync() {
-        guard !recheckingAvailability else { return }
+        guard !recheckingAvailability, !manualSyncPending else { return }
         recheckingAvailability = true
         Task { @MainActor [weak self, coordinator] in
             guard let self else { return }
-            let feedback = SettingsRefreshFeedback()
             defer { recheckingAvailability = false }
             let checked = await coordinator.refreshAvailability(probeAccess: true)
             self.preferences = await coordinator.loadPreferences()
@@ -461,7 +460,6 @@ final class CloudSyncController {
                 self.status = await coordinator.currentStatus()
             }
             self.reportSettingsFailure()
-            await feedback.waitIfNeeded()
         }
     }
 
@@ -515,7 +513,10 @@ final class CloudSyncController {
     }
 
     func syncNow() {
+        guard !manualSyncPending, !recheckingAvailability, resolvedDisplayState != .syncing else { return }
+        manualSyncPending = true
         Task { [weak self, coordinator] in
+            defer { self?.manualSyncPending = false }
             await coordinator.syncNow()
             self?.status = await coordinator.currentStatus()
             self?.reportSettingsFailure()

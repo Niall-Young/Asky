@@ -23,7 +23,6 @@ struct iCloudSyncViewState: Equatable {
     var backendKind: CloudSyncBackendKind
     var canEnable: Bool
     var lastSyncedAt: Date?
-    var pendingCount: Int
     var recheckingAvailability = false
 }
 
@@ -44,14 +43,15 @@ struct iCloudSyncSettingsPage: View {
     @Bindable var app: AppModel
 
     var body: some View {
-        SettingsPageScaffold(tab: .iCloudSync) {
-            SettingsForm {
+        ScrollViewReader { proxy in
+            DSSettingsPageTemplate(tab: .iCloudSync) {
                 iCloudSyncSettingsView(
                     state: app.cloudSync.viewState,
                     actions: app.cloudSync.viewActions,
                     router: app.settingsRouter
                 )
             }
+            .environment(\.settingsScrollProxy, proxy)
         }
         .task {
             await app.cloudSync.refreshAvailability()
@@ -64,59 +64,54 @@ struct iCloudSyncSettingsView: View {
     let actions: iCloudSyncViewActions
     let router: SettingsRouter
 
-    private static let lastSyncedFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .short
-        formatter.timeStyle = .short
-        formatter.doesRelativeDateFormatting = true
-        return formatter
-    }()
-
     var body: some View {
-        SettingsSection(L10n.text("iCloud 同步")) {
-            HStack(spacing: SettingsMetrics.rowSpacing) {
-                Text(L10n.text("启用 iCloud 同步"))
-                Spacer(minLength: 0)
-                if !state.canEnable {
-                    if recoveryActions.count == 1 || state.recheckingAvailability {
-                        SettingsRefreshButton(title: L10n.text("重新检测"), isLoading: state.recheckingAvailability,
-                                              action: actions.recheckAvailability)
-                    } else {
-                        SettingsRowActions(items: recoveryActions, rowTitle: L10n.text("iCloud 同步"))
-                    }
-                }
-                Toggle(L10n.text("启用 iCloud 同步"), isOn: enabledBinding)
-                    .labelsHidden()
-                    .toggleStyle(.settingsSwitch(showsLabel: false))
+        let enable = L10n.text("启用 iCloud 同步")
+        DSFormCardBlock {
+            DSCell(title: enable) {
+                DSSwitch(title: enable, isOn: enabledBinding)
                     .accessibilityIdentifier("icloud-sync-enabled")
             }
             .settingsHighlightTarget("icloud-sync", router: router)
+        }
 
-            if state.isEnabled {
-                HStack(spacing: SettingsMetrics.rowSpacing) {
-                    Text(L10n.text("上次同步"))
-                    Spacer(minLength: 0)
-                    if state.pendingCount > 0 {
-                        Text(L10n.format("%d 项变更等待同步", state.pendingCount))
-                    }
-                    if isSyncing {
-                        SettingsStatusBadge(title: L10n.text("正在同步"))
-                    } else {
-                        Text(lastSync)
-                    }
-                    // The sync actions belong to the last-synced row, never beside the enable switch.
-                    if state.canEnable {
-                        syncActions.settingsTrailingIcon()
-                    }
-                }
-                .font(.system(size: 14))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .lineLimit(1)
+        if state.isEnabled || !state.canEnable {
+            DSFormCardBlock(heading: L10n.text("同步操作")) {
+                operationsRow
             }
         }
 
         if state.isEnabled {
-            SettingsSection(L10n.text("同步内容")) {
+            syncContent
+        }
+    }
+
+    var operationsRow: some View {
+        HStack(spacing: DSSpacing.sm) {
+            if state.canEnable {
+                DSLabel(L10n.text("上次同步")).dsTextStyle(.cellTitle).fixedSize()
+                DSLastActivityTime(date: state.lastSyncedAt).dsGeometrySample("syncTime")
+                Spacer(minLength: DSSpacing.none)
+                if case .error = state.displayState { connectionStatus }
+                syncActions
+            } else {
+                DSLabel(L10n.text("状态")).dsTextStyle(.cellTitle)
+                Spacer(minLength: DSSpacing.none)
+                connectionStatus
+                if recoveryActions.count == 1 {
+                    DSButton(title: L10n.text("重新检测"), style: .iconOnly, icon: "arrow.clockwise",
+                             loading: state.recheckingAvailability, action: actions.recheckAvailability)
+                } else {
+                    SettingsRowActions(items: recoveryActions, rowTitle: L10n.text("iCloud 同步"))
+                        .dsActivityOverlay(state.recheckingAvailability).disabled(state.recheckingAvailability)
+                }
+            }
+        }
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+        .frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
+    }
+
+    private var syncContent: some View {
+            DSFormCardBlock(heading: L10n.text("同步内容")) {
                 syncToggle(L10n.text("记事本"), tab: .notepad, isOn: notepadBinding)
                     .accessibilityIdentifier("icloud-sync-notepad")
 
@@ -129,18 +124,37 @@ struct iCloudSyncSettingsView: View {
                 syncToggle(L10n.text("通用设置"), tab: .general, isOn: settingsBinding)
                     .accessibilityIdentifier("icloud-sync-settings")
             }
-        }
     }
 
     private func syncToggle(_ title: String, tab: SettingsTab, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            HStack(spacing: SettingsMetrics.listIconSpacing) {
-                SettingsSidebarIcon(tab: tab, size: SettingsMetrics.listIconSize)
-                    .offset(y: 0.5)
-                Text(title)
+        HStack(spacing: DSSpacing.sm) {
+            SettingsIconLabel(spacing: DSSpacing.sm) {
+                SettingsSidebarIcon(tab: tab, size: DSSizing.cellIconSize)
+                DSLabel(title).dsTextStyle(.cellTitle).settingsRowTitle()
             }
+            Spacer(minLength: DSSpacing.none)
+            DSSwitch(title: title, isOn: isOn)
         }
-        .toggleStyle(.settingsSwitch)
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+        .frame(height: DSSizing.cellSingleHeight)
+        .dsRowBoundary()
+    }
+
+    @ViewBuilder private var connectionStatus: some View {
+        switch state.displayState {
+        case .syncing:
+            DSActivitySlot(busy: true)
+        case .error:
+            DSTag(title: L10n.text("失败"), tone: .danger).help(L10n.text("同步失败，请稍后重试"))
+        case .permissionDenied:
+            DSTag(title: L10n.text("未授权"), tone: .warning).help(L10n.text("需要 iCloud 云盘访问权限"))
+        case .accountUnavailable:
+            DSTag(title: L10n.text("未连接"), tone: .warning).help(L10n.text("请先在系统设置中开启 iCloud 云盘"))
+        case .entitlementUnavailable:
+            DSTag(title: L10n.text("不可用"), tone: .warning).help(L10n.text("当前版本暂不支持 iCloud 同步"))
+        case .disabled, .idle:
+            EmptyView()
+        }
     }
 
     private var enabledBinding: Binding<Bool> {
@@ -180,10 +194,6 @@ struct iCloudSyncSettingsView: View {
         return false
     }
 
-    private var lastSync: String {
-        state.lastSyncedAt.map(Self.lastSyncedFormatter.string(from:)) ?? "—"
-    }
-
     private var recoveryActions: [SettingsMoreMenuItem] {
         var items: [SettingsMoreMenuItem] = [
             .action(L10n.text("重新检测"), icon: "arrow.clockwise", actions.recheckAvailability)
@@ -199,21 +209,13 @@ struct iCloudSyncSettingsView: View {
     }
 
     private var syncActions: some View {
-        let syncTitle = isSyncing ? L10n.text("正在同步") : L10n.text("立即同步")
-        return Group {
+        HStack(spacing: DSSpacing.sm) {
             if state.backendKind == .iCloudDrive {
-                SettingsRowActions(
-                    items: [
-                        .action(L10n.text("打开目录"), icon: "folder", actions.revealSyncFolderInFinder),
-                        .action(syncTitle, icon: "arrow.clockwise", disabled: isSyncing, actions.syncNow)
-                    ],
-                    rowTitle: L10n.text("iCloud 同步"),
-                    alwaysUseMenu: true
-                )
-            } else {
-                SettingsRefreshButton(title: syncTitle, isLoading: isSyncing, action: actions.syncNow)
-                    .accessibilityIdentifier("icloud-sync-now")
+                DSButton(title: L10n.text("打开目录"), action: actions.revealSyncFolderInFinder)
             }
+            DSButton(title: L10n.text("立即同步"), loading: isSyncing, busyTitle: L10n.text("正在同步"),
+                     action: actions.syncNow)
+                .dsGeometrySample("syncNow").accessibilityIdentifier("icloud-sync-now")
         }
     }
 }

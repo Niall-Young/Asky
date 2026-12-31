@@ -68,24 +68,20 @@ final class WindowTilingController {
                 return await ax.write(frame: placement.frame, current: current, canResize: canResize,
                     bounds: destinationBounds, anchor: placement.anchor, voiceOver: NSWorkspace.shared.isVoiceOverEnabled)
             case .own(let window):
-                var target = canResize
-                    ? placement.frame
-                    : placement.anchor.place(current.size, in: placement.frame)
-                if !canResize {
-                    target = WindowTilingEngine.clamped(target, into: destinationBounds)
-                }
-                let roundedTarget = WindowTilingEngine.rounded(target)
-                window.setFrame(geometry.flip(roundedTarget), display: true)
+                let slot = placement.frame
+                let size = canResize ? CGSize(
+                    width: min(window.maxSize.width, max(window.minSize.width, slot.width)),
+                    height: min(window.maxSize.height, max(window.minSize.height, slot.height))
+                ) : current.size
+                let target = placement.anchor.fitted(size, in: slot, bounds: destinationBounds)
+                window.setFrame(geometry.flip(target), display: true)
                 var actual = geometry.flip(window.frame)
-                if actual.width > roundedTarget.width + AXWindowHelper.clampTolerance
-                    || actual.height > roundedTarget.height + AXWindowHelper.clampTolerance
-                {
-                    let slot = WindowTilingEngine.clamped(
-                        placement.anchor.place(actual.size, in: placement.frame),
-                        into: destinationBounds
-                    )
-                    window.setFrameOrigin(geometry.flip(WindowTilingEngine.rounded(slot)).origin)
-                    actual = geometry.flip(window.frame)
+                if actual.size != target.size {
+                    let fitted = placement.anchor.fitted(actual.size, in: slot, bounds: destinationBounds)
+                    if fitted.origin != actual.origin {
+                        window.setFrameOrigin(geometry.flip(fitted).origin)
+                        actual = geometry.flip(window.frame)
+                    }
                 }
                 return actual
             }

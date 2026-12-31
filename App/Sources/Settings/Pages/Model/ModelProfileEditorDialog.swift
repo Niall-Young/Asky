@@ -2,7 +2,6 @@ import Adapters
 import AgentHost
 import Contracts
 import SwiftUI
-import Theme
 import ToolService
 
 struct ModelProfileEditorDialog: View {
@@ -28,76 +27,50 @@ struct ModelProfileEditorDialog: View {
     private var isNew: Bool { savedProfile == nil }
 
     var body: some View {
-        SettingsDialogScaffold(
+        DSSettingsDialogTemplate(
             title: NSLocalizedString(isNew ? "添加 API 供应商" : "编辑 API 供应商", comment: ""),
             width: SettingsMetrics.dialogWidthStandard,
-            primaryTitle: NSLocalizedString(saving ? "保存中…" : "保存", comment: ""),
-            primaryDisabled: saving || draft.model.isEmpty,
+            primaryTitle: L10n.text("保存"),
+            primaryDisabled: saving || draft.model.isEmpty, primaryLoading: saving,
             primaryAction: { Task { await save() } },
             cancelTitle: NSLocalizedString("取消", comment: ""),
             close: { if !saving { close() } }
         ) {
-            VStack(alignment: .leading, spacing: 8) {
-                SettingsDialogCard {
-                    SettingsCardRow {
-                        LabeledContent(NSLocalizedString("供应商", comment: "")) {
-                            SettingsChoice(selection: Binding(get: { draft.provider }, set: { value in
-                                draft.select(value)
-                                key = ""
-                            }), options: ModelProviderPreset.all.map { ($0.id, NSLocalizedString($0.name, comment: "")) } + [
-                                ("custom", NSLocalizedString("完全自定义", comment: ""))
-                            ])
-                        }
+            DSSectionCard {
+                DSCell(title: L10n.text("供应商")) {
+                    DSSelect(selection: Binding(get: { draft.provider }, set: { value in
+                        draft.select(value)
+                        key = ""
+                    }), options: ModelProviderPreset.all.map { ($0.id, NSLocalizedString($0.name, comment: "")) } + [
+                        ("custom", L10n.text("完全自定义"))
+                    ])
+                }
+                let preset = ModelProviderPreset.find(draft.provider)
+                modelRow(preset: preset)
+                if let preset {
+                    DSCell(title: L10n.text("API 地址")) {
+                        DSLabel(preset.baseURL).dsTextStyle(.monoCode, color: DSColor.Text.secondary)
+                            .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(preset.baseURL)
                     }
-                    SettingsCardDivider()
-                    if let preset = ModelProviderPreset.find(draft.provider) {
-                        modelRow(preset: preset)
-                        SettingsCardDivider()
-                        SettingsCardRow {
-                            LabeledContent(NSLocalizedString("API 地址", comment: "")) {
-                                Text(preset.baseURL)
-                                    .font(.system(size: 13.5, design: .monospaced))
-                                    .foregroundStyle(ThemeColor.kTextSubtle)
-                                    .textSelection(.enabled)
-                            }
-                        }
-                    } else {
-                        SettingsCardRow {
-                            SettingsTextField(NSLocalizedString("API 地址", comment: ""), text: Binding(
-                                get: { draft.baseURL }, set: { draft.changeAddress($0) }
-                            ), prompt: Text("https://api.example.com/v1"))
-                        }
-                        SettingsCardDivider()
-                        modelRow(preset: nil)
-                    }
+                } else {
+                    ProviderAddressCell(title: L10n.text("API 地址"), text: Binding(
+                        get: { draft.baseURL }, set: { draft.changeAddress($0) }
+                    ), placeholder: "https://api.example.com/v1")
+                }
+                DSCell(title: L10n.text("思考强度")) {
                     if let resolvedEffort = effectiveReasoningEffort {
-                        SettingsCardDivider()
-                        SettingsCardRow {
-                            LabeledContent(NSLocalizedString("思考强度", comment: "")) {
-                                SettingsChoice(
-                                    selection: Binding(
-                                        get: { resolvedEffort },
-                                        set: { draft.reasoningEffortRaw = $0.rawValue }
-                                    ),
-                                    options: reasoningControl.supportedEfforts.map { ($0, $0.localizedTitle) }
-                                )
-                            }
-                        }
-                    }
-                    SettingsCardDivider()
-                    SettingsCardRow {
-                        SettingsSecureField(
-                            NSLocalizedString("API Key", comment: ""),
-                            text: $key,
-                            prompt: Text(NSLocalizedString(canReuseKey ? "已保存，留空不变" : "输入 API Key", comment: ""))
-                        )
+                        DSSelect(selection: Binding(
+                            get: { resolvedEffort }, set: { draft.reasoningEffortRaw = $0.rawValue }
+                        ), options: reasoningControl.supportedEfforts.map { ($0, $0.localizedTitle) })
+                    } else {
+                        DSLabel("—").dsTextStyle(.control, color: DSColor.Text.tertiary)
                     }
                 }
-                .disabled(saving)
-
+                ProviderCredentialCell(title: L10n.text("API Key"), text: $key,
+                                       placeholder: L10n.text(canReuseKey ? "已保存，留空不变" : "输入 API Key"))
             }
+            .disabled(saving)
         }
-        .labeledContentStyle(SettingsLabelStyle())
         .onAppear {
             guard !loaded else { return }
             loaded = true
@@ -114,16 +87,11 @@ struct ModelProfileEditorDialog: View {
 
     private func modelRow(preset: ModelProviderPreset?) -> some View {
         let title = preset == nil ? L10n.text("模型名") : L10n.text("模型")
-        return SettingsCardRow {
-            LabeledContent(title) {
-                ModelPicker(
-                    title: title,
-                    names: Binding(get: { draft.modelTags }, set: { draft.setModels($0) }),
-                    preset: preset,
-                    load: fetchModels
-                )
+        return DSCell(title: title) {
+            ModelPicker(title: title,
+                        names: Binding(get: { draft.modelTags }, set: { draft.setModels($0) }),
+                        preset: preset, load: fetchModels)
                 .id(draft.baseURL)
-            }
         }
     }
 
@@ -168,6 +136,7 @@ struct ModelProfileEditorDialog: View {
 
     private func save() async {
         key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !saving else { return }
         saving = true
         defer { saving = false }
         let name = draft.model.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -214,6 +183,56 @@ struct ModelProfileEditorDialog: View {
             onSaved(profile)
         } catch {
             app.settingsToast.showError(String(format: NSLocalizedString("钥匙串写入失败：%@", comment: ""), String(describing: error)))
+        }
+    }
+}
+
+/// Keep both host and route visible before editing. The native field still owns the full URL.
+struct ProviderAddressCell: View {
+    let title: String
+    @Binding var text: String
+    let placeholder: String
+    @FocusState private var focused: Bool
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        DSCell(title: title) {
+            let display = text.isEmpty ? placeholder : text
+            TextField("", text: $text).accessibilityLabel(title)
+                .labelsHidden().textFieldStyle(.plain).focusEffectDisabled().focused($focused)
+                .font(Font(DSTypography.Token.control.font))
+                .foregroundStyle(focused ? DSColor.Text.primary : DSColor.Border.none)
+                .offset(y: DSTypography.editorOffset)
+                .overlay(alignment: .leading) {
+                    if !focused {
+                        DSLabel(display).dsTextStyle(.control, color: text.isEmpty ? DSColor.Text.placeholder : DSColor.Text.primary)
+                            .lineLimit(1).truncationMode(.middle).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+                .padding(.horizontal, DSSpacing.sm)
+                .frame(width: SettingsMetrics.standardInputWidth, height: DSSizing.formInputHeight)
+                .fieldChrome(focused: focused, hovered: hovered && enabled).onHover { hovered = $0 }
+        }
+    }
+}
+
+struct ProviderCredentialCell: View {
+    let title: String
+    @Binding var text: String
+    let placeholder: String
+    @FocusState private var focused: Bool
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        DSCell(title: title) {
+            SecureField(title, text: $text, prompt: Text(placeholder).foregroundColor(DSColor.Text.placeholder))
+                .labelsHidden().textFieldStyle(.plain).focusEffectDisabled().focused($focused)
+                .font(Font(DSTypography.Token.control.font)).foregroundStyle(DSColor.Text.primary)
+                .offset(y: DSTypography.editorOffset).padding(.horizontal, DSSpacing.sm)
+                .frame(width: SettingsMetrics.standardInputWidth, height: DSSizing.formInputHeight)
+                .fieldChrome(focused: focused, hovered: hovered && enabled).onHover { hovered = $0 }
         }
     }
 }

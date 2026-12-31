@@ -49,7 +49,7 @@ def check_storybook_structure():
             and "DSKeycaps(shortcut: Panel.escape)" in popover and 'DSLabel(destination.title)' in popover
             and 'DSLabel(L10n.text("关闭"))' in popover and "Button(action: cancel)" in popover,
         "hotkey hover and clear": 'Image(systemName: "xmark")' in recorder and "if reveal" in recorder
-            and "Button(action: clear)" in recorder and 'DSLabel("Add Hotkey")' in recorder,
+            and "Button(action: clear)" in recorder and 'placeholder: "Add Hotkey"' in recorder,
         "field variants": fields.count("var variant: DSFieldVariant = .settings") == 4
             and fields.count(".fieldChrome(variant, focused:") == 4 and "variant: .launcher" in gallery,
         "popover material": ".nativeGlassBackground(" in popover and "windowBackdrop: true" in popover
@@ -81,6 +81,45 @@ def check_storybook_structure():
             sys.exit("Storybook regression: " + name)
 
 
+def check_mcp_settings_structure():
+    """Keep status badges on the detail page and permission tags on the tool rows."""
+    pages = root / "App/Sources/Settings/Pages/DataAndMCP"
+    rows = (pages / "ExternalMCPRow.swift").read_text()
+    navigation = rows.partition("struct MCPNavigationRow")[2]
+    if not navigation or any(marker in navigation for marker in (
+        "DSTag(", "SettingsTag(", "SettingsStatusBadge(", "ExternalMCPStatusLabel(",
+        '"已启用"', '"未启用"', '"已停用"',
+    )):
+        sys.exit("MCP regression: navigation rows must omit enablement badges")
+    for name in ("ExternalMCPEditor", "MCPClientDialogs"):
+        editor = (pages / (name + ".swift")).read_text()
+        if "DSSegmentedControl(" not in editor or "SettingsSegmentedControl(" in editor:
+            sys.exit(f"MCP regression: {name} must use the shared design system picker")
+    permission = (pages / "ExternalMCPToolsSection.swift").read_text().partition("extension ExternalMCPTool")[0]
+    if "DSTag(" not in permission or "SettingsTag(" in permission:
+        sys.exit("MCP regression: tool permissions must use the design system tag")
+
+
+def check_shortcuts_structure():
+    settings = root / "App/Sources/Settings"
+    page = (settings / "Pages/Shortcuts/ShortcutsSettingsView.swift").read_text()
+    menu = (settings / "Components/SettingsListMenu.swift").read_text()
+    if "line.3.horizontal.decrease.circle" in page or '"line.3.horizontal.decrease"' not in page:
+        sys.exit("Keep one unframed filter icon for both selection states")
+    if "SettingsChoiceSearchHeader(" not in menu.partition("ScrollViewReader")[0]:
+        sys.exit("Insertion menus need a fixed search header above the scrolling options")
+    if any(token in page for token in ("DSSegmented", ".segmented", "shortcut-scope")):
+        sys.exit("Shortcuts must stay on one page without a scope selector")
+    if page.count("nested: true") < 2 or "DSCommandTableBlock.Disclosure" not in page:
+        sys.exit("Both commands and in-app shortcuts need nested disclosure groups")
+    if '"shortcut-filter"' not in page or "DSCheckboxGlyph" not in menu or "MenuSelectionNavigation.clampedID" not in menu:
+        sys.exit("Shortcuts need the checkbox filter with bounded keyboard navigation")
+
+
+if "--command-rows" in sys.argv:
+    check_shortcuts_structure()
+if "--external-mcp-tools" in sys.argv:
+    check_mcp_settings_structure()
 if "--design-system-storybook" in sys.argv:
     check_storybook_structure()
 
@@ -110,6 +149,8 @@ test_source = ("DesignSystemRegression.swift" if "--design-system-storybook" in 
                "PluginSettingsRegression.swift" if "--plugin-tabs" in sys.argv else
                "LocalShortcutsRegression.swift" if "--local-shortcuts" in sys.argv or "--shortcut-conflicts" in sys.argv else "SettingsRegression.swift")
 test_files = [root / "App/Tests" / test_source]
+if test_source in ("SettingsRegression.swift", "SettingsInteractionRegression.swift", "PluginSettingsRegression.swift"):
+    test_files.append(root / "App/Tests/SettingsControlRegression.swift")
 if test_source in ("DesignSystemRegression.swift", "ScriptCommandsRegression.swift"):
     test_files.append(root / "App/Tests/OffscreenWindowRenderer.swift")
 if test_source in ("SettingsRegression.swift", "SettingsInteractionRegression.swift", "ScriptCommandsRegression.swift"):
@@ -135,8 +176,11 @@ if jobs := os.environ.get("ASKY_BUILD_JOBS"):
     command += ["-j", jobs]
 command += link_args
 output = root / "build/FormPolish" if "--form-polish" in sys.argv else root / "build"
-if "--design-system-storybook" in sys.argv and "ASKY_DERIVED_DATA" in os.environ:
-    output = derived_data / "SettingsRegression"
+if "ASKY_DERIVED_DATA" in os.environ:
+    output = derived_data / "SettingsRegression" / test_source.removesuffix(".swift")
+    (output / "build").mkdir(parents=True, exist_ok=True)
+    environment.setdefault("ASKY_SCRIPT_IMAGES", str(output))
+    environment.setdefault("ASKY_DS_IMAGES", str(output))
 if "--settings-scroll-samples" in sys.argv:
     output = root / "build/SettingsScroll"
 if "--action-menus" in sys.argv:
@@ -157,7 +201,9 @@ for localization in (products / "Asky.app/Contents/Resources").glob("*.lproj"):
     shutil.copytree(localization, bundle / "Resources" / localization.name, dirs_exist_ok=True)
 with (products / "Asky.app/Contents/Info.plist").open("rb") as source_plist:
     app_info = plistlib.load(source_plist)
-activation_key = "LSBackgroundOnly" if "--design-system-storybook" in sys.argv else "LSUIElement"
+activation_key = "LSBackgroundOnly" if any(flag in sys.argv for flag in (
+    "--design-system-storybook", "--form-polish", "--cell-layout", "--command-rows", "--apps-and-wm",
+    "--external-mcp-tools", "--mcp-dialogs", "--dialog-surfaces")) else "LSUIElement"
 with (bundle / "Info.plist").open("wb") as output:
     plistlib.dump({"CFBundleExecutable": "SettingsRegression", "CFBundleIdentifier": "app.asky.plugin-settings-regression" if "--plugin-tabs" in sys.argv else "app.asky.settings-regression",
                   "CFBundleName": "SettingsRegression", "CFBundleIconFile": "AskyNative", "CFBundleIconName": "AskyNative",
@@ -192,12 +238,14 @@ elif "--about-page" in sys.argv or "--hotkey-recorder" in sys.argv:
                                ASKY_ISOLATED_CREDENTIALS="1", SWIFT_BACKTRACE="enable=no")
             subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", f"({language})"],
                            env=environment, cwd=home, check=True, timeout=90)
-elif any(flag in sys.argv for flag in ("--design-system-storybook", "--apps-and-wm", "--shortcut-conflicts", "--model-check-only", "--button-states", "--dialog-surfaces", "--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
+elif any(flag in sys.argv for flag in ("--mcp-dialogs", "--external-mcp-tools", "--design-system-storybook", "--apps-and-wm", "--shortcut-conflicts", "--model-check-only", "--button-states", "--dialog-surfaces", "--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
     with tempfile.TemporaryDirectory(prefix="asky-settings-rows-") as home:
         environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/",
                            XDG_CACHE_HOME=home, SWIFT_BACKTRACE="enable=no")
+        # Rendering all four galleries in both appearances includes the full AI transcript replay.
+        timeout = 300 if "--design-system-storybook" in sys.argv else 120
         subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", "(zh-Hans)"],
-                       env=environment, cwd=root, check=True, timeout=240 if "--design-system-storybook" in sys.argv else 120)
+                       env=environment, cwd=binary.parent if 'ASKY_DERIVED_DATA' in os.environ else root, check=True, timeout=timeout)
 elif "--form-polish" in sys.argv:
     environment.setdefault("ASKY_SCRIPT_IMAGES", str(root / "build"))
     for language in ("zh-Hans", "en", "zh-Hant", "ja", "ko", "de", "fr", "es", "pt"):

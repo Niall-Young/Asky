@@ -35,6 +35,10 @@ enum DSBorderWidth {
 enum DSSpacing {
     static let none: CGFloat = 0, xxs: CGFloat = 2, xs: CGFloat = 4, sm: CGFloat = 8
     static let md: CGFloat = 12, lg: CGFloat = 16, xl: CGFloat = 20, xxl: CGFloat = 24
+    static let sectionGap = sm
+    // Cell title and subtitle line boxes already include their own leading.
+    static let cellTextGap = none
+    static let cardRowHorizontalPadding: CGFloat = 16
     static let tagInset: CGFloat = 8, buttonInset: CGFloat = 10, buttonIconInset: CGFloat = 8.5
     static let buttonGap: CGFloat = 5.5, keyInset: CGFloat = 6, accessoryGap: CGFloat = 6
 }
@@ -48,9 +52,10 @@ enum DSSizing {
     static let buttonHeight: CGFloat = 24, iconButtonSize: CGFloat = 24, removeButton: CGFloat = 20, tagHeight: CGFloat = 20
     static let keycap: CGFloat = 20, indicator: CGFloat = 13
     static let inlineInputHeight: CGFloat = 26, formInputHeight: CGFloat = 32
-    static let cellIconSize: CGFloat = 20, cellIconSpacing: CGFloat = 12, compactIcon: CGFloat = 16
+    static let cellIconSize: CGFloat = 16, cellIconSpacing: CGFloat = 12, compactIcon: CGFloat = 16
     static let glyph: CGFloat = 14, headerButton: CGFloat = 32, segmentHeight: CGFloat = 28
     static let commandRow = cellSingleHeight, aliasColumn: CGFloat = 80
+    static let standaloneShortcutColumn: CGFloat = 144
     static let shortcutColumn: CGFloat = 112, addField: CGFloat = 162, heroIcon: CGFloat = 48
     #if DEBUG
     static let previewHeight: CGFloat = 496, previewSidebar: CGFloat = 164
@@ -58,7 +63,7 @@ enum DSSizing {
     static let shortcutHeight: CGFloat = 28, recordingKey: CGFloat = 28
     static let shortcutAccessory = DSSpacing.xs * 3 + keycap
     static let keyGap: CGFloat = 3, checkbox: CGFloat = 14, folder: CGFloat = 15
-    static let checkInset = DSSpacing.md - (iconButtonSize - checkbox) / 2
+    static let checkInset = DSSpacing.cardRowHorizontalPadding - (iconButtonSize - checkbox) / 2
     static let progress: CGFloat = 5, sliderTrack: CGFloat = 4, sliderThumb: CGFloat = 14
     static let multiline: CGFloat = 80, valueWidth: CGFloat = 54, gridSize: CGFloat = 72
     static let dragThreshold: CGFloat = 2, dot: CGFloat = 2.5, dragLayer = 10.0

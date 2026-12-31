@@ -15,10 +15,11 @@ struct DSSettingsPageTemplate<Content: View>: View {
 struct DSSettingsSubpageTemplate<Content: View>: View {
     let title: String
     let back: () -> Void
+    var action: SettingsPageIconAction?
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        SettingsPageScaffold {
+        SettingsPageScaffold(iconAction: action) {
             SettingsSubpageHeader(title: title, onBack: back)
         } content: {
             DSSettingsBody(content: content)
@@ -30,7 +31,7 @@ private struct DSSettingsBody<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         SettingsPageScrollView {
-            VStack(alignment: .leading, spacing: DSSpacing.xl, content: content)
+            VStack(alignment: .leading, spacing: DSSpacing.sectionGap, content: content)
                 .frame(maxWidth: DSSizing.readingWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
         }

@@ -22,7 +22,14 @@ enum DesignSystemRegression {
     // Read the ink, excluding antialiasing fringes. Compare two identical lines so the
     // distance between like glyphs measures the baseline pitch independently of padding.
     private static func typography(_ scheme: ColorScheme) {
+        for token in [DSTypography.Token.body, .cellTitle, .cardTitle, .compactRow, .control, .button] {
+            check(token.fontSize == 14 && token.lineHeight == 22
+                  && token.font == NSFont.systemFont(ofSize: 14, weight: .regular), "14/22 regular \(token)")
+        }
+        check(DSSizing.cellIconSize == 16 && DSSizing.compactIcon == 16 && DSRadius.xs == 4, "row artwork")
+        check(DSSpacing.sectionGap == 8 && DSSizing.standaloneShortcutColumn == 144, "settings layout")
         for token in DSTypography.Token.allCases {
+            check(token.fontSize >= 12, "text below 12 pt \(token)")
             let expected = Int(token.fontSize + 8) * 2
             let name = "\(scheme) \(token.rawValue)"
             let samples = token == .metricValue ? ["126", "94", "12,804"] : ["H", "中", "Asky 设计", "搜索设置", "Asky"]
@@ -168,22 +175,22 @@ enum DesignSystemRegression {
             DSCommandTableBlock.Command(id: "two", title: "Second", icon: .files, alias: "cbbb", shortcut: "⌃⇧ V")
         ])))
         let card = try await capture(table, width: 536)
-        check(card.pixelsHigh == (20 + 8 + 2 * 46) * 2, "module header or row pitch")
+        check(card.pixelsHigh == (12 + 20 + 8 + 2 * 46) * 2, "module header or row pitch")
         // Scan through the top and bottom of both empty 24 pt slots.
-        for y in [78, 79, 80, 123, 124, 125] {
+        for y in [102, 103, 104, 147, 148, 149] {
             check((620...991).allSatisfy { contrast(card, $0, y, 550) < 0.01 }, "idle alias/hotkey chrome")
         }
-        let checkEdges = (1000..<1060).filter { contrast(card, $0, 102, 550) > 0.1 }
-        check(checkEdges.first == 1020 && checkEdges.last == 1047, "14 pt checkbox at right inset \(checkEdges)")
+        let checkEdges = (1000..<1060).filter { contrast(card, $0, 126, 550) > 0.1 }
+        check(checkEdges.first == 1012 && checkEdges.last == 1039, "14 pt checkbox at right inset \(checkEdges)")
         func checkMinus(_ image: NSBitmapImageRep, height: Int, name: String) {
             let mid = image.pixelsHigh - height
             let xs = (290..<390).filter { contrast(image, $0, mid, 300) > 0.05 }
-            let ys = (mid - height..<mid + height).filter { contrast(image, 352, $0, 300) > 0.05 }
-            check(xs == Array(332..<372) && ys == Array(mid - 20..<mid + 20), "\(name) minus bounds")
-            let fill = contrast(image, 338, mid, 300)
+            let ys = (mid - height..<mid + height).filter { contrast(image, 348, $0, 300) > 0.05 }
+            check(xs == Array(328..<368) && ys == Array(mid - 20..<mid + 20), "\(name) minus bounds")
+            let fill = contrast(image, 332, mid, 300)
             let expected: CGFloat = scheme == .light ? 0.075 * 248 / 255 : 0.10 * 219 / 255
             check(abs(fill - expected) < 0.009, "\(name) surface.action \(fill)")
-            check(contrast(image, 352, mid, 300) > 0.45, "\(name) missing minus")
+            check(contrast(image, 348, mid, 300) > 0.45, "\(name) missing minus")
             print("\(scheme) \(name) minus \(xs.count)×\(ys.count) px, fill Δ\(fill)")
         }
         let idleRow = try await capture(DSCompactListRow(title: "Folder", icon: "folder", remove: {}))
@@ -484,7 +491,7 @@ enum DesignSystemRegression {
         try await flush(host)
         let idle = pixels(host)
         guard let start = firstLetter(idle) else { failures.append(name + " missing idle a"); return }
-        check(abs(start.minX - 595) <= 1, name + " idle column moved")
+        check(abs(start.minX - 587) <= 1, name + " idle column moved")
         if grouped {
             let headingX = (578..<640).first { x in
                 (98..<130).contains { y in
@@ -523,7 +530,7 @@ enum DesignSystemRegression {
                       let b = idle.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent else { return false }
                 return abs(a - b) > 0.2
             }
-            check(edges.prefix(3) == [578, 579, 580] && edges.suffix(3) == [735, 736, 737],
+            check(edges.prefix(3) == [570, 571, 572] && edges.suffix(3) == [727, 728, 729],
                   name + " Alias focus ring " + String(describing: edges))
             if submit { editor.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
             else { window.makeFirstResponder(nil) }
@@ -655,15 +662,15 @@ enum DesignSystemRegression {
         try await settle()
         let fullHeight = modules.values.last ?? 0
         check(fullHeight > 240, "drawer content height")
-        verifyTravel(modules, from: 120, to: fullHeight, label: "drawer expansion")
+        verifyTravel(modules, from: 132, to: fullHeight, label: "drawer expansion")
         let editors = descendants(host).compactMap { $0 as? NSTextView }.filter { !$0.isFieldEditor }
-        check(editors.count == 1 && editors.first?.defaultParagraphStyle?.minimumLineHeight == 21, "expanded instructions")
+        check(editors.count == 1 && editors.first?.defaultParagraphStyle?.minimumLineHeight == 22, "expanded instructions")
         editors.first?.insertText("First\nSecond", replacementRange: NSRange(location: 0, length: 0))
         try await flush(host)
         check(fixture.commands.first?.instructions == "First\nSecond", "multiline instructions edit")
         press("Applications")
         try await settle()
-        verifyTravel(modules, from: fullHeight, to: 120, label: "drawer collapse")
+        verifyTravel(modules, from: fullHeight, to: 132, label: "drawer collapse")
         check(!descendants(host).contains { $0 is NSTextView }, "collapsed instructions")
         guard let recorder = descendants(host).compactMap({ $0 as? HotKeyRecorderField }).first(where: { $0.label.isEmpty }) else {
             failures.append("missing recorder")
@@ -884,9 +891,9 @@ enum DesignSystemRegression {
         let short = bitmap(DSButton(title: "I") {}, scheme)
         let idle = bitmap(DSButton(title: "Save") {}, scheme)
         check(short.pixelsWide < idle.pixelsWide, "content-sized button")
-        let ready = bitmap(DSButton(title: "Save", icon: "plus") {}, scheme)
-        let loading = bitmap(DSButton(title: "Save", icon: "plus", loading: true) {}, scheme)
-        check(idle.pixelsHigh == 48 && ready.pixelsWide == idle.pixelsWide && loading.pixelsWide > idle.pixelsWide, "button dimensions")
+        let ready = bitmap(DSButton(title: "Save", icon: "plus", loading: false) {}, scheme)
+        let loading = bitmap(DSButton(title: "Save", icon: "plus", loading: true, activityVisible: true) {}, scheme)
+        check(idle.pixelsHigh == 48 && ready.pixelsWide == loading.pixelsWide && loading.pixelsWide > idle.pixelsWide, "button dimensions")
         size(DSButton(title: "Sync", style: .iconOnly, icon: "plus", loading: true) {},
              height: 24, width: 24, name: "loading icon")
         size(DSLoadingIndicator(ink: DSColor.Text.primary), height: 13, width: 13, name: "comet")
@@ -896,7 +903,8 @@ enum DesignSystemRegression {
         check(textInk.count > 20, "loading label missing")
         check(DSTypography.Token.metricValue.font.fontName.lowercased().contains("dinish")
               && DSTypography.Token.metricValue.lineHeight == 50, "DINish metric font")
-        check(DSTypography.Token.allCases.allSatisfy { $0.fontSize >= 12 } && DSSizing.keycap == 20 && DSRadius.keycap == 5.5
+        check(DSTypography.Token.allCases.allSatisfy { $0.fontSize >= 12 }
+              && DSTypography.Token.kbd.fontSize == 12 && DSSizing.keycap == 20 && DSRadius.keycap == 5.5
               && DSSpacing.keyInset == 6 && DSSizing.keyGap == 3, "key geometry")
         for (key, symbol) in ["⌃": "control", "⌥": "option", "⇧": "shift", "⌘": "command",
                               "↵": "return", "⌫": "delete.left", "⎋": "escape", "←": "arrow.left",
@@ -924,6 +932,12 @@ enum DesignSystemRegression {
             check(samples.count == 4 && (samples.max() ?? 1) - (samples.min() ?? 0) < 0.01, "unexpected outline")
         }
         check(DSRadius.sm == 6 && DSRadius.md == 8, "control radii")
+        for style in [DSButton.Style.dialogSubmit, .dialogCancel] {
+            check(style.height == DSSizing.formInputHeight && style.height == 32 && style.radius == DSRadius.md,
+                  "dialog actions must match the height and radius of settings inputs")
+        }
+        check(DSButton.Style.secondary.radius == DSRadius.sm && DSButton.Style.secondary.height == 24,
+              "compact button geometry")
         check(DSSizing.actionBorder == 0 && DSSizing.tagBorder == 0, "border tokens")
     }
 

@@ -508,7 +508,8 @@ public actor PluginManager {
         guard let index = records.firstIndex(where: { $0.id == pluginID }) else { return }
         let keyword = records[index].configuration.removeValue(forKey: "$keyword." + name)
         let disabled = records[index].configuration.removeValue(forKey: "$disabled." + name)
-        if keyword != nil || disabled != nil { save() }
+        let record = records[index].configuration.removeValue(forKey: "$disabled.record." + name)
+        if keyword != nil || disabled != nil || record != nil { save() }
     }
 
     public func configureCommand(_ expected: InstalledPlugin, key: String, value: JSONValue) throws {

@@ -7,7 +7,7 @@ struct DSTokenGallery: View {
             ("primary", DSColor.Text.primary),
             ("secondary", DSColor.Text.secondary),
             ("tertiary", DSColor.Text.tertiary),
-            ("quaternary", DSColor.Text.quaternary),
+            ("quaternary", DSColor.Text.quaternary), ("placeholder", DSColor.Text.placeholder),
             ("disabled", DSColor.Text.disabled),
             ("inverse", DSColor.Text.inverse),
             ("accent", DSColor.Text.accent),

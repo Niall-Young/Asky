@@ -4,7 +4,7 @@ description: Use when changing selection or filter menus, including pointer and 
 
 Match expanded Settings choices to AI chat with `AgentMenuLayout.rows` and `SettingsChoiceSurface`. Keep the collapsed trigger independent of menu dimensions.
 
-Reuse the borderless search header from the Settings choice menu. Fade the top edge of the results only when scrolled away from the top. Inset dividers on both sides and align the divider below the search field with the dividers between groups.
+Pin the shared borderless Settings choice search header above a divider and scrolling options in every searchable Settings popup, including insertion menus. Focus it on opening. Return selects and Escape dismisses only the popup. Fade the top edge of the results only when scrolled away from the top. Inset dividers on both sides and align the divider below the search field with the dividers between groups.
 
 For form selections, use `SettingsChoice` or a focusable `SettingsChoiceAnchorReader`. Keep selection triggers in `FormKeyLoop` and restore visible focus after keyboard confirmation or Escape. Space, Return and either arrow open the menu. Exclude insertion actions from the field loop.
 

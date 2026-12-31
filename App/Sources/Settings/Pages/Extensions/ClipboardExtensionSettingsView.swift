@@ -1,30 +1,25 @@
 import LocalStore
 import SwiftUI
-import Theme
 import ToolService
 
 struct ClipboardExtensionSettingsView: View {
     @Bindable var app: AppModel
 
     var body: some View {
-        SettingsPageScaffold(tab: .clipboard) {
-            SettingsForm {
-                SettingsSection(L10n.text("指令与快捷键")) {
-                    LauncherSearchCommandRow(app: app, commandID: "clipboard")
-                }
-
-                SettingsSection(NSLocalizedString("剪贴板", comment: "")) {
-                    Toggle(NSLocalizedString("记录剪贴板历史", comment: ""), isOn: $app.settings.clipboardEnabled)
-                    LabeledContent(NSLocalizedString("历史保留时间", comment: "")) {
-                        HStack(spacing: 12) {
-                            SettingsChoice(selection: $app.settings.clipboardRetention, options: [
+        ScrollViewReader { proxy in
+            DSSettingsPageTemplate(tab: .clipboard) {
+                DSFormCardBlock(heading: NSLocalizedString("剪贴板", comment: ""), followsHero: true) {
+                    FeatureSwitchRow(title: NSLocalizedString("记录剪贴板历史", comment: ""), isOn: $app.settings.clipboardEnabled)
+                    DSCell(title: NSLocalizedString("历史保留时间", comment: "")) {
+                        HStack(spacing: DSSpacing.md) {
+                            DSSelect(selection: $app.settings.clipboardRetention, options: [
                                 (ClipboardRetention.eightHours, NSLocalizedString("8 小时", comment: "")),
                                 (ClipboardRetention.oneDay, NSLocalizedString("1 天", comment: "")),
                                 (ClipboardRetention.threeDays, NSLocalizedString("3 天", comment: "")),
                                 (ClipboardRetention.sevenDays, NSLocalizedString("7 天", comment: "")),
                                 (ClipboardRetention.thirtyDays, NSLocalizedString("30 天", comment: ""))
                             ]).fixedSize()
-                            SettingsButton(L10n.text("清空")) {
+                            DSButton(title: L10n.text("清空")) {
                                 do {
                                     let files = try app.clipboardStore.clearAll()
                                     ClipboardMonitor.removeFiles(files)
@@ -38,16 +33,26 @@ struct ClipboardExtensionSettingsView: View {
                     .settingsHighlightTarget("clipboard-history", router: app.settingsRouter)
                 }
 
-                SettingsSection(NSLocalizedString("隐私保护", comment: "")) {
-                    SettingsNavigationRow(
-                        NSLocalizedString("排除的应用", comment: ""),
-                        value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.clipboardExcludedApps.count)
-                    ) {
-                        app.settingsRouter.extensionPath.append(.clipboardExcludedApps)
-                    }
-                    .accessibilityIdentifier("settings-clipboardExcludedApps")
+                DSFormCardBlock(heading: L10n.text("指令与快捷键")) {
+                    LauncherSearchCommandRow(app: app, commandID: "clipboard")
+                        .environment(\.isShortcutsSettingsPage, true)
                 }
+
+                ExcludedApplicationsBlock(app: app)
+                    .settingsHighlightTarget("settings-clipboardExcludedApps", router: app.settingsRouter)
             }
+            .environment(\.settingsScrollProxy, proxy)
+        }
+    }
+}
+
+struct ExcludedApplicationsBlock: View {
+    @Bindable var app: AppModel
+
+    var body: some View {
+        SettingsEditableListSubpage(title: L10n.text("排除的应用"), emptyText: L10n.text("暂无排除项"),
+                                    items: $app.settings.clipboardExcludedApps, addTitle: L10n.text("添加排除应用")) {
+            await ToolService.chooseSettingsExclusion(.application)
         }
     }
 }
@@ -75,7 +80,7 @@ struct ClipboardExtensionDescriptor: SettingsExtensionDescriptor {
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
                 keywords: ["隐私保护", "排除", "Bundle ID", "1password", "privacy", "exclude"],
-                destination: .extensionPath([.module(.clipboard), .clipboardExcludedApps])
+                destination: .extensionModule(.clipboard, highlightID: "settings-clipboardExcludedApps")
             ),
         ]
     }

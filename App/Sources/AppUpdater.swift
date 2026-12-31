@@ -195,10 +195,8 @@ final class AppUpdater {
                 activeIsAutomatic = false
             }
         }
-        let feedback = SettingsRefreshFeedback()
         do {
             let release = try await checkOperation()
-            if !automatic { await feedback.waitIfNeeded() }
             guard id == activeOperationID else { return }
             if case .ready(let staged) = restingStatus {
                 if staged.release.version == release?.version {
@@ -222,7 +220,6 @@ final class AppUpdater {
             }
             status = .ready(staged)
         } catch {
-            if !automatic { await feedback.waitIfNeeded() }
             guard id == activeOperationID else { return }
             status = automatic || AppUpdate.isCancellation(error) ? restingStatus : .failed(error.localizedDescription)
         }

@@ -18,7 +18,9 @@ struct DSCheckbox: View {
     var style: Style = .neutral
     var isDisabled = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dsCommandDimmed) private var rowDimmed
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.dsInteractionLocked) private var interactionLocked
     @Environment(\.displayScale) private var scale
     @State private var hover = false
     @FocusState private var focused: Bool
@@ -39,12 +41,14 @@ struct DSCheckbox: View {
         Button(action: toggle) {
             DSCheckboxGlyph(value: value, size: size, fill: tinted ? DSColor.Surface.brand(scheme) : DSColor.Surface.input,
                             border: border, tinted: tinted)
+                .equatable().transaction { $0.animation = nil }
                 .overlay {
                     if focused {
                         DSRadius.shape(DSRadius.sm).strokeBorder(DSColor.Interaction.focusRing,
                                                                  lineWidth: DSBorderWidth.focus).padding(-DSSpacing.xxs)
                     }
                 }
+                .dsGeometrySample("check")
                 .frame(width: DSSizing.iconButtonSize, height: DSSizing.iconButtonSize)
                 .contentShape(Rectangle())
         }
@@ -52,12 +56,12 @@ struct DSCheckbox: View {
         .buttonStyle(.pressless).focused($focused).focusEffectDisabled()
         .onHover { hover = $0 }
         .accessibilityRepresentation { Toggle(title, sources: sources, isOn: \.self).toggleStyle(.checkbox) }
-        .disabled(isDisabled).opacity(active ? 1 : DSColor.Interaction.disabledOpacity)
+        .disabled(isDisabled).opacity(active || rowDimmed || interactionLocked ? 1 : DSColor.Interaction.disabledOpacity)
         .dsMetrics()
     }
 }
 
-struct DSCheckboxGlyph: View {
+struct DSCheckboxGlyph: View, Equatable {
     let value: DSCheckboxValue
     let size: CGFloat
     let fill: Color

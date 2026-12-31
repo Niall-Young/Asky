@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import Theme
 
 // MARK: - Muse-Style Soul and Memory Gradient Cards
 
@@ -20,7 +19,7 @@ struct AgentIdentityCardsRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: DSSpacing.sm) {
             AgentIdentityCard(
                 title: NSLocalizedString("人设", comment: ""),
                 subtitle: NSLocalizedString("性格与原则", comment: ""),
@@ -55,18 +54,8 @@ private enum AgentIdentityCardStyle {
     }
 
     var fallbackBaseColors: [Color] {
-        switch self {
-        case .soul:
-            [
-                Color(.sRGB, red: 0.495, green: 0.092, blue: 0.162, opacity: 1),
-                Color(.sRGB, red: 0.325, green: 0.056, blue: 0.106, opacity: 1)
-            ]
-        case .memory:
-            [
-                Color(.sRGB, red: 0.162, green: 0.268, blue: 0.615, opacity: 1),
-                Color(.sRGB, red: 0.092, green: 0.162, blue: 0.415, opacity: 1)
-            ]
-        }
+        let tint = self == .soul ? DSColor.Text.danger : DSColor.Text.accent
+        return [tint, tint.opacity(0.6)]
     }
 }
 
@@ -178,27 +167,21 @@ private struct AgentIdentityCard: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(title)
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(0.96))
+                        DSLabel(title).dsTextStyle(.heroTitle, color: DSColor.Surface.thumb.opacity(0.96))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
-                        Text(subtitle)
-                            .font(.system(size: 13.5, weight: .regular))
-                            .foregroundStyle(Color.white.opacity(0.68))
+                        DSLabel(subtitle).dsTextStyle(.subheadline, color: DSColor.Surface.thumb.opacity(0.85))
                             .lineLimit(1)
                     }
 
                     Spacer(minLength: 20)
 
                     HStack(alignment: .center) {
-                        Text(dateText)
-                            .font(.system(size: 13.5, weight: .regular, design: .monospaced))
-                            .foregroundStyle(Color.white.opacity(0.74))
+                        DSLabel(dateText).dsTextStyle(.monoCode, color: DSColor.Surface.thumb.opacity(0.85))
                         Spacer(minLength: 8)
                         Image(systemName: "heart.fill")
-                            .font(.system(size: 17, weight: .regular))
-                            .foregroundStyle(Color.white.opacity(0.46 + Double(driver.hoverIntensity) * 0.22))
+                            .resizable().scaledToFit().frame(width: DSSizing.cellIconSize, height: DSSizing.cellIconSize)
+                            .foregroundStyle(DSColor.Surface.thumb.opacity(0.46 + Double(driver.hoverIntensity) * 0.22))
                             .accessibilityHidden(true)
                     }
                 }
@@ -209,28 +192,28 @@ private struct AgentIdentityCard: View {
             .frame(height: 176)
             .background {
                 GeometryReader { proxy in
-                    Color.clear
+                    DSColor.Border.none
                         .onAppear { cardSize = proxy.size }
                         .onChange(of: proxy.size) { _, newSize in cardSize = newSize }
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .clipShape(DSRadius.shape(DSRadius.xxl))
             .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                DSRadius.shape(DSRadius.xxl)
                     .strokeBorder(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity((scheme == .dark ? 0.20 : 0.28) + Double(driver.hoverIntensity) * 0.14),
-                                Color.white.opacity((scheme == .dark ? 0.06 : 0.10) + Double(driver.hoverIntensity) * 0.06)
+                                DSColor.Surface.thumb.opacity((scheme == .dark ? 0.20 : 0.28) + Double(driver.hoverIntensity) * 0.14),
+                                DSColor.Surface.thumb.opacity((scheme == .dark ? 0.06 : 0.10) + Double(driver.hoverIntensity) * 0.06)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: 1
+                        lineWidth: DSBorderWidth.regular
                     )
                     .allowsHitTesting(false)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(DSRadius.shape(DSRadius.xxl))
         }
         .buttonStyle(.pressless)
         .onContinuousHover(coordinateSpace: .local) { phase in
@@ -299,6 +282,8 @@ private struct AgentIdentityCard: View {
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
+            .environment(\.colorScheme, .light)
+            .background(DSColor.Background.sunken.environment(\.colorScheme, .dark))
             AgentCardMetalSurface(
                 time: driver.elapsedTime,
                 hoverIntensity: driver.hoverIntensity,

@@ -271,9 +271,8 @@ struct SettingsModuleHeader: View {
     var body: some View {
         VStack(spacing: 12) {
             SettingsSidebarIcon(tab: tab, size: Self.iconSize)
-            VStack(spacing: 6) {
-                Text(title)
-                    .font(.system(size: 20, weight: .medium))
+            VStack(spacing: DSSpacing.xxs) {
+                DSLabel(title).dsTextStyle(.heroTitle, alignment: .center)
                     .foregroundStyle(ThemeColor.kText)
                     .accessibilityAddTraits(.isHeader)
                     .onGeometryChange(for: CGFloat.self) {
@@ -281,9 +280,7 @@ struct SettingsModuleHeader: View {
                     } action: { progress in
                         scroll?.titleProgress = progress
                     }
-                Text(subtitle)
-                    .font(.system(size: SettingsMetrics.rowTitleSize))
-                    .foregroundStyle(SettingsTextStyle.helper)
+                DSLabel(subtitle).dsTextStyle(.body, color: DSColor.Text.secondary, alignment: .center)
             }
             .opacity(1 - (scroll?.titleProgress ?? 0))
             .accessibilityHidden((scroll?.titleProgress ?? 0) >= 0.5)
@@ -291,7 +288,7 @@ struct SettingsModuleHeader: View {
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity)
-        .padding(.bottom, 20)
+        .padding(.bottom, DSSpacing.md)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-module-\(tab.rawValue)")
     }
@@ -303,6 +300,8 @@ struct SettingsPageIconAction {
     let identifier: String
     var isLoading = false
     var isDisabled = false
+    var menu: SettingsListMenu?
+    var selected = false
     let action: () -> Void
 }
 
@@ -365,7 +364,14 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                 HStack(spacing: 0) {
                     headerSlot
                     if let iconAction {
-                        headerButton(iconAction)
+                        Group {
+                            if let menu = iconAction.menu {
+                                headerButton(iconAction).settingsListAnchor(menu, open: iconAction.action)
+                            } else {
+                                headerButton(iconAction)
+                            }
+                        }
+                            .dsActionProbe(iconAction.identifier, action: iconAction.action)
                             .disabled(iconAction.isDisabled || iconAction.isLoading)
                             .help(iconAction.title)
                             .accessibilityLabel(iconAction.title)
@@ -382,14 +388,15 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
 
     private func headerButton(_ item: SettingsPageIconAction) -> some View {
         Button(action: item.action) {
-            Group {
-                if item.isLoading {
-                    SettingsActivityIndicator(refresh: true, size: SettingsMetrics.rowActionGlyphSize)
-                } else {
-                    item.image.resizable().scaledToFit()
-                        .frame(width: SettingsMetrics.rowActionGlyphSize, height: SettingsMetrics.rowActionGlyphSize)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                }
+            DSAsyncActivity(busy: item.isLoading) { visible in
+                item.image.resizable().scaledToFit()
+                    .frame(width: SettingsMetrics.rowActionGlyphSize, height: SettingsMetrics.rowActionGlyphSize)
+                    .foregroundStyle(item.selected ? DSColor.Icon.primary : DSColor.Icon.secondary)
+                    .opacity(visible ? 0 : 1)
+                    .overlay {
+                        if visible { SettingsActivityIndicator(refresh: true, size: SettingsMetrics.rowActionGlyphSize) }
+                    }
+                    .dsActivityFade(visible)
             }
             .settingsHeaderCircle()
         }
@@ -422,9 +429,7 @@ private struct SettingsCompactModuleTitle: View {
         let _ = UIBodyCounts.titles += 1
         #endif
         let progress = scroll.titleProgress
-        Text(title)
-            .font(.system(size: SettingsMetrics.pageTitleSize, weight: .medium))
-            .foregroundStyle(ThemeColor.kText)
+        DSLabel(title).dsTextStyle(.dialogTitle, color: DSColor.Text.tertiary)
             .lineLimit(1)
             #if DEBUG
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scroll.compactTitleFrame = $0 }
@@ -489,9 +494,7 @@ struct SettingsSubpageHeader: View {
                 .accessibilityLabel(NSLocalizedString("返回", comment: ""))
                 .accessibilityIdentifier("settings-subpage-back")
 
-                Text(title)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
+                DSLabel(title).dsTextStyle(.dialogTitle, color: DSColor.Text.tertiary)
                     .lineLimit(1)
                     .accessibilityIdentifier("settings-subpage-title")
 

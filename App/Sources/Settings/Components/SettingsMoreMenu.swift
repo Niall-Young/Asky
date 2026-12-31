@@ -244,7 +244,7 @@ private struct SettingsRowActionButton: View {
                 .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
                 .foregroundStyle(ThemeColor.kIconSubtle)
                 .settingsRowHoverFill(hovered && enabled)
-                .contentShape(Capsule())
+                .contentShape(DSRadius.shape(DSRadius.sm))
             }
             .buttonStyle(.pressScale)
             .help(title)
@@ -303,7 +303,7 @@ struct SettingsMoreMenu: View {
                     let shape = RoundedRectangle(cornerRadius: roundedTrigger.radius, style: .circular)
                     icon.settingsRowHoverFill(hovered && enabled, in: shape).contentShape(shape)
                 } else {
-                    icon.settingsRowHoverFill(hovered && enabled).contentShape(Capsule())
+                    icon.settingsRowHoverFill(hovered && enabled).contentShape(DSRadius.shape(DSRadius.sm))
                 }
             }
             .buttonStyle(.pressScale)

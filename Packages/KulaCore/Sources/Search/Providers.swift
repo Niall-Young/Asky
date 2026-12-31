@@ -636,6 +636,11 @@ public final class SpotlightProvider: SearchProvider {
         scheduleRefresh(rebuild: true)
     }
 
+    public func cancelRebuild() {
+        // A cancel can arrive while configureIndex is still checking folder access.
+        refreshQueue.async { [self] in localIndex.cancelRebuild() }
+    }
+
     private let refreshQueue = DispatchQueue(label: "app.asky.spotlight.refresh", qos: .utility)
 
     private func scheduleRefresh(rebuild: Bool) {

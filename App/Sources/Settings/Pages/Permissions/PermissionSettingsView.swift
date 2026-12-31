@@ -112,7 +112,7 @@ final class PermissionSettingsModel {
         let statuses = await readStatuses(permissions)
         guard !Task.isCancelled else { return }
         for (permission, revision) in reads where states.isCurrent(permission, revision: revision) {
-            states[permission] = statuses[permission]
+            if let status = statuses[permission] { states[permission] = status }
         }
     }
 }
@@ -153,18 +153,14 @@ struct PermissionSettingsView: View {
         let refreshAction = Self.refreshButton(loading: refreshing, disabled: model.requesting != nil) {
             Task { await refresh(userInitiated: true) }
         }
-        SettingsPageScaffold(tab: .permissions, iconAction: refreshAction) {
+        DSSettingsPageTemplate(tab: .permissions, action: refreshAction) {
             let groups = PermissionGroup.groups(in: model.states, firstRows: preparation == .firstRows)
-            SettingsForm {
-                ForEach(groups) { group in
-                    Section {
-                        ForEach(group.permissions) { permission in
-                            PermissionOverviewRow(permission: permission, model: model, toast: app.settingsToast)
-                        }
-                    } header: {
-                        if groups.count > 1 {
-                            SettingsSectionTitle(group.enabled ? L10n.text("已开启") : L10n.text("未开启"))
-                        }
+            ForEach(groups.sorted { $0.enabled && !$1.enabled }) { group in
+                let title = group.enabled ? L10n.text("已开启") : L10n.text("未开启")
+                DSFormCardBlock(heading: groups.count > 1 ? title : nil, followsHero: group.enabled) {
+                    ForEach(group.permissions) { permission in
+                        PermissionOverviewRow(permission: permission, model: model, toast: app.settingsToast,
+                                              refreshing: refreshing)
                     }
                 }
             }
@@ -174,13 +170,11 @@ struct PermissionSettingsView: View {
 
     private func refresh(userInitiated: Bool = false) async {
         guard !refreshing, model.requesting == nil else { return }
-        let feedback = userInitiated ? SettingsRefreshFeedback() : nil
         if userInitiated { refreshing = true }
         defer {
             if userInitiated { refreshing = false }
         }
         await model.refresh()
-        await feedback?.waitIfNeeded()
         if userInitiated && !Task.isCancelled {
             app.settingsToast.showSuccess(NSLocalizedString("已刷新权限状态", comment: ""))
         }
@@ -206,40 +200,6 @@ struct FeaturePermissionRow: View {
             .onPermissionRefresh(poll: permission != .fullDiskAccess) {
                 await model.refresh([permission])
             }
-    }
-}
-
-struct PermissionSettingsLabel: View {
-    let title: String
-    let state: PermissionState?
-    var detail: String? = nil
-    var trailingBadge = false
-
-    var body: some View {
-        HStack(spacing: SettingsMetrics.rowSpacing) {
-            Text(title)
-                .frame(maxWidth: trailingBadge ? .infinity : nil, alignment: .leading)
-            if let state {
-                SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state))
-                    .fixedSize()
-                    .accessibilityLabel(detail ?? L10n.text(state.rawValue))
-            }
-        }
-    }
-
-    private func tagTitle(_ state: PermissionState) -> String {
-        switch state {
-        case .authorized: NSLocalizedString("已授权", comment: "")
-        case .perTarget: NSLocalizedString("按需授权", comment: "")
-        default: NSLocalizedString("未授权", comment: "")
-        }
-    }
-
-    private func tagTone(_ state: PermissionState) -> SettingsStatusBadge.Tone {
-        switch state {
-        case .authorized, .perTarget: .positive
-        default: .warning
-        }
     }
 }
 
@@ -269,62 +229,49 @@ struct PermissionOverviewRow: View {
     let permission: SystemPermission
     let model: PermissionSettingsModel
     let toast: SettingsToastModel
+    var refreshing = false
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: DSSpacing.none) {
             LauncherSystemArtwork.permission(permission)
-                .settingsListIcon()
-                .padding(.trailing, SettingsMetrics.listIconSpacing)
-            Text(permission.title).lineLimit(1)
-            Spacer(minLength: 8)
+                .dsRowIcon(size: DSSizing.cellIconSize)
+                .padding(.trailing, DSSpacing.sm)
+            DSLabel(permission.title).dsTextStyle(.cellTitle).lineLimit(1).help(permission.title)
+            Spacer(minLength: DSSpacing.sm)
             if let state = model.states[permission] {
                 if state.isEnabled {
-                    SettingsStatusBadge(title: state == .authorized ? L10n.text("已授权") : L10n.text("按需授权"),
-                                        tone: .positive)
+                    DSTag(title: state == .authorized ? L10n.text("已授权") : L10n.text("按需授权"),
+                                        tone: .success)
                         .accessibilityLabel(L10n.text(state.rawValue))
                         .accessibilityIdentifier("permission-status-" + permission.id)
                 } else {
-                    PermissionGrantButton(permission: permission, state: state, model: model, toast: toast)
+                    PermissionGrantButton(permission: permission, state: state, model: model, toast: toast,
+                                          refreshing: refreshing)
                 }
             }
         }
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+        .frame(height: DSSizing.cellSingleHeight)
+        .dsRowBoundary()
     }
 }
 
-struct PermissionSettingsRow: View {
-    let permission: SystemPermission
-    let model: PermissionSettingsModel
-    let toast: SettingsToastModel
-
-    var body: some View {
-        let state = model.states[permission]
-        let trailingBadge = state?.isEnabled == true
-        HStack(spacing: 0) {
-            LauncherSystemArtwork.permission(permission)
-                .settingsListIcon()
-                .padding(.trailing, SettingsMetrics.listIconSpacing)
-            PermissionSettingsLabel(title: permission.title, state: state, trailingBadge: trailingBadge)
-            if let state, !trailingBadge {
-                Spacer(minLength: 8)
-                PermissionGrantButton(permission: permission, state: state, model: model, toast: toast)
-            }
-        }
-    }
-}
+typealias PermissionSettingsRow = PermissionOverviewRow
 
 private struct PermissionGrantButton: View {
     let permission: SystemPermission
     let state: PermissionState
     let model: PermissionSettingsModel
     let toast: SettingsToastModel
+    var refreshing = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let loading = model.requesting == permission
-        SettingsButton(L10n.text("去授权"), isLoading: loading) {
+        let loading = refreshing || model.requesting == permission
+        DSButton(title: L10n.text("去授权"), loading: loading) {
             grant(from: state)
         }
-        .disabled(model.requesting != nil)
+        .dsInteractionLocked(model.requesting != nil)
         .accessibilityIdentifier("permission-grant-" + permission.id)
     }
 

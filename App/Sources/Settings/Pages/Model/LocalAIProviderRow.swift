@@ -1,7 +1,6 @@
 import AgentHost
 import Contracts
 import SwiftUI
-import Theme
 
 struct LocalAIProviderRow: View {
     #if DEBUG
@@ -14,7 +13,6 @@ struct LocalAIProviderRow: View {
     let provider: LocalAIProvider
     @Binding var result: LocalAICatalog?
     var onboarding = false
-    @Environment(\.colorScheme) private var scheme
     @State private var installed = false
     @State private var busy = false
     @State private var refresh = 0
@@ -32,6 +30,7 @@ struct LocalAIProviderRow: View {
     }
 
     private func perform(_ action: Action) {
+        guard !busy, pendingAction == nil else { return }
         pendingAction = action
         refresh += 1
     }
@@ -47,16 +46,16 @@ struct LocalAIProviderRow: View {
             #endif
             let action = pendingAction
             pendingAction = nil
-            let feedback = action == nil ? nil : SettingsRefreshFeedback()
             busy = true
             defer { busy = false }
-            let available = LocalAICatalog.installed(provider)
-            if action == nil { installed = available }
+            let provider = self.provider
+            let available = await Task.detached(priority: .utility) { LocalAICatalog.installed(provider) }.value
+            guard !Task.isCancelled else { return }
+            if action == nil && saved.isEmpty { installed = available }
             let connecting = action == .connect && saved.isEmpty
             do {
                 let catalog = available && (!saved.isEmpty || connecting)
                     ? try await LocalAICatalog.connect(provider) : nil
-                await feedback?.waitIfNeeded()
                 try Task.checkCancellation()
                 installed = available
                 result = catalog
@@ -73,7 +72,6 @@ struct LocalAIProviderRow: View {
                     }
                 }
             } catch {
-                await feedback?.waitIfNeeded()
                 guard !Task.isCancelled else { return }
                 installed = available
                 result = nil
@@ -91,43 +89,42 @@ struct LocalAIProviderRow: View {
         }
     }
 
-    func settingsRow(installed: Bool) -> some View {
-        HStack(spacing: SettingsMetrics.listIconSpacing) {
-            SettingsIconLabel {
-                ModelProviderIcon(image: provider.providerIcon, size: SettingsMetrics.listIconSize)
-                    .foregroundStyle(ThemeColor.kIconSubtle)
-                HStack(spacing: SettingsMetrics.rowSpacing) {
-                    Text(provider.title).settingsRowTitle()
-                    if let result, !saved.isEmpty, error == nil {
-                        let title = NSLocalizedString("已连接", comment: "")
-                        let status = [title, result.plan].compactMap { $0 }.joined(separator: "\n")
-                        SettingsStatusBadge(title: title, tone: .positive)
-                            .fixedSize()
-                            .accessibilityLabel(status)
-                            .help(status)
+    func settingsRow(installed: Bool, detecting: Bool? = nil) -> some View {
+        let checking = detecting ?? (busy || pendingAction != nil)
+        return HStack(spacing: DSSizing.cellIconSpacing) {
+            ModelProviderIcon(image: provider.providerIcon, size: DSSizing.cellIconSize)
+                .foregroundStyle(DSColor.Icon.secondary)
+            DSLabel(provider.title).dsTextStyle(.cellTitle).lineLimit(1)
+            if let result, !saved.isEmpty, error == nil {
+                let title = L10n.text("已连接")
+                let status = [title, result.plan].compactMap { $0 }.joined(separator: "\n")
+                DSTag(title: title, tone: .success).fixedSize().accessibilityLabel(status).help(status)
+            }
+            Spacer(minLength: DSSpacing.none)
+            if !installed || saved.isEmpty {
+                HStack(spacing: DSSpacing.sm) {
+                    DSActivitySlot(busy: checking)
+                    if !installed { DSTag(title: L10n.text("未安装")).dsGeometrySample("providerTag") }
+                    DSButton(title: installed ? L10n.text("连接") : L10n.text("刷新"), style: .secondary,
+                             alternateTitle: installed ? L10n.text("刷新") : L10n.text("连接"), locked: checking) {
+                        perform(installed ? .connect : .refresh)
                     }
+                    .fixedSize()
+                    .dsGeometrySample(installed ? "providerConnect" : "providerRefresh")
                 }
-            }
-            Spacer()
-            if !installed {
-                SettingsStatusBadge(title: NSLocalizedString("未安装", comment: ""))
-            } else if saved.isEmpty {
-                SettingsButton(NSLocalizedString("连接", comment: ""), isLoading: busy,
-                               loadingTitle: NSLocalizedString("检查中…", comment: "")) {
-                    perform(.connect)
-                }
-            }
-            if !installed || !saved.isEmpty {
-                refreshButton().settingsTrailingIcon(hasLeadingLabel: !installed)
+            } else {
+                refreshButton
             }
         }
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
     }
 
-    private func refreshButton(color: Color? = nil) -> some View {
-        SettingsRefreshButton(isLoading: busy, iconColor: color) {
+    private var refreshButton: some View {
+        DSButton(title: L10n.text("刷新"), style: .iconOnly, icon: "arrow.clockwise", loading: busy) {
             perform(.refresh)
         }
-        .accessibilityLabel(NSLocalizedString(busy ? "检查中…" : "刷新", comment: ""))
+        .dsGeometrySample("providerRefresh")
+        .accessibilityLabel(L10n.text(busy ? "检查中…" : "刷新"))
     }
 
     @ViewBuilder private var onboardingContent: some View {
@@ -137,17 +134,17 @@ struct LocalAIProviderRow: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 26, height: 26)
-                .foregroundStyle(scheme == .dark ? Color.white : .black.opacity(0.87))
+                .foregroundStyle(DSColor.Text.primary)
                 .onboardingIcon()
                 .accessibilityHidden(true)
             Text(provider.title)
-                .font(.system(size: 14, weight: .medium))
+                .font(Font(DSTypography.Token.body.font))
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .minimumScaleFactor(12 / DSTypography.Token.body.fontSize)
                 .accessibilityIdentifier("onboarding-provider-\(provider.rawValue)")
                 .frame(maxWidth: .infinity, alignment: .leading)
             if installed && saved.isEmpty {
-                SettingsButton(L10n.text("连接"), isLoading: busy, font: .system(size: 13, weight: .medium)) {
+                SettingsButton(L10n.text("连接"), isLoading: busy, font: Font(DSTypography.Token.button.font)) {
                     perform(.connect)
                 }
                 .environment(\.settingsControlSurface, .card)
@@ -155,13 +152,13 @@ struct LocalAIProviderRow: View {
             } else {
                 HStack(spacing: 4) {
                     if !installed {
-                        SettingsStatusBadge(title: L10n.text("未安装"), font: .system(size: 13, weight: .medium))
+                        DSTag(title: L10n.text("未安装"))
                             .accessibilityIdentifier("onboarding-status-" + provider.rawValue)
                     } else if let result, error == nil {
-                        SettingsStatusBadge(title: L10n.text("已连接"), tone: .positive, font: .system(size: 13, weight: .medium))
+                        SettingsStatusBadge(title: L10n.text("已连接"), tone: .positive, font: Font(DSTypography.Token.button.font))
                             .help(result.plan ?? L10n.text("已连接"))
                     }
-                    refreshButton(color: (scheme == .dark ? Color.white : .black).opacity(0.6))
+                    refreshButton
                         .accessibilityIdentifier("onboarding-action-\(provider.rawValue)")
                 }
             }

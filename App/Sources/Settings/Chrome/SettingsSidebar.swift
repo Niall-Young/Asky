@@ -147,7 +147,7 @@ struct SettingsSidebar: View {
                               proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: compact ? 0 : 2) {
             Text(group.title)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(Font(DSTypography.Token.sectionHeader.font))
                 .foregroundStyle(ThemeColor.kTextSubtlest)
                 .padding(.horizontal, SettingsMetrics.sidebarRowInset)
                 .padding(.top, isFirst ? 2 : (compact ? 8 : 14))
@@ -187,7 +187,7 @@ struct SettingsSidebar: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            .font(.system(size: SettingsMetrics.rowTitleSize, weight: isSelected ? .medium : .regular))
+            .font(Font(DSTypography.Token.body.font))
             .foregroundStyle(isSelected ? ThemeColor.kText : ThemeColor.kTextSubtle)
             .padding(.horizontal, SettingsMetrics.sidebarRowInset)
             .padding(.vertical, 4)
@@ -241,7 +241,7 @@ struct SettingsSidebar: View {
         let results = searchResults
         if results.isEmpty {
             Text(NSLocalizedString("未找到匹配的设置", comment: ""))
-                .font(.system(size: 13))
+                .font(Font(DSTypography.Token.body.font))
                 .foregroundStyle(ThemeColor.kTextSubtlest)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, SettingsMetrics.sidebarRowInset)
@@ -258,13 +258,13 @@ struct SettingsSidebar: View {
                                 SettingsSidebarIcon.searchResult(item.iconAsset)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(item.title)
-                                        .font(.system(size: 13.5))
+                                        .font(Font(DSTypography.Token.body.font))
                                         .settingsRowTitle()
                                         .foregroundStyle(ThemeColor.kText)
                                         .lineLimit(2)
                                         .truncationMode(.middle)
                                     Text(item.breadcrumb)
-                                        .font(.system(size: 11.5))
+                                        .font(Font(DSTypography.Token.caption.font))
                                         .foregroundStyle(SettingsTextStyle.helper)
                                         .lineLimit(2)
                                         .truncationMode(.middle)

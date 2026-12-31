@@ -11,18 +11,15 @@ struct StarRepositoryRow: View {
     @State private var bounce = 0
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(NSLocalizedString("开源项目", comment: ""))
-            Spacer(minLength: 0)
+        DSCell(title: NSLocalizedString("开源项目", comment: "")) {
             if starred {
                 Image(mingCute: "star.fill", size: 14)
                     .foregroundStyle(BrandColor.yellow.tint)
                     .symbolEffect(.bounce, value: bounce)
                     .accessibilityLabel(NSLocalizedString("已点亮 Star，感谢支持！", comment: ""))
             }
-            SettingsButton(starred ? NSLocalizedString("查看仓库", comment: "")
-                                   : NSLocalizedString("去点 Star", comment: ""),
-                           assetImage: "GitHubMark") {
+            DSButton(title: starred ? NSLocalizedString("查看仓库", comment: "")
+                                    : NSLocalizedString("去点 Star", comment: "")) {
                 openedPage = true
                 _ = ToolService.openLauncherURL(ToolService.appRepositoryURL)
             }

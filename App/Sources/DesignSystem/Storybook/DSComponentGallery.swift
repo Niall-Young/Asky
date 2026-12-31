@@ -139,7 +139,7 @@ struct DSComponentGallery: View {
                     path = path == "~/Documents" ? "~/Desktop" : "~/Documents"
                 }.frame(width: DSSizing.addField * 2)
             }
-            DSCell(title: "Hotkey") { DSHotKeyField(value: $shortcut, reset: { shortcut = "⇧ Q" }) }
+            DSCell(title: "Hotkey") { DSHotKeyField(value: $shortcut, defaultValue: "⇧ Q", reset: { shortcut = "⇧ Q" }) }
             DSCell(title: "Inline select") { DSSelect(selection: $theme, options: themes.map { ($0, $0) }) }
             DSCell(title: "Field select") {
                 DSSelect(selection: $theme, options: themes.map { ($0, $0) }, style: .field)

@@ -12,81 +12,69 @@ struct WindowManagementSettingsView: View {
     private var enabled: Bool { app.preferences.windowManagementEnabled }
 
     var body: some View {
-        SettingsPageScaffold(tab: .windows) {
-            SettingsForm {
-                Section {
-                    WindowManagementSwitches(app: app)
+        LauncherCatalogPage(tab: .windows, router: app.settingsRouter) {
+            DSFormCardBlock { WindowManagementSwitches(app: app) }
+            DSFormCardBlock(heading: L10n.text("系统权限")) {
+                FeaturePermissionRow(permission: .accessibility, toast: app.settingsToast, model: app.permissionSettings)
+            }
+            if preparation != .firstRows {
+                DSFormCardBlock(heading: L10n.text("指令与快捷键"), inset: DSSpacing.cardRowHorizontalPadding) {
+                    PanelShortcutRow(app: app, panel: .windowManagement).disabled(!enabled)
+                    LauncherSearchCommandRow(app: app, commandID: "windows")
+                    // Display commands have their own launcher keywords and global shortcuts.
+                    LauncherSearchCommandRow(app: app, commandID: "windowPreviousDisplay")
+                    LauncherSearchCommandRow(app: app, commandID: "windowNextDisplay")
                 }
-
-                SettingsSection(L10n.text("系统权限")) {
-                    FeaturePermissionRow(permission: .accessibility, toast: app.settingsToast,
-                                         model: app.permissionSettings)
-                }
-
-                if preparation != .firstRows {
-                    SettingsSection(L10n.text("指令与快捷键")) {
-                        PanelShortcutRow(app: app, panel: .windowManagement)
-                            .disabled(!enabled)
-                            .opacity(enabled ? 1 : 0.5)
-                        LauncherSearchCommandRow(app: app, commandID: "windows")
-                    }
-                }
-                if preparation == .complete || preparation == .visible {
-                    options
-                }
+                .environment(\.isShortcutsSettingsPage, true)
+            }
+            if preparation == .complete || preparation == .visible {
+                options.disabled(!enabled)
             }
         }
     }
 
     @ViewBuilder private var options: some View {
-        Section {
-            SettingsNavigationRow(
-                L10n.text("多窗口场景"),
-                value: L10n.format("%d 项", app.preferences.windowRooms.count),
-                action: { app.settingsRouter.extensionPath.append(.windowRooms) }
-            ) {
-                LauncherFunctionIcon(kind: .windowRoom())
-                    .settingsListIcon()
+        DSFormCardBlock {
+            DSNavigationCell(title: L10n.text("多窗口场景"), detail: L10n.format("%d 项", app.preferences.windowRooms.count)) {
+                app.settingsRouter.extensionPath.append(.windowRooms)
             }
             .accessibilityIdentifier("window-management-rooms-entry")
         }
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.5)
 
-        SettingsSection(L10n.text("分屏指令与快捷键", table: .windowManagement), rowsEnabled: enabled) {
-            SettingsNavigationRow(
-                L10n.text("配置分屏指令与快捷键"),
-                value: L10n.format("已设 %d 项", app.preferences.windowCommandHotKeys.count)
-            ) {
-                app.settingsRouter.extensionPath.append(.windowTilingCommands)
-            }
-            .accessibilityIdentifier("window-management-commands-entry")
-
+        DSFormCardBlock(heading: L10n.text("分屏指令与快捷键", table: .windowManagement)) {
             WindowShortcutPresetRow(app: app)
+                .settingsHighlightTarget("window-management-commands-entry", router: app.settingsRouter)
         }
 
-        SettingsSection(L10n.text("选项"), rowsEnabled: enabled) {
-            WindowRepeatRow(app: app)
+        ForEach(WindowTilingCatalog.grouped(), id: \.group) { section in
+            DSCommandTableBlock.Module(title: L10n.text(section.group.titleKey, table: .windowManagement)) {
+                WindowCommandRows(app: app, commands: section.commands)
+            }
+        }
 
-            LabeledContent(L10n.text("窗口间距", table: .windowManagement)) {
-                HStack(spacing: 8) {
-                    Text("\(app.preferences.windowGap) pt")
-                        .monospacedDigit()
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                    Stepper(
-                        L10n.text("窗口间距", table: .windowManagement),
-                        value: $app.preferences.windowGap,
-                        in: WindowTilingEngine.gapRange,
-                        step: 2
-                    )
-                    .labelsHidden()
+        DSFormCardBlock(heading: L10n.text("选项")) {
+            WindowRepeatRow(app: app)
+            DSCell(title: L10n.text("窗口间距", table: .windowManagement)) {
+                let range = WindowTilingEngine.gapRange
+                DSStepper(value: Binding(
+                    get: { app.preferences.windowGap },
+                    set: { value in
+                        // Keep the original two-point increment for both directions.
+                        let gap = app.preferences.windowGap
+                        let next = gap + (value - gap) * 2
+                        app.preferences.windowGap = min(range.upperBound, max(range.lowerBound, next))
+                    }
+                ), range: range, unit: " pt")
+                .accessibilityLabel(L10n.text("窗口间距", table: .windowManagement))
+                if app.preferences.windowGap != 0 {
+                    DSResetButton { app.preferences.windowGap = 0 }
                 }
             }
             .settingsHighlightTarget("windows-options", router: app.settingsRouter)
-
-            Toggle(L10n.text("切换显示器时首尾环绕", table: .windowManagement), isOn: $app.preferences.windowWrapsDisplays)
-
-            Toggle(L10n.text("跨屏保持比例", table: .windowManagement), isOn: $app.preferences.windowKeepsProportions)
+            FeatureSwitchRow(title: L10n.text("切换显示器时首尾环绕", table: .windowManagement),
+                             isOn: $app.preferences.windowWrapsDisplays)
+            FeatureSwitchRow(title: L10n.text("跨屏保持比例", table: .windowManagement),
+                             isOn: $app.preferences.windowKeepsProportions)
         }
     }
 }
@@ -97,18 +85,16 @@ struct WindowManagementSwitches: View {
     var body: some View {
         WindowManagementEnabledRow(isOn: $app.preferences.windowManagementEnabled)
         Group {
-            Toggle(L10n.text("拖拽窗口贴边自动分屏", table: .windowManagement),
+            FeatureSwitchRow(title: L10n.text("拖拽窗口贴边自动分屏", table: .windowManagement),
                    isOn: $app.preferences.windowDragSnapEnabled)
                 .accessibilityIdentifier("window-drag-snap")
                 .settingsHighlightTarget("window-drag-snap", router: app.settingsRouter)
-            Toggle(
-                NSLocalizedString("在启动器中显示分屏与场景指令", comment: ""),
+            FeatureSwitchRow(
+                title: NSLocalizedString("在启动器中显示分屏与场景指令", comment: ""),
                 isOn: $app.preferences.windowManagementShowInLauncher
             )
         }
-        .toggleStyle(.settingsSwitch)
         .disabled(!app.preferences.windowManagementEnabled)
-        .opacity(app.preferences.windowManagementEnabled ? 1 : 0.5)
     }
 }
 
@@ -116,8 +102,7 @@ private struct WindowManagementEnabledRow: View {
     @Binding var isOn: Bool
 
     var body: some View {
-        Toggle(L10n.text("启用窗口分屏", table: .windowManagement), isOn: $isOn)
-            .toggleStyle(.settingsSwitch)
+        FeatureSwitchRow(title: L10n.text("启用窗口分屏", table: .windowManagement), isOn: $isOn)
             .accessibilityIdentifier("window-management-enabled")
     }
 }
@@ -126,8 +111,8 @@ private struct WindowRepeatRow: View {
     @Bindable var app: AppModel
 
     var body: some View {
-        LabeledContent(L10n.text("重复触发循环", table: .windowManagement)) {
-            SettingsChoice(selection: $app.preferences.windowCycleMode,
+        DSCell(title: L10n.text("重复触发循环", table: .windowManagement)) {
+            DSSelect(selection: $app.preferences.windowCycleMode,
                            options: WindowCycleMode.allCases.map { ($0, L10n.text($0.titleKey, table: .windowManagement)) })
                 .accessibilityIdentifier("window-repeat-mode")
         }
@@ -143,14 +128,14 @@ private struct WindowShortcutPresetRow: View {
     }
 
     var body: some View {
-        LabeledContent(L10n.text("快捷键预设", table: .windowManagement)) {
+        DSCell(title: L10n.text("快捷键预设", table: .windowManagement)) {
             HStack(spacing: 8) {
-                SettingsChoice(
+                DSSelect(
                     selection: $chosenPreset,
                     options: [("", L10n.text("选择预设…", table: .windowManagement))]
                         + WindowShortcutPreset.allCases.map { ($0.rawValue, $0.title) }
                 )
-                SettingsButton(L10n.text("套用", table: .windowManagement)) {
+                DSButton(title: L10n.text("套用", table: .windowManagement)) {
                     guard let preset = WindowShortcutPreset(rawValue: chosenPreset) else { return }
                     Task { await applyPreset(preset) }
                 }
@@ -160,7 +145,7 @@ private struct WindowShortcutPresetRow: View {
                         && app.preferences.windowCycleMode != .off && app.windowCommandHotKeyErrors.isEmpty)
                 )
                 if !app.preferences.windowCommandHotKeys.isEmpty {
-                    SettingsButton(L10n.text("清空")) {
+                    DSButton(title: L10n.text("清空")) {
                         Task { await confirmClearAllShortcuts() }
                     }
                 }
@@ -226,7 +211,6 @@ struct WindowTilingCommandsSubpage: View {
     @Bindable var app: AppModel
     let onBack: () -> Void
     @State private var query = ""
-    @FocusState private var focusedAlias: WindowTilingCommandID?
 
     private var enabled: Bool { app.preferences.windowManagementEnabled }
 
@@ -255,96 +239,147 @@ struct WindowTilingCommandsSubpage: View {
                           identifier: "window-command-search")) {
             SettingsSubpageHeader(title: L10n.text("分屏指令与快捷键", table: .windowManagement), onBack: onBack)
         } content: {
-            SettingsForm {
-                Section {
-                    WindowManagementEnabledRow(isOn: $app.preferences.windowManagementEnabled)
-                    WindowShortcutPresetRow(app: app).disabled(!enabled)
-                    WindowRepeatRow(app: app).disabled(!enabled)
-                }
-                let groups = filteredGroups
-                if groups.isEmpty {
-                    Section {
-                        Text(L10n.text("未找到匹配的分屏指令", table: .windowManagement))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                    }
-                } else {
-                    ForEach(groups, id: \.group) { section in
-                        SettingsSection(L10n.text(section.group.titleKey, table: .windowManagement), rowsEnabled: enabled) {
-                            ForEach(section.commands) { command in
-                                WindowCommandSettingsRow(
-                                    app: app,
-                                    command: command,
-                                    featureEnabled: enabled,
-                                    showsInLauncher: app.preferences.windowManagementShowInLauncher,
-                                    aliasFocus: $focusedAlias
-                                )
-                                .commandLinkMenu(app, .windowCommand, command.id.rawValue)
-                                .settingsHighlightTarget("window-cmd-\(command.id.rawValue)", router: app.settingsRouter)
-                            }
+            ScrollViewReader { proxy in
+                SettingsPageScrollView {
+                    VStack(alignment: .leading, spacing: DSSpacing.sectionGap) {
+                        DSFormCardBlock {
+                            WindowManagementEnabledRow(isOn: $app.preferences.windowManagementEnabled)
+                            WindowShortcutPresetRow(app: app).disabled(!enabled)
+                            WindowRepeatRow(app: app).disabled(!enabled)
+                        }
+                        let groups = filteredGroups
+                        let width = app.preferences.windowCommandColumnWidth
+                        if groups.isEmpty {
+                            LauncherCatalogEmpty(message: L10n.text("未找到匹配的分屏指令", table: .windowManagement))
+                        }
+                        ForEach(groups, id: \.group) { section in
+                            DSFormCardBlock(heading: L10n.text(section.group.titleKey, table: .windowManagement),
+                                            inset: DSSpacing.cardRowHorizontalPadding) {
+                                ForEach(section.commands) { command in
+                                    WindowCommandSettingsRow(app: app, command: command, shortcutWidth: width)
+                                        .commandLinkMenu(app, .windowCommand, command.id.rawValue)
+                                        .settingsHighlightTarget("window-cmd-\(command.id.rawValue)", router: app.settingsRouter)
+                                }
+                            }.disabled(!enabled)
                         }
                     }
+                    .frame(maxWidth: DSSizing.readingWidth, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                    .environment(\.settingsScrollProxy, proxy)
                 }
             }
-            .lazyCommandSections(router: app.settingsRouter)
         }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
+    }
+}
+
+extension SettingsPreferences {
+    @MainActor var windowCommandColumnWidth: CGFloat {
+        let labels = windowCommandHotKeys.values.map(\.label) + windowRooms.compactMap { $0.hotKey?.label }
+        return labels.reduce(DSSizing.shortcutColumn) {
+            max($0, DSKeycaps.width(for: $1) + DSSizing.shortcutAccessory)
+        }
+    }
+}
+
+struct WindowCommandRows: View {
+    let app: AppModel
+    let commands: [WindowTilingCommand]
+
+    var body: some View {
+        let width = app.preferences.windowCommandColumnWidth
+        ForEach(commands) { command in
+            WindowCommandSettingsRow(app: app, command: command, shortcutWidth: width)
+                .commandLinkMenu(app, .windowCommand, command.id.rawValue)
+                .settingsHighlightTarget("window-cmd-\(command.id.rawValue)", router: app.settingsRouter)
+        }
+        .disabled(!app.preferences.windowManagementEnabled)
     }
 }
 
 struct WindowCommandSettingsRow: View {
     @Bindable var app: AppModel
     let command: WindowTilingCommand
-    let featureEnabled: Bool
-    let showsInLauncher: Bool
-    var aliasFocus: FocusState<WindowTilingCommandID?>.Binding
-
+    var shortcutWidth: CGFloat = DSSizing.shortcutColumn
     private var isVisible: Bool { app.preferences.isWindowCommandVisibleInLauncher(command.id) }
-    private var shortcut: LauncherActionShortcut? { app.preferences.windowHotKey(for: command.id) }
-    private var registrationError: String? { app.windowCommandHotKeyErrors[command.id] }
 
     var body: some View {
         let title = L10n.text(command.titleKey, table: .windowManagement)
-        SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == command.id) {
-            LauncherFunctionIcon(kind: .windowTiling(command))
-                .settingsListIcon()
-            Text(title).lineLimit(1).help(title)
-        } controls: {
-            SettingsAliasField(
-                placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
-                identifier: "window-command-alias-" + command.id.rawValue,
-                initialValue: app.preferences.windowCommandAlias(command.id),
-                width: SettingsMetrics.aliasInputWidth, focus: aliasFocus, focusValue: command.id
-            ) { app.commandCoordinator.saveAlias($0, for: .windowCommand(command.id.rawValue)) }
-            .disabled(!featureEnabled || !showsInLauncher || !isVisible)
-            .opacity((featureEnabled && showsInLauncher && isVisible) ? 1 : 0.45)
-
-            HotKeyRecorder(
-                label: shortcut?.label ?? "",
-                allowsPlainKey: false,
-                allowsDoubleTapModifier: false,
-                onClear: { app.shortcutCoordinator.clearWindowCommand(command.id) },
-                onRecordingChange: { app.onHotKeyRecordingChange?($0) },
-                apply: { code, modifiers, label in
-                    app.shortcutCoordinator.applyWindowCommand(command.id, code: code, modifiers: modifiers, label: label)
-                }
-            )
-            .help(registrationError ?? L10n.text("快捷键"))
-        } checkbox: {
-            Toggle(title, isOn: Binding(
-                get: { isVisible },
-                set: { visible in
-                    if visible { app.preferences.disabledWindowCommands.remove(command.id.rawValue) }
+        let showsInLauncher = app.preferences.windowManagementShowInLauncher
+        let icon = LauncherFunctionIcon.Kind.windowTiling(command)
+        HStack(spacing: DSSpacing.sm) {
+            LauncherFunctionIcon(kind: icon).dsRowIcon()
+            DSLabel(title).dsTextStyle(.body).lineLimit(1).help(title)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            WindowAliasField(title: title, identifier: "window-command-alias-" + command.id.rawValue,
+                             value: app.preferences.windowCommandAlias(command.id), toast: app.settingsToast) {
+                app.commandCoordinator.saveAlias($0, for: .windowCommand(command.id.rawValue))
+            }.disabled(!showsInLauncher || !isVisible)
+            // Hiding a tiling action in Launcher must not disable its direct shortcut.
+            LauncherCatalogRecorder(app: app, title: title, icon: icon, shortcut: .init(
+                label: app.preferences.windowHotKey(for: command.id)?.label ?? "",
+                error: app.windowCommandHotKeyErrors[command.id],
+                clear: { app.shortcutCoordinator.clearWindowCommand(command.id) },
+                apply: { app.shortcutCoordinator.applyWindowCommand(command.id, code: $0, modifiers: $1, label: $2) }
+            )).frame(width: shortcutWidth, alignment: .leading)
+            DSCheckbox(title: title, value: Binding(
+                get: { isVisible ? .on : .off },
+                set: { value in
+                    if value == .on { app.preferences.disabledWindowCommands.remove(command.id.rawValue) }
                     else { app.preferences.disabledWindowCommands.insert(command.id.rawValue) }
                 }
-            ))
-            .toggleStyle(SettingsCheckboxStyle())
-            .disabled(!featureEnabled || !showsInLauncher)
+            ), isDisabled: !showsInLauncher)
+            .offset(x: DSSpacing.cardRowHorizontalPadding - DSSizing.checkInset)
             .help(L10n.text("在启动器中显示此指令", table: .windowManagement))
             .accessibilityIdentifier("window-command-visible-" + command.id.rawValue)
         }
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+        .frame(height: DSSizing.commandRow).dsRowBoundary()
+        .dsCommandAppearance(enabled: showsInLauncher && isVisible)
     }
 }
 
+struct WindowAliasField: View {
+    let title: String
+    let identifier: String
+    let value: String
+    let toast: SettingsToastModel
+    let save: (String) -> Result<String, CommandValidationError>
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+    @Environment(\.dsCommandDimmed) private var rowDimmed
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        let alias = L10n.text("别名")
+        TextField("", text: $draft, prompt: Text(alias).foregroundColor(DSColor.Text.placeholder))
+            .textFieldStyle(.plain).font(Font(DSTypography.Token.body.font)).foregroundStyle(DSColor.Text.primary)
+            .lineLimit(1).offset(y: DSTypography.aliasEditorOffset).focused($focused).focusEffectDisabled()
+            .padding(.horizontal, DSSpacing.sm)
+            .frame(width: DSSizing.aliasColumn, height: DSSizing.inlineInputHeight)
+            .dsGeometrySample("windowAlias")
+            .dsAliasHover(editing: focused)
+            .background {
+                if focused { DSColor.Border.none.fieldChrome(.settings, focused: true, hovered: false) }
+            }
+            .opacity(enabled || rowDimmed ? 1 : DSColor.Interaction.disabledOpacity)
+            .accessibilityLabel(title + " " + alias).accessibilityIdentifier(identifier)
+            .settingsTooltip(focused && (draft as NSString).size(withAttributes: [.font: DSTypography.Token.body.font]).width
+                > DSSizing.aliasColumn - DSSpacing.lg ? draft : nil)
+            .onChange(of: value, initial: true) { _, new in if !focused { draft = new } }
+            .onSubmit { focused = false }
+            .onExitCommand { draft = value; focused = false }
+            .onChange(of: focused) { _, editing in
+                guard !editing, draft != value else { return }
+                switch save(draft) {
+                case .success(let normalized): draft = normalized
+                case .failure(let error):
+                    draft = value
+                    toast.showError(error.message)
+                }
+            }
+    }
+}
 
 struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.windows
@@ -386,7 +421,7 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
                 keywords: [L10n.text("配置分屏指令与快捷键"), "左半", "右半", "居中", "最大化", "分屏快捷键", "window", "tile", "half", "maximize"],
-                destination: .extensionPath([.module(.windows), .windowTilingCommands])
+                destination: .extensionModule(.windows, highlightID: "window-management-commands-entry")
             ),
         ]
         for cmd in WindowTilingCatalog.all {
@@ -399,7 +434,7 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
                 breadcrumb: "\(crumb) › \(commandsTitle)",
                 iconAsset: iconAsset,
                 keywords: [cmd.englishTitle, cmd.titleKey, cmd.group.titleKey, L10n.text(cmd.group.titleKey, table: .windowManagement), alias, shortcut].filter { !$0.isEmpty },
-                destination: .extensionPath([.module(.windows), .windowTilingCommands], highlightID: "window-cmd-\(cmd.id.rawValue)")
+                destination: .extensionModule(.windows, highlightID: "window-cmd-\(cmd.id.rawValue)")
             ))
         }
         for room in app.preferences.windowRooms {

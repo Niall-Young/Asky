@@ -14,7 +14,7 @@ struct DSDragHandle: View {
                 }
             }
         }
-        .frame(width: DSSizing.cellIconSize, height: DSSizing.cellIconSize)
+        .frame(width: DSSizing.compactIcon, height: DSSizing.compactIcon)
         .background(ActionArrowCursor(cursor: dragging ? .closedHand : .openHand))
         .accessibilityHidden(true)
     }

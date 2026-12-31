@@ -54,7 +54,6 @@ enum SettingsWindow {
         window.hasShadow = true
         window.contentViewController = controller
         window.delegate = controller
-        window.contentMinSize = minimumSize
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         // Joining an existing full-screen Space must still leave the green button as vertical zoom.
@@ -88,13 +87,36 @@ private final class SettingsMainWindow: SettingsEditingWindow {
     var standardHeight: CGFloat {
         let preferred = SettingsWindow.initialSize.height
         // On short displays leave room for a distinct zoomed state, down to the minimum.
-        return maxSize.height > preferred ? preferred : max(minSize.height, maxSize.height - 24)
+        let available = availableFrame?.height ?? .greatestFiniteMagnitude
+        return available > preferred ? preferred : max(minSize.height, available - 24)
     }
 
     func refreshSizeLimits() {
-        let height = max(SettingsWindow.minimumSize.height, availableFrame?.height ?? .greatestFiniteMagnitude)
-        let maximum = NSSize(width: SettingsMetrics.windowWidth, height: height)
+        let minimum = SettingsWindow.minimumSize
+        let maximum = NSSize(width: minimum.width, height: .greatestFiniteMagnitude)
+        if contentMinSize != minimum { contentMinSize = minimum }
         if contentMaxSize != maximum { contentMaxSize = maximum }
+    }
+
+    // AX and programmatic tilers can bypass the live-resize constraints.
+    // Clamp before AppKit lays out either pane, including animated requests.
+    private func constrained(_ proposed: NSRect) -> NSRect {
+        var result = proposed
+        result.size.width = SettingsMetrics.windowWidth
+        result.size.height = max(SettingsWindow.minimumSize.height, proposed.height)
+        return result
+    }
+
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        super.setFrame(constrained(frameRect), display: flag)
+    }
+
+    override func setFrame(_ frameRect: NSRect, display flag: Bool, animate animateFlag: Bool) {
+        super.setFrame(constrained(frameRect), display: flag, animate: animateFlag)
+    }
+
+    override func setAccessibilityFrame(_ accessibilityFrame: NSRect) {
+        super.setAccessibilityFrame(constrained(accessibilityFrame))
     }
 
     override func zoom(_ sender: Any?) {

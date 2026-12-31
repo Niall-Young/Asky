@@ -38,6 +38,80 @@ class DesignSystemTokenTests(unittest.TestCase):
                 self.assertEqual(1, len(errors), errors)
                 self.assertIn("Tokens.swift:2: [E46]", errors[0])
 
+    def test_inline_shapes_and_card_insets(self):
+        for directory in ("Settings/Components", "Settings/Pages/Calendar", "DesignSystem/Blocks"):
+            for code in ("button.clipShape(Circle())", "label.background(fill, in: Circle())",
+                         "DSFormCardBlock(inset: DSSpacing.md) {}", "DSDivider(inset: 12)",
+                         "row.padding(.horizontal, 12).dsRowBoundary()"):
+                with self.subTest(directory=directory, code=code):
+                    self.assertTrue(self.check(code, directory))
+            self.assertFalse(self.check("DSSectionCard(inset: DSSpacing.cardRowHorizontalPadding) {}", directory))
+
+    def test_record_rows_use_standard_cells(self):
+        source = scripts.parent / "App/Sources"
+        pages = source / "Settings/Pages/Extensions"
+        for file, row in (("CommandsAndAliasesTable", "LauncherCatalogRow"),
+                          ("WindowRoomsSubpage", "WindowRoomSettingsRow")):
+            text = rules._swift_code((pages / (file + ".swift")).read_text())
+            body = text.split("struct " + row, 1)[1].split("\n}", 1)[0]
+            self.assertIn("DSCell(title:", body)
+            self.assertNotIn(".frame(height: DSSizing.commandRow)", body)
+            self.assertNotIn(".padding(.horizontal", body.split("var body: some View {", 1)[1].split("\n    }", 1)[0])
+        cells = rules._swift_code((source / "DesignSystem/Components/DSCells.swift").read_text())
+        self.assertIn("DSCellLayout(multiline:", cells)
+        self.assertIn(".padding(.horizontal, DSSpacing.cardRowHorizontalPadding)", cells)
+        self.assertIn("multiline ? nil : DSSizing.cellSingleHeight", cells)
+
+    def test_command_disabled_appearance_is_shared(self):
+        source = scripts.parent / "App/Sources"
+        table = (source / "DesignSystem/Blocks/DSCommandTableBlock.swift").read_text()
+        self.assertIn(".dsCommandAppearance(enabled: command.enabled)", table)
+        self.assertIn("DSColor.Interaction.disabledOpacity", table)
+        self.assertIn(".grayscale(", table)
+        pages = source / "Settings/Pages"
+        for name in ("Shortcuts/ShortcutsSettingsView", "Extensions/CommandsAndAliasesTable",
+                     "Extensions/WindowManagementSettingsView", "Extensions/WindowRoomsSubpage",
+                     "Extensions/ContactsExtensionSettingsView", "DataAndMCP/ExternalMCPToolsSection"):
+            with self.subTest(name=name):
+                self.assertIn(".dsCommandAppearance(enabled:", (pages / (name + ".swift")).read_text())
+        rooms = (pages / "Extensions/WindowRoomsSubpage.swift").read_text()
+        self.assertIn("SettingsRowActions(items: menuItems", rooms)
+        self.assertNotIn("DSCheckbox(", rooms)
+
+    def test_minimum_text_size(self):
+        for directory in ("DesignSystem/Tokens", "DesignSystem/Components", "Settings/Pages/Shortcuts", "Settings/Chrome"):
+            for code in ("NSFont.systemFont(ofSize: 11.5)", "Text(title).font(.system(size: 9))",
+                         'Font.custom("Title", fixedSize: 10)', "let fontSize: CGFloat = 11",
+                         "Font.system(size: [10, 14, 17][index])", "Spec(fontSize: 11)",
+                         "var fontSize: CGFloat { switch self { case .caption: 11 } }"):
+                with self.subTest(directory=directory, code=code):
+                    self.assertTrue(any("at least 12 pt" in issue for issue in self.check(code, directory)))
+        self.assertFalse(self.check("""
+            // .system(size: 9)
+            static let keySymbol = Font.system(size: 10.5, weight: .medium)
+            let font = NSFont.systemFont(ofSize: 12)
+            let sample = "fontSize = 9"
+            Image(mingCute: "x", size: 10)
+        """, "DesignSystem/Tokens"))
+        self.assertTrue(self.check(".font(.system(size: 11))", "Settings/Pages/Future"))
+
+    def test_all_settings_pages_and_dialogs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pages = root / "App/Sources/Settings/Pages/Extensions"
+            pages.mkdir(parents=True)
+            for name in ("Other", "CommandsAndAliasesTable"):
+                (pages / (name + ".swift")).write_text("let fontSize = 11")
+            errors = rules.check_design_system_tokens(root)
+            self.assertEqual(len(errors), 2)
+            for name in ("CommandsAndAliasesTable", "Other"):
+                self.assertTrue(any(name + ".swift" in error for error in errors))
+            dialog = root / "App/Sources/Settings/Components/SettingsDialog.swift"
+            dialog.parent.mkdir(parents=True)
+            dialog.write_text('DSButton(title: label, icon: glyph) {}')
+            self.assertTrue(any("SettingsDialog.swift" in error and "text-only" in error
+                                for error in rules.check_design_system_tokens(root)))
+
     def test_shared_tokens(self):
         self.assertFalse(self.check("""
             // .font(.system(size: 12)) #aabbcc
@@ -175,9 +249,9 @@ class DesignSystemTokenTests(unittest.TestCase):
 
     def test_scope(self):
         code = ".shadow(radius: 3)"
-        for directory in ("DesignSystem/Blocks", "DesignSystem/Storybook", "DesignSystem/Launcher"):
+        for directory in ("DesignSystem/Blocks", "DesignSystem/Storybook", "DesignSystem/Launcher", "DesignSystem/AI", "Settings/Pages"):
             self.assertTrue(self.check(code, directory))
-        for directory in ("DesignSystem/Tokens", "Settings/Pages", "DesignSystem/ComponentsOld"):
+        for directory in ("DesignSystem/Tokens", "DesignSystem/ComponentsOld"):
             self.assertFalse(self.check(code, directory))
         with patch.object(rules, "_DESIGN_SYSTEM_V2_PATHS", ("Settings/Pages/V2",)):
             self.assertTrue(self.check(code, "Settings/Pages/V2"))

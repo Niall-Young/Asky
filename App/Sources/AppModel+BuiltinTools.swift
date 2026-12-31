@@ -39,7 +39,7 @@ extension AppModel {
             store: store,
             exchange: exchange,
             quicklinks: { loadPrefs().quicklinks },
-            windowRooms: { loadPrefs().windowRooms },
+            windowRooms: { loadPrefs().enabledWindowRooms },
             windowTilingOptions: { loadPrefs().windowTilingOptions },
             enabledSystemActions: {
                 let prefs = loadPrefs()
@@ -69,7 +69,7 @@ extension AppModel {
                 },
                 enabled: { id in
                     let prefs = loadPrefs()
-                    if id == "files" && reader.load().fileScopes.isEmpty { return false }
+                    if id == "files" && (!prefs.fileSearchEnabled || reader.load().fileScopes.isEmpty) { return false }
                     if id == "windowManagement" { return prefs.windowManagementEnabled && !prefs.disabledSearchCommands.contains(id) }
                     if let command = WindowTilingCommandID(rawValue: id) { return prefs.isWindowCommandVisibleInLauncher(command) }
                     return !prefs.disabledSearchCommands.contains(id)

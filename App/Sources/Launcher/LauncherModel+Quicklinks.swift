@@ -145,6 +145,7 @@ extension LauncherModel {
     }
 
     func quicklink(id: UUID) -> Quicklink? {
+        guard !app.preferences.disabledRecords.contains(.quicklink(id)) else { return nil }
         if let scope = quicklinkScope, scope.id == id { return scope }
         return app.preferences.quicklinks.first { $0.id == id }
     }
@@ -183,6 +184,7 @@ extension LauncherModel {
     }
 
     func updateQuicklinkScope(_ quicklink: Quicklink) {
+        guard !app.preferences.disabledRecords.contains(.quicklink(quicklink.id)) else { leaveCommand(); return }
         batches = []
         remainingSearchProviders = 0
         isSearching = false
@@ -281,6 +283,7 @@ extension LauncherModel {
     }
 
     func openQuicklink(_ quicklink: Quicklink, query: String) {
+        guard !app.preferences.disabledRecords.contains(.quicklink(quicklink.id)) else { return }
         let context = QuicklinkContext(query: query, clipboard: clipboardTextProvider())
         switch quicklink.resolve(with: context) {
         case .failure(let error):

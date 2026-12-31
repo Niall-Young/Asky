@@ -1,7 +1,6 @@
 import AppKit
 import Contracts
 import SwiftUI
-import Theme
 import ToolService
 
 // MARK: - Personalization Section (Preserves Prompt Style & Custom Instructions)
@@ -11,19 +10,19 @@ struct AgentAvatarSettingsRow: View {
     @State var picker: AgentAvatarPicker.Context?
 
     var body: some View {
-        LabeledContent(NSLocalizedString("Asky 的伙伴", comment: "")) {
-            HStack(spacing: 12) {
+        DSCell(title: NSLocalizedString("Asky 的伙伴", comment: "")) {
+            HStack(spacing: DSSpacing.md) {
                 Button { picker = .quickPick } label: {
-                    AgentAvatarPortrait(avatar: app.agentAvatar, size: 32)
-                        .contentShape(Circle())
-                        .glassHoverFeedback(in: Circle())
+                    AgentAvatarPortrait(avatar: app.agentAvatar, size: DSSizing.headerButton)
+                        .contentShape(DSRadius.shape(DSRadius.xxl))
+                        .glassHoverFeedback(in: DSRadius.shape(DSRadius.xxl))
                 }
                 .buttonStyle(.pressScale)
                 .accessibilityLabel(NSLocalizedString("选择伙伴", comment: ""))
                 .accessibilityValue(app.agentAvatar.title)
                 .accessibilityIdentifier("settings-agent-avatar-select")
                 .help(NSLocalizedString("选择伙伴", comment: ""))
-                SettingsButton(NSLocalizedString("配置", comment: "")) { picker = .configure }
+                DSButton(title: NSLocalizedString("配置", comment: "")) { picker = .configure }
                     .accessibilityIdentifier("settings-agent-avatar-configure")
             }
         }
@@ -43,7 +42,7 @@ struct AgentPersonalizationSection: View {
     @State private var draft = ""
     @State private var loadedDraft = false
     @State private var editorFocused = false
-    @Environment(\.colorScheme) private var scheme
+    @State private var editorHovered = false
 
     private var savedInstructions: String {
         app.settings.agentPromptConfiguration.normalizedCustomInstructions ?? ""
@@ -62,50 +61,50 @@ struct AgentPersonalizationSection: View {
     }
 
     var body: some View {
-        SettingsSection(NSLocalizedString("个性化", comment: "")) {
+        DSFormCardBlock(heading: NSLocalizedString("个性化", comment: "")) {
             AgentAvatarSettingsRow(app: app)
-            LabeledContent(NSLocalizedString("回复风格", comment: "")) {
-                SettingsChoice(selection: $app.settings.agentPromptStyle, options: [
+            DSCell(title: NSLocalizedString("回复风格", comment: "")) {
+                DSSelect(selection: $app.settings.agentPromptStyle, options: [
                     (.friendly, NSLocalizedString("亲和", comment: "")),
                     (.rigorous, NSLocalizedString("严谨", comment: ""))
                 ]).fixedSize()
             }
-            VStack(alignment: .leading, spacing: 10) {
-                Text(NSLocalizedString("自定义提示词", comment: ""))
+            VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                DSLabel(NSLocalizedString("自定义提示词", comment: "")).dsTextStyle(.body)
                 SettingsMultilineTextEditor(
                     text: $draft,
                     isFocused: $editorFocused,
                     placeholder: NSLocalizedString("例如：叫我 Alex；技术问题优先给 Swift 示例；回答尽量简短", comment: ""),
                     accessibilityLabel: NSLocalizedString("自定义提示词", comment: ""),
                     accessibilityIdentifier: "agentCustomInstructionsEditor",
-                    minHeight: 96
+                    usesDesignSystemBody: true, minHeight: DSSizing.multiline, verticalInset: DSSpacing.sm
                 )
                 .fixedSize(horizontal: false, vertical: true)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .settingsInputChrome(scheme: scheme, focused: editorFocused, cornerRadius: 12)
-                HStack(spacing: 12) {
+                .clipShape(DSRadius.shape(DSRadius.md))
+                .fieldChrome(focused: editorFocused, hovered: editorHovered)
+                .onHover { editorHovered = $0 }
+                HStack(spacing: DSSpacing.md) {
                     if hasUnsavedChanges {
-                        Text(NSLocalizedString("有未保存的更改", comment: ""))
-                            .font(.system(size: 14))
-                            .foregroundStyle(SettingsTextStyle.helper)
+                        DSLabel(NSLocalizedString("有未保存的更改", comment: "")).dsTextStyle(.caption, color: DSColor.Text.secondary)
                     }
                     Spacer()
                     if canClear {
-                        SettingsButton(NSLocalizedString("清空", comment: "")) {
+                        DSButton(title: NSLocalizedString("清空", comment: "")) {
                             clear()
                         }
                     }
                     if hasUnsavedChanges {
-                        SettingsButton(NSLocalizedString("取消", comment: "")) {
+                        DSButton(title: NSLocalizedString("取消", comment: "")) {
                             draft = savedInstructions
                         }
                     }
-                    SettingsButton(NSLocalizedString("保存", comment: "")) {
+                    DSButton(title: NSLocalizedString("保存", comment: "")) {
                         save()
                     }
                     .disabled(!hasUnsavedChanges)
                 }
             }
+            .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).padding(.vertical, DSSpacing.md).dsRowBoundary()
             .settingsHighlightTarget("agent-instructions", router: app.settingsRouter)
             .onAppear {
                 if !loadedDraft {
@@ -120,17 +119,13 @@ struct AgentPersonalizationSection: View {
                 }
             }
             if let legacyPrompt = app.settings.preservedLegacySystemPrompt {
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(NSLocalizedString("旧版系统提示词", comment: ""))
-                        Text(NSLocalizedString("不会自动生效，可复制后移除", comment: ""))
-                            .font(.system(size: 14))
-                            .foregroundStyle(SettingsTextStyle.helper)
+                VStack(alignment: .leading, spacing: DSSpacing.sm) {
+                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                        DSLabel(NSLocalizedString("旧版系统提示词", comment: "")).dsTextStyle(.body)
+                        DSLabel(NSLocalizedString("不会自动生效，可复制后移除", comment: "")).dsTextStyle(.caption, color: DSColor.Text.secondary)
                     }
                     SettingsScrollView {
-                        Text(legacyPrompt)
-                            .font(.system(size: 14))
-                            .foregroundStyle(ThemeColor.kText)
+                        DSLabel(legacyPrompt).dsTextStyle(.body)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12)
@@ -138,21 +133,22 @@ struct AgentPersonalizationSection: View {
                             .accessibilityIdentifier("legacyAgentSystemPromptText")
                     }
                     .frame(minHeight: 44, maxHeight: 120)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .settingsInputChrome(scheme: scheme, focused: false, cornerRadius: 12, hoverEnabled: false)
-                    HStack(spacing: 12) {
+                    .clipShape(DSRadius.shape(DSRadius.md))
+                    .fieldChrome(focused: false, hovered: false)
+                    HStack(spacing: DSSpacing.md) {
                         Spacer()
-                        SettingsButton(NSLocalizedString("移除旧文本", comment: "")) {
+                        DSButton(title: NSLocalizedString("移除旧文本", comment: "")) {
                             app.settings.agentSystemPrompt = nil
                             app.settingsToast.showSuccess(NSLocalizedString("已移除", comment: ""))
                         }
-                        SettingsButton(NSLocalizedString("复制旧文本", comment: "")) {
+                        DSButton(title: NSLocalizedString("复制旧文本", comment: "")) {
                             if ClipboardAccess.copyText(legacyPrompt) {
                                 app.settingsToast.showSuccess(NSLocalizedString("已复制", comment: ""))
                             }
                         }
                     }
                 }
+                .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).padding(.vertical, DSSpacing.md).dsRowBoundary()
             }
         }
     }

@@ -13,6 +13,19 @@ public final class LocalFileIndex: @unchecked Sendable {
         case ready(itemCount: Int, includesProtectedFolders: Bool, builtAt: Date)
     }
 
+    /// Independent of search readiness. An existing snapshot stays usable during a rebuild.
+    public enum BuildStatus: Equatable, Sendable {
+        case idle
+        case indexing(indexedCount: Int, progress: Double?)
+        case completed(indexedCount: Int, completedAt: Date)
+        case failed(message: String)
+
+        public var isIndexing: Bool {
+            if case .indexing = self { return true }
+            return false
+        }
+    }
+
     private struct OverlayEntry: Sendable {
         let name: String
         let normalizedName: String
@@ -56,6 +69,8 @@ public final class LocalFileIndex: @unchecked Sendable {
         var overlayEntries = OverlayTable<OverlayEntry>()
         var overlayChildren = OverlayTable<Set<String>>()
         var status: Status = .idle
+        var buildStatus: BuildStatus = .idle
+        var completedAt: Date?
         var generation: UInt64 = 0
 
         @inline(__always)
@@ -212,6 +227,24 @@ public final class LocalFileIndex: @unchecked Sendable {
         cacheDirectory?.appendingPathComponent(LocalFileSnapshot.fileName)
     }
 
+    private let progressHandler = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+    public var onBuildStatusChanged: (@Sendable () -> Void)? {
+        get { progressHandler.withLock { $0 } }
+        set { progressHandler.withLock { $0 = newValue } }
+    }
+
+    public var buildStatus: BuildStatus { state.withLock { $0.buildStatus } }
+
+    private func report(_ status: BuildStatus, generation: UInt64) {
+        let changed = state.withLock { state in
+            guard !Task.isCancelled, state.generation == generation, state.buildStatus != status else { return false }
+            state.buildStatus = status
+            if case .failed = status, state.snapshot == nil { state.status = .idle }
+            return true
+        }
+        if changed { onBuildStatusChanged?() }
+    }
+
     public var currentStatus: Status {
         state.withLock { $0.status }
     }
@@ -234,7 +267,7 @@ public final class LocalFileIndex: @unchecked Sendable {
             respectGitignore: respectGitignore
         )
         let shouldStart: (needed: Bool, generation: UInt64, tryDiskCache: Bool) = state.withLock { s in
-            if s.policy == newPolicy, (s.snapshot != nil || s.status == .indexing) {
+            if s.policy == newPolicy, (s.snapshot?.configFingerprint == newPolicy.configFingerprint || s.status == .indexing) {
                 return (false, s.generation, false)
             }
             s.generation &+= 1
@@ -248,6 +281,7 @@ public final class LocalFileIndex: @unchecked Sendable {
                 s.overlayEntries = .init()
                 s.overlayChildren = .init()
                 s.status = .ready(itemCount: 0, includesProtectedFolders: allowProtectedFolders, builtAt: Date())
+                s.buildStatus = .completed(indexedCount: 0, completedAt: Date())
                 return (false, s.generation, false)
             }
             if rootsChanged {
@@ -263,6 +297,7 @@ public final class LocalFileIndex: @unchecked Sendable {
 
         if newPolicy.roots.isEmpty {
             guard stopWatcherAndBuild(generation: shouldStart.generation) else { return }
+            onBuildStatusChanged?()
             onChanged?()
             return
         }
@@ -292,12 +327,35 @@ public final class LocalFileIndex: @unchecked Sendable {
     /// Forces an immediate full crawl and atomic snapshot swap while keeping the existing snapshot searchable.
     public func rebuild() {
         let info: (policy: LocalFileCrawlPolicy, generation: UInt64)? = state.withLock { s in
-            guard let policy = s.policy, !policy.roots.isEmpty else { return nil }
-            s.generation &+= 1
+            guard let policy = s.policy, !policy.roots.isEmpty, !s.buildStatus.isIndexing else { return nil }
+            // Keep the live watcher's generation valid until the atomic swap.
+            // Cancellation and replacement invalidate the task, not the old index.
+            s.buildStatus = .indexing(indexedCount: 0, progress: nil)
             return (policy, s.generation)
         }
         guard let info else { return }
         scheduleBuild(policy: info.policy, generation: info.generation)
+    }
+
+    /// Serialize cancellation with the final rename and in-memory swap. The old
+    /// mmap, overlay, watcher and last successful timestamp stay intact.
+    public func cancelRebuild() {
+        let changed = watcherLock.withLock {
+            state.withLock { current -> Bool in
+                guard current.buildStatus.isIndexing, let buildTask else { return false }
+                buildTask.task.cancel()
+                self.buildTask = nil
+                if let snapshot = current.snapshot, snapshot.configFingerprint == current.policy?.configFingerprint {
+                    current.buildStatus = .completed(indexedCount: current.liveItemCount,
+                                                     completedAt: current.completedAt ?? snapshot.builtAt)
+                } else {
+                    current.status = .idle
+                    current.buildStatus = .idle
+                }
+                return true
+            }
+        }
+        if changed { onBuildStatusChanged?() }
     }
 
     private func stopWatcherAndBuild(generation: UInt64) -> Bool {
@@ -322,6 +380,7 @@ public final class LocalFileIndex: @unchecked Sendable {
             guard s.generation == generation else { return false }
             if let snapshot, s.snapshot !== snapshot || buildTask != nil { return false }
             if s.snapshot == nil { s.status = .indexing }
+            if snapshot == nil { s.buildStatus = .indexing(indexedCount: 0, progress: nil) }
             return true
         }
         guard current else {
@@ -332,11 +391,11 @@ public final class LocalFileIndex: @unchecked Sendable {
         // sleeping task and cannot itself be cancelled by a busy event stream.
         let delay = snapshot == nil ? .zero : delayForCompaction(lastInstall?.duration(to: .now) ?? .zero)
         buildTask?.task.cancel()
-        let targetURL = snapshotURL ?? FileManager.default.temporaryDirectory
-            .appendingPathComponent("asky-ephemeral-\(UUID().uuidString).bin")
-        let isEphemeral = snapshotURL == nil
-
         let id = UUID()
+        // Never replace the on-disk cache while the name table is still being
+        // prepared. Stage beside it for an atomic same-filesystem rename.
+        let targetURL = (cacheDirectory ?? FileManager.default.temporaryDirectory)
+            .appendingPathComponent(".asky-index-\(id).bin")
         let task = Task.detached(priority: .utility) { [weak self] in
             if delay > .zero {
                 try? await Task.sleep(for: delay)
@@ -351,22 +410,32 @@ public final class LocalFileIndex: @unchecked Sendable {
             guard !Task.isCancelled, self.state.withLock({ $0.generation == generation }) else { return }
             if delay > .zero, self.state.withLock({ $0.deltaCount < self.compactionThreshold }) { return }
 
+            self.report(.indexing(indexedCount: 0, progress: nil), generation: generation)
             if let cached {
                 self.installSnapshot(cached, policy: policy, generation: generation, cached: true)
                 return
             }
-            let built = LocalFileCrawler.buildSnapshotFile(policy: policy, outputURL: targetURL)
+            var lastUpdate = ContinuousClock.now
+            let built = LocalFileCrawler.buildSnapshotFile(policy: policy, outputURL: targetURL) { count in
+                guard count == 256 || lastUpdate.duration(to: .now) >= .milliseconds(80) else { return }
+                lastUpdate = .now
+                self.report(.indexing(indexedCount: count, progress: nil), generation: generation)
+            }
             defer {
-                if isEphemeral { try? FileManager.default.removeItem(at: targetURL) }
+                try? FileManager.default.removeItem(at: targetURL)
             }
             guard built, !Task.isCancelled,
                   let mapped = LocalFileSnapshot(contentsOf: targetURL) else {
+                if !Task.isCancelled {
+                    self.report(.failed(message: "索引重建失败"), generation: generation)
+                }
                 return
             }
-            self.installSnapshot(mapped, policy: policy, generation: generation)
+            self.installSnapshot(mapped, policy: policy, generation: generation, staged: targetURL)
         }
         buildTask = (id, task)
         watcherLock.unlock()
+        if snapshot == nil { onBuildStatusChanged?() }
     }
 
     /// Return the old tables through the critical section so even a large overlay
@@ -377,24 +446,50 @@ public final class LocalFileIndex: @unchecked Sendable {
                   expected == nil || current.snapshot === expected else { return nil }
             let old = current
             current = next
+            if expected != nil {
+                if case .completed(_, let date) = old.buildStatus {
+                    current.buildStatus = .completed(indexedCount: next.liveItemCount, completedAt: date)
+                } else {
+                    current.buildStatus = old.buildStatus
+                }
+            }
             return old
         }
         return previous != nil
     }
 
     private func installSnapshot(_ snapshot: LocalFileSnapshot, policy: LocalFileCrawlPolicy,
-                                 generation: UInt64, cached: Bool = false) {
-        let pinyin = SnapshotPinyin(snapshot)
+                                 generation: UInt64, cached: Bool = false, staged: URL? = nil) {
+        let count = max(0, snapshot.entryCount - snapshot.rootCount)
+        var lastUpdate: ContinuousClock.Instant?
+        // The complete name table gives a real denominator only after enumeration.
+        let pinyin = SnapshotPinyin(snapshot) { fraction in
+            if let lastUpdate, lastUpdate.duration(to: .now) < .milliseconds(80) { return }
+            if fraction > 0 { lastUpdate = .now }
+            report(.indexing(indexedCount: count, progress: fraction), generation: generation)
+        }
         guard !Task.isCancelled else { return }
+        let completedAt = cached ? snapshot.builtAt : Date()
         let next = State(
             snapshot: snapshot, pinyin: pinyin, policy: policy,
             deadBits: Array(repeating: Array(repeating: 0, count: 512), count: (snapshot.entryCount + 32767) >> 15),
             status: .ready(itemCount: max(0, snapshot.entryCount - snapshot.rootCount),
                            includesProtectedFolders: snapshot.includesProtectedFolders,
                            builtAt: snapshot.builtAt),
+            buildStatus: .completed(indexedCount: count, completedAt: completedAt), completedAt: completedAt,
             generation: generation
         )
-        guard publish(next) else { return }
+        let installed = watcherLock.withLock { () -> Bool? in
+            guard !Task.isCancelled, state.withLock({ $0.generation == generation }) else { return nil }
+            if let staged, let snapshotURL, rename(staged.path, snapshotURL.path) != 0 { return false }
+            return publish(next) ? true : nil
+        }
+        guard let installed else { return }
+        guard installed else {
+            report(.failed(message: "索引重建失败"), generation: generation)
+            return
+        }
+        onBuildStatusChanged?()
 
         watcherLock.lock()
         guard state.withLock({ $0.generation == generation }) else {
@@ -487,6 +582,7 @@ public final class LocalFileIndex: @unchecked Sendable {
                                 includesProtectedFolders: snapshot.includesProtectedFolders,
                                 builtAt: snapshot.builtAt)
         guard publish(working, replacing: snapshot) else { return }
+        onBuildStatusChanged?()
         onChanged?()
         if working.deltaCount >= compactionThreshold {
             scheduleBuild(policy: policy, generation: generation, compacting: snapshot)

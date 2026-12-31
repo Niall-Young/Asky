@@ -12,7 +12,7 @@ E40 guards the shared More list. Use deterministic action IDs and `MoreActionPoi
 
 Use `AgentMenuLayout.rows` for Settings and AI chat “更多操作” menus. Keep them free of search fields and use `MoreActionsList` when the actions exceed the available height. In the shared preview window, enable action search only for previews opened from the Launcher.
 
-Use `SettingsRowActions` throughout Settings. Count only enabled actions, ignoring dividers. Show no control for zero actions, a direct icon button for one, and “更多操作” for two or more. In Configured Providers, keep “更多操作” even when Delete is the only action. In command rows, reveal either control only on row hover, while editing, or when the control has keyboard focus. Reserve its space while hidden. Rows that need no row action (快捷指令, 系统设置, Asky 设置) pass no actions at all.
+Use `SettingsRowActions` throughout Settings. Count only enabled actions, ignoring dividers. Show no control for zero actions, a direct icon button for one, and “更多操作” for two or more. In Configured Providers, keep “更多操作” even when Delete is the only action. Keep More visible at the end of the cell even when hovering a shortcut or clearing it. Use a 24 pt continuous rounded square hover surface with DSRadius.sm. Rows that need no row action (快捷指令, 系统设置, Asky 设置) pass no actions at all.
 
 Use `LauncherActionLabel` (36 pt height) with text and shortcut only—never a leading icon—for all footer buttons (including primary actions beside “更多” such as Open, Paste/Copy and Full Screen, form buttons such as Cancel/Exit, right-side direct actions, and the collapsed “更多” trigger), while the bottom-left slot holds the 36 × 36 circular `line.2.horizontal` app menu (`LauncherAppMenuTriggerPlaceholder`).
 
@@ -22,4 +22,4 @@ In expanded Launcher, Clipboard and Content Preview menus, show the target appli
 
 For all other menu actions use the operation’s monochrome MingCute glyph, including `sparkles` for Ask AI. Reuse the same glyph for related actions, even within one menu. Use `doc.on.clipboard` for copying a path, filename or bundle ID, `copy` for other copy actions, `gearshape` for configuration, `edit-3` for editing and `delete-3` for clearing a shortcut in Settings.
 
-Use `add-circle-dash` only for plus icons inside the Launcher's glass More menu. Keep the plain `plus` on footer and Settings buttons except for list creation rows, which use `add-square`.
+Use `add-circle-dash` only for plus icons inside the Launcher's glass More menu. Keep the plain `plus` on footer and Settings buttons except for legacy list creation rows, which use `add-square`.

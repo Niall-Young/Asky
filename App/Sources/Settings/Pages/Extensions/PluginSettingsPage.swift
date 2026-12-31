@@ -10,6 +10,7 @@ struct PluginSettingsPage: View {
     let plugin: InstalledPlugin
     @State private var query = ""
     @State private var configuring = false
+    @State private var toggling = false
 
     private var commands: [PluginCommand] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -26,59 +27,44 @@ struct PluginSettingsPage: View {
     private var rowsActive: Bool { plugin.enabled && featureEnabled }
 
     var body: some View {
-        SettingsPageScaffold(
-            tab: .extensions, title: plugin.manifest.name,
-            subtitle: L10n.text("管理此插件的指令、别名和快捷键"),
-            search: .init(query: $query, prompt: L10n.text("搜索指令或名称"),
-                          identifier: "plugin-command-search")
-        ) {
-            let filtered = commands
-            SettingsForm {
-                if !(plugin.manifest.configuration ?? []).isEmpty {
-                    SettingsButton(L10n.text("配置"), systemImage: "gearshape") { configuring = true }
-                        .accessibilityIdentifier("plugin-configure")
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .disabled(!featureEnabled)
-                }
-            } content: {
-                Section {
-                    Toggle(L10n.text("启用"), isOn: Binding(
-                        get: { plugin.enabled },
-                        set: { enabled in Task { await app.tools.plugins.setEnabled(plugin.id, enabled) } }
-                    ))
-                    .disabled(!featureEnabled)
-                }
-                if let list = plugin.manifest.settingsList {
-                    let items = filtered.filter { $0.indexedID != nil && $0.entryName == list.command }
-                    if !items.isEmpty || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        SettingsSection(list.title, rowsEnabled: rowsActive) {
-                            SettingsListAddRow(identifier: "plugin-create-item") { openEditor(list) }
-                            ForEach(items, id: \.name) { item in
-                                row(item, record: .init(edit: { open(item, list: list) },
-                                                        delete: { open(item, list: list, deleting: true) }))
+        SettingsPageScaffold(search: .init(query: $query, prompt: L10n.text("搜索指令或名称"),
+                                           identifier: "plugin-command-search")) {
+            SettingsSubpageHeader(title: plugin.manifest.name) {
+                app.settingsRouter.selectTab(.extensions)
+            }
+            .accessibilityHint(L10n.text("管理此插件的指令、别名和快捷键"))
+        } content: {
+            ScrollViewReader { proxy in
+                SettingsPageScrollView {
+                    VStack(alignment: .leading, spacing: DSSpacing.sectionGap) {
+                        DSFormCardBlock {
+                            DSCell(title: L10n.text("启用")) {
+                                HStack(spacing: DSSpacing.md) {
+                                    if !(plugin.manifest.configuration ?? []).isEmpty {
+                                        DSButton(title: L10n.text("配置")) { configuring = true }
+                                            .accessibilityIdentifier("plugin-configure")
+                                    }
+                                    DSActivitySlot(busy: toggling)
+                                    DSSwitch(title: L10n.text("启用"), isOn: Binding(
+                                        get: { plugin.enabled },
+                                        set: { enabled in
+                                            guard !toggling else { return }
+                                            toggling = true
+                                            Task {
+                                                defer { toggling = false }
+                                                await app.tools.plugins.setEnabled(plugin.id, enabled)
+                                            }
+                                        }
+                                    )).dsInteractionLocked(toggling)
+                                }
                             }
-                        }
+                        }.disabled(!featureEnabled)
+                        commandSections.disabled(!rowsActive)
                     }
-                }
-                let standard = filtered.filter { $0.indexedID == nil || $0.entryName != plugin.manifest.settingsList?.command }
-                if !standard.isEmpty || filtered.isEmpty {
-                    SettingsSection(L10n.text("指令与快捷键"), rowsEnabled: rowsActive) {
-                        if filtered.isEmpty {
-                            Text(L10n.text("未找到匹配的功能或指令")).foregroundStyle(ThemeColor.kTextSubtle)
-                        }
-                        ForEach(standard, id: \.name) { command in
-                            row(command, actions: commandActions(command))
-                            if command.supportsBackground {
-                                let key = "$background." + command.name
-                                Toggle(command.mode == .menuBar ? L10n.text("显示菜单栏图标") : L10n.text("定时刷新"),
-                                       isOn: Binding(get: { plugin.configuration[key]?.boolValue == true },
-                                                     set: { app.setPluginValue(.bool($0), key: key, plugin: plugin, reportFailure: $0) }))
-                            }
-                        }
-                    }
+                    .frame(maxWidth: DSSizing.readingWidth, alignment: .leading).frame(maxWidth: .infinity)
+                    .environment(\.settingsScrollProxy, proxy)
                 }
             }
-            .lazyCommandSections(router: app.settingsRouter, lazyRows: true)
         }
         .onChange(of: app.settingsRouter.highlightNonce, initial: true) { _, _ in
             guard let target = app.settingsRouter.highlightTargetID else { return }
@@ -94,6 +80,41 @@ struct PluginSettingsPage: View {
         }
     }
 
+    private func recordEnabled(_ command: PluginCommand) -> Binding<Bool> {
+        let key = "$disabled.record." + command.name
+        return Binding(get: { plugin.configuration[key]?.boolValue != true }, set: {
+            app.setPluginValue(.bool(!$0), key: key, plugin: plugin, reportFailure: $0)
+        })
+    }
+
+    @ViewBuilder private var commandSections: some View {
+        let filtered = commands
+        if let list = plugin.manifest.settingsList {
+            let items = filtered.filter { $0.indexedID != nil && $0.entryName == list.command }
+            if !items.isEmpty || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                LauncherCatalogSection(title: list.title) {
+                    DSAddActionCell(title: list.createTitle) { openEditor(list) }
+                        .accessibilityIdentifier("plugin-create-item")
+                } content: {
+                    ForEach(items, id: \.name) { item in
+                        row(item, record: .init(edit: { open(item, list: list) },
+                                                enabled: recordEnabled(item),
+                                                delete: { open(item, list: list, deleting: true) }))
+                    }
+                }
+            }
+        }
+        let standard = filtered.filter { $0.indexedID == nil || $0.entryName != plugin.manifest.settingsList?.command }
+        if !standard.isEmpty || filtered.isEmpty {
+            DSFormCardBlock(heading: L10n.text("指令与快捷键"), inset: DSSpacing.cardRowHorizontalPadding) {
+                if filtered.isEmpty { LauncherCatalogEmpty() }
+                ForEach(standard, id: \.name) { command in
+                    row(command, actions: commandActions(command))
+                }
+            }
+        }
+    }
+
     private func openEditor(_ list: PluginSettingsList, original: JSONValue? = nil) {
         app.onOpenLauncherForm?(.pluginItem(PluginItemForm(plugin: plugin, list: list, original: original)))
     }
@@ -106,12 +127,7 @@ struct PluginSettingsPage: View {
 
     private func commandActions(_ command: PluginCommand) -> [SettingsMoreMenuItem] {
         guard let list = plugin.manifest.settingsList, list.command == command.name else { return [] }
-        var actions = [SettingsMoreMenuItem]()
-        if !(plugin.manifest.configuration ?? []).isEmpty {
-            actions.append(.action(L10n.text("配置"), icon: "gearshape") { configuring = true })
-        }
-        actions.append(.action(list.createTitle, icon: "plus") { openEditor(list) })
-        return actions
+        return [.action(list.createTitle, icon: "plus") { openEditor(list) }]
     }
 
     private func open(_ item: PluginCommand, list: PluginSettingsList, deleting: Bool = false) {
@@ -168,7 +184,11 @@ private struct PluginSettingsCommandRow: View {
     let actions: [SettingsMoreMenuItem]
     let record: SettingsRecordActions?
     @State private var resetRevision = 0
-    @FocusState private var focused: String?
+    @State private var expanded = false
+
+    private var hasSettings: Bool {
+        plugin.manifest.settingsList?.command == command.name && !(plugin.manifest.configuration ?? []).isEmpty
+    }
 
     private var id: String { plugin.id + "/" + command.name }
     private var keywordKey: String { "$keyword." + command.name }
@@ -181,48 +201,42 @@ private struct PluginSettingsCommandRow: View {
     private var shortcut: LauncherActionShortcut? { app.preferences.pluginHotKeys[id] }
 
     var body: some View {
-        SettingsCommandRow(title: command.title, actions: actions, record: record, editing: focused == id) {
-            if record != nil {
-                LauncherFunctionIcon(kind: .pluginCommand(command, logo: app.pluginLogo(plugin.id)))
-                    .settingsListIcon()
-                VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                    Text(command.title).lineLimit(1).settingsRowTitle()
-                    if let subtitle = command.subtitle, !subtitle.isEmpty {
-                        Text(subtitle).font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(SettingsTextStyle.helper).lineLimit(1)
+        let icon = LauncherFunctionIcon.Kind.pluginCommand(command, logo: app.pluginLogo(plugin.id))
+        let visibility = Binding<Bool>(get: { visible }, set: { value in
+            guard !parentDisabled else { return }
+            app.setPluginValue(.bool(!value), key: disabledKey, plugin: plugin, reportFailure: value)
+        })
+        let configurable = record == nil && (command.supportsBackground || hasSettings)
+        LauncherCatalogRow(app: app, title: command.title,
+                           detail: record != nil && command.subtitle?.isEmpty == false ? command.subtitle : nil,
+                           help: command.subtitle ?? command.title, icon: icon,
+                           aliasID: "plugin-keyword-" + id, alias: keyword, save: commitKeyword,
+                           shortcut: .init(label: shortcut?.label ?? "", error: app.pluginHotKeyErrors[id],
+                                           clear: clear, apply: {
+                               app.shortcutCoordinator.applyPluginHotKey(id, code: $0, modifiers: $1, label: $2)
+                           }),
+                           visibility: record == nil ? visibility : nil, checkID: "plugin-command-enabled-" + id,
+                           record: record, actions: actions, disclosure: configurable ? $expanded : nil, editable: visible) {
+            LauncherFunctionIcon(kind: icon)
+        }
+        .id(resetRevision)
+        .disabled(parentDisabled && record == nil)
+        if configurable {
+            DSDisclosureContent(expanded: expanded) {
+                VStack(spacing: DSSpacing.none) {
+                    if command.supportsBackground {
+                        let key = "$background." + command.name
+                        FeatureSwitchRow(title: command.mode == .menuBar ? L10n.text("显示菜单栏图标") : L10n.text("定时刷新"),
+                            isOn: Binding(get: { plugin.configuration[key]?.boolValue == true },
+                                          set: { app.setPluginValue(.bool($0), key: key, plugin: plugin, reportFailure: $0) }))
+                    }
+                    if hasSettings {
+                        PluginConfigurationEditor(plugin: plugin, manager: app.tools.plugins, app: app, inline: true,
+                            saved: { app.settingsToast.showSuccess(L10n.text("已保存")) }, close: { expanded = false })
                     }
                 }
-                .help(command.title)
-            } else {
-                HStack(spacing: SettingsMetrics.listIconSpacing) {
-                    LauncherFunctionIcon(kind: .pluginCommand(command, logo: app.pluginLogo(plugin.id)))
-                        .settingsListIcon()
-                    Text(command.title).lineLimit(1)
-                }
-                .contentShape(Rectangle())
-                .help(command.subtitle ?? command.title)
+                .padding(.leading, DSSizing.cellIconSize + DSSpacing.sm)
             }
-        } controls: {
-            SettingsAliasField(
-                placeholder: L10n.text("别名"), accessibilityLabel: command.title + " " + L10n.text("别名"),
-                identifier: "plugin-keyword-" + id, initialValue: keyword,
-                width: SettingsMetrics.aliasInputWidth, focus: $focused, focusValue: id,
-                onCommit: commitKeyword
-            )
-                .id(resetRevision)
-                .disabled(!visible).opacity(visible ? 1 : 0.45)
-            HotKeyRecorder(label: shortcut?.label ?? "", allowsPlainKey: false, onClear: clear,
-                           onRecordingChange: { app.onHotKeyRecordingChange?($0) }) { code, modifiers, label in
-                app.shortcutCoordinator.applyPluginHotKey(id, code: code, modifiers: modifiers, label: label)
-            }
-            .help(app.pluginHotKeyErrors[id] ?? L10n.text("快捷键"))
-            .disabled(!visible).opacity(visible ? 1 : 0.45)
-        } checkbox: {
-            Toggle(command.title, isOn: Binding(get: { visible }, set: {
-                app.setPluginValue(.bool(!$0), key: disabledKey, plugin: plugin, reportFailure: $0)
-            }))
-            .toggleStyle(SettingsCheckboxStyle())
-            .disabled(parentDisabled)
         }
     }
 
