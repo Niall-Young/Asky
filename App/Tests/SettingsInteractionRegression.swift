@@ -41,6 +41,12 @@ enum SettingsInteractionRegression {
         NSApp.finishLaunching()
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         let group = ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"]
+        if group == "onboarding-layout" {
+            // The other Settings fixtures search by Chinese titles. Keep this matrix language-independent.
+            try await onboardingMatrix(home, layoutOnly: true)
+            print("PASS onboarding layout " + (Bundle.main.preferredLocalizations.first ?? "unknown"))
+            return
+        }
         if group == "documentation" {
             try await SettingsDocumentationRegression.run()
             return

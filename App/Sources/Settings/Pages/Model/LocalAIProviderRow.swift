@@ -83,7 +83,12 @@ struct LocalAIProviderRow: View {
 
     @ViewBuilder private var row: some View {
         if onboarding {
-            onboardingContent
+            let state = OnboardingProviderCard.State.resolve(installed: installed, saved: !saved.isEmpty,
+                                                            verified: result != nil && error == nil)
+            OnboardingProviderCard(provider: provider, state: state, busy: busy || pendingAction != nil,
+                                   plan: result?.plan) {
+                perform(state == .connect ? .connect : .refresh)
+            }
         } else {
             settingsRow(installed: installed)
         }
@@ -125,43 +130,5 @@ struct LocalAIProviderRow: View {
         }
         .dsGeometrySample("providerRefresh")
         .accessibilityLabel(L10n.text(busy ? "检查中…" : "刷新"))
-    }
-
-    @ViewBuilder private var onboardingContent: some View {
-        HStack(spacing: 9) {
-            Image(nsImage: provider.providerIcon)
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 26, height: 26)
-                .foregroundStyle(DSColor.Text.primary)
-                .onboardingIcon()
-                .accessibilityHidden(true)
-            Text(provider.title)
-                .font(Font(DSTypography.Token.body.font))
-                .lineLimit(1)
-                .minimumScaleFactor(12 / DSTypography.Token.body.fontSize)
-                .accessibilityIdentifier("onboarding-provider-\(provider.rawValue)")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if installed && saved.isEmpty {
-                SettingsButton(L10n.text("连接"), isLoading: busy, font: Font(DSTypography.Token.button.font)) {
-                    perform(.connect)
-                }
-                .environment(\.settingsControlSurface, .card)
-                .accessibilityIdentifier("onboarding-action-\(provider.rawValue)")
-            } else {
-                HStack(spacing: 4) {
-                    if !installed {
-                        DSTag(title: L10n.text("未安装"))
-                            .accessibilityIdentifier("onboarding-status-" + provider.rawValue)
-                    } else if let result, error == nil {
-                        SettingsStatusBadge(title: L10n.text("已连接"), tone: .positive, font: Font(DSTypography.Token.button.font))
-                            .help(result.plan ?? L10n.text("已连接"))
-                    }
-                    refreshButton
-                        .accessibilityIdentifier("onboarding-action-\(provider.rawValue)")
-                }
-            }
-        }
     }
 }

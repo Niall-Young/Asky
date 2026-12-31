@@ -1,123 +1,169 @@
 import Contracts
+import LocalStore
 import SwiftUI
 import Theme
+import ToolService
 
-/// Use real command rows without mounting a search session or taking keyboard focus.
-struct OnboardingLauncherPreview: View {
-    let app: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var appeared = false
-
-    var body: some View {
-        launcher
-            .frame(width: 632)
-            .onboardingCard(radius: LauncherLayout.shellCornerRadius)
-            .padding(.horizontal, 44)
-            .padding(.top, 30)
-            .mask {
-                LinearGradient(stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .black, location: 0.1),
-                    .init(color: .black, location: 0.54),
-                    .init(color: .black.opacity(0.65), location: 0.71),
-                    .init(color: .clear, location: 0.91)
-                ], startPoint: .top, endPoint: .bottom)
-            }
-            .padding(.top, -30)
-            .frame(height: 234, alignment: .top)
-            .modifier(OnboardingReadyReveal(time: appeared || reduceMotion ? OnboardingReadyReveal.duration : 0))
-            .animation(reduceMotion ? nil : .linear(duration: OnboardingReadyReveal.duration), value: appeared)
-            .onAppear { appeared = true }
-            .allowsHitTesting(false)
-    }
-
-    private var launcher: some View {
-        let prefs = app.preferences
-        return VStack(spacing: 0) {
-            HStack(spacing: LauncherLayout.iconSpacing) {
-                Image("AskyLauncherMark").resizable()
-                    .frame(width: LauncherLayout.searchIconSize, height: LauncherLayout.searchIconSize)
-                    .foregroundStyle(ThemeColor.kIconSubtle)
-                    .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-                    .accessibilityHidden(true)
-                Text(L10n.text("搜索或输入你的任务"))
-                    .font(.system(size: LauncherLayout.inputFontSize))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .lineLimit(1).minimumScaleFactor(0.78)
-                Spacer()
-                if !prefs.launcherHotKey.label.isEmpty {
-                    LauncherActionKeyCap(value: prefs.launcherHotKey.label)
-                        .accessibilityLabel(L10n.text("快速搜索", table: .onboarding))
-                        .accessibilityValue(prefs.launcherHotKey.label)
-                }
-            }
-            .padding(.horizontal, DSLauncherSizing.contentRailInset)
-            .frame(height: LauncherLayout.inputHeight)
-            VStack(spacing: LauncherLayout.rowSpacing) {
-                command("clipboard", L10n.text("剪贴板历史"), prefs.clipboardHotKey, selected: true)
-                command("ai", L10n.text("AI 对话"), prefs.agentHotKey)
-                command("notepad", L10n.text("记事本"), prefs.notepadHotKey)
-                command("windows", L10n.text("搜索窗口"), prefs.windowSearchHotKey)
-                command("systemSettings", L10n.text("系统设置"), prefs.systemSettingsHotKey)
-            }
-            .padding(.horizontal, LauncherLayout.listHorizontalPadding)
-            .padding(.top, LauncherLayout.listTopPadding)
-            .padding(.bottom, LauncherLayout.listBottomPadding)
-        }
-    }
-
-    private func command(_ id: String, _ title: String, _ shortcut: LauncherActionShortcut?,
-                         selected: Bool = false) -> some View {
-        let keyword = app.commandKeyword(id)
-        let label = shortcut?.label ?? ""
-        let result = SearchResult(source: .keyword, target: TargetRef(kind: "search-command", identifier: id),
-                                  title: title, actions: [.open], score: 50)
-        return ResultRow(result: result, selected: selected, keyword: nil,
-                         commandTag: keyword.isEmpty && label.isEmpty ? L10n.text("未设置") : keyword,
-                         shortcutBadge: label, category: .command)
-            .accessibilityElement(children: .combine)
-            .accessibilityValue([keyword, label].filter { !$0.isEmpty }.joined(separator: ", "))
-    }
+private enum BrowsingSelection: TransactionKey {
+    static let defaultValue = false
 }
 
-/// The page slides in for 280 ms. Let the light spread from the search field
-/// before the card moves, then dim it as the card settles.
-struct OnboardingReadyReveal: ViewModifier, Animatable {
-    static let duration = 0.96
-    nonisolated var time: Double
-    @Environment(\.colorScheme) private var scheme
+/// A page owns its production model for the whole push/pop transition. The
+/// outgoing view keeps its selection and never observes the incoming page's data.
+struct OnboardingLauncherPreview: View {
+    @StateObject private var session: Session
+    @Namespace private var selection
+    let visit: OnboardingVisit
+    let frame: OnboardingFrame
+    let playing: Bool
 
-    nonisolated var animatableData: Double {
-        get { time }
-        set { time = newValue }
+    init(app: AppModel, visit: OnboardingVisit, frame: OnboardingFrame, playing: Bool) {
+        self.visit = visit
+        _session = StateObject(wrappedValue: Session(app: app, step: visit.step, frame: frame))
+        self.frame = frame
+        self.playing = playing
     }
 
-    private func progress(from start: Double, to end: Double) -> Double {
-        min(1, max(0, (time - start) / (end - start)))
-    }
-
-    var spread: Double { 1 - pow(1 - progress(from: 0.22, to: 0.80), 2) }
-    var light: Double { progress(from: 0.22, to: 0.40) * (1 - progress(from: 0.54, to: Self.duration)) }
-    var opacity: Double { progress(from: 0.50, to: 0.75) }
-    var rise: Double { 1 - pow(1 - progress(from: 0.50, to: Self.duration), 3) }
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(0.96 + 0.04 * rise, anchor: .top)
-            .offset(y: 32 * (1 - rise))
-            .opacity(opacity)
-            .background(alignment: .top) {
-                if light > 0 {
-                    SolidWindowPalette.onboardingGlow
-                        .overlay(EllipticalGradient(colors: [.white, .clear], endRadiusFraction: 0.36))
-                        .mask(EllipticalGradient(colors: [.black, .black.opacity(0.54), .clear],
-                                                 endRadiusFraction: 0.5))
-                        .frame(width: 1060, height: 310)
-                        .scaleEffect(0.08 + 0.92 * spread)
-                        .opacity(light * (scheme == .dark ? 0.18 : 0.38))
-                        .offset(y: -100)
-                        .accessibilityHidden(true)
+    var body: some View {
+        LauncherView(model: session.model, presentation: session.presentation, clipboard: session.clipboard,
+                     keepsExpanded: true, onSearchFieldCreated: Self.readOnly, onClipboardSearchFieldCreated: Self.readOnly)
+            .environment(\.launcherSelectionMotion, .init(namespace: selection, listID: session.listID))
+            .transaction { transaction in
+                // The outer slide and subpage fade must never animate the list itself.
+                if !transaction[BrowsingSelection.self] {
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
                 }
             }
+            .onChange(of: frame) { previous, next in
+                guard visit.isCurrent else { return }
+                session.update(from: previous, to: next, playing: playing, restarting: visit.cursor == 0)
+            }
+    }
+
+    private static var refresh: Transaction {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        return transaction
+    }
+
+    static func listTransaction(from previous: OnboardingFrame, to next: OnboardingFrame,
+                                playing: Bool, restarting: Bool) -> Transaction {
+        guard playing, !restarting, next.continuesList(from: previous) else { return refresh }
+        let response = next.page == .windows ? 0.36 : 0.33
+        var transaction = Transaction(animation: .spring(response: response, dampingFraction: 0.86))
+        transaction[BrowsingSelection.self] = true
+        return transaction
+    }
+
+    private static func readOnly(_ field: NSTextField) {
+        field.isEditable = false
+        field.isSelectable = false
+    }
+
+    @MainActor final class Session: ObservableObject {
+        @Published private(set) var listID = 0
+        let model: LauncherModel
+        let presentation = LauncherPresentationState()
+        let clipboard: ClipboardController?
+
+        init(app: AppModel, step: OnboardingFlow.Step, frame: OnboardingFrame) {
+            model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false,
+                                  clipboardTextProvider: { "" })
+            presentation.isPresented = true
+            presentation.hasExpanded = true
+            presentation.isClipboard = frame.page == .clipboard
+            clipboard = presentation.isClipboard ? ClipboardController(app: app) : nil
+            switch frame {
+            case .clipboard:
+                // No monitoring, history queries, paste targets or live pasteboard.
+                let samples = [
+                    L10n.text("欢迎使用 Asky", table: .onboarding) + "\n" +
+                        L10n.text("任何操作，只需要快捷键，全部收录在启动台中", table: .onboarding),
+                    "struct Workspace {\n    let name = \"Asky\"\n    let shortcut = \"⌥ Space\"\n}",
+                    "Asky", "let tools = [\"Search\", \"Notes\", \"Clipboard\"]",
+                    "⌘ C   ⌘ V", "Niall Young"
+                ]
+                clipboard?.items = samples.enumerated().map { index, text in
+                    // The bundled app icon keeps the image preview offline.
+                    let icon = index == 2 ? Bundle.main.url(forResource: "AskyNative", withExtension: "icns") : nil
+                    return ClipboardItem(id: "tour-\(index)", kind: icon == nil ? .text : .image,
+                                         text: icon == nil ? text : nil, ocrText: "", filePath: icon?.path,
+                                         byteSize: icon == nil ? text.utf8.count : 0, sourceApp: "Asky",
+                                         contentHash: text, createdAt: Date().addingTimeInterval(-60 * Double(index + 1)))
+                }
+            case .actions:
+                // Use the catalog without probing hardware or executing an action.
+                model.filter = .systemActions
+                model.results = SystemActionCatalog.all.prefix(10).map { action in
+                    SearchResult(source: .keyword, target: TargetRef(kind: "system-action", identifier: action.id.rawValue),
+                                 title: L10n.text(action.titleKey, table: .systemActions),
+                                 subtitle: model.systemActionRowStatus(for: action), actions: [.open], score: 100)
+                }
+            case .window:
+                model.filter = .windowManagement
+                model.results = LauncherModel.preparedWindowCommands.map { item in
+                    SearchResult(source: .keyword, target: TargetRef(kind: "window-command", identifier: item.command.id.rawValue),
+                                 title: item.localizedTitle, subtitle: item.command.englishTitle, actions: [.open], score: 85)
+                }
+            case .home:
+                var suggested = ["clipboard", "ai", "notepad", "windows", "files", "calculator",
+                                 "systemSettings", "applications", "bookmark", "contacts"]
+                if step == .welcome { suggested.insert("systemActions", at: 1) }
+                recommendations = suggested.compactMap { id in
+                    guard let command = LauncherModel.preparedSearchCommands.first(where: { $0.id == id }) else { return nil }
+                    return SearchResult(source: .keyword, target: TargetRef(kind: "search-command", identifier: id),
+                                        title: command.localizedTitle, actions: [.open], score: 50)
+                }
+                model.defaultExpandedSectionOverrides = Dictionary(uniqueKeysWithValues:
+                    recommendations.prefix(LauncherModel.defaultExpandedSuggestedLimit).map {
+                        ($0.id, L10n.text("常用推荐", table: .launcher))
+                    })
+            case .chat: break
+            }
+            display(frame)
+        }
+
+        private var recommendations = [SearchResult]()
+
+        func update(from previous: OnboardingFrame, to next: OnboardingFrame, playing: Bool, restarting: Bool) {
+            let transaction = OnboardingLauncherPreview.listTransaction(from: previous, to: next,
+                                                                        playing: playing, restarting: restarting)
+            withTransaction(transaction) {
+                display(next, browsing: transaction[BrowsingSelection.self])
+            }
+        }
+
+        func display(_ frame: OnboardingFrame, browsing: Bool = false) {
+            // A new result set has no geometric relationship to its predecessor.
+            if !browsing { listID += 1 }
+            switch frame {
+            case .home(let index, let query):
+                if model.query != query || model.results.isEmpty { search(query) }
+                model.selection = min(index, max(0, model.results.count - 1))
+            case .window(let id):
+                model.selection = model.results.firstIndex { $0.target.identifier == id.rawValue } ?? 0
+            case .clipboard(let index): clipboard?.selection = index
+            case .actions(let index): model.selection = index
+            case .chat: break
+            }
+        }
+
+        private func search(_ value: String) {
+            // Bypass the query setter and its external providers. Use the production
+            // command matcher and calculator, keeping results visible between operands.
+            model.inputState.replaceRawQuery(value, keywords: model.app.keywords, bookmarksEnabled: false)
+            model.isShowingDefaultExpandedResults = value.isEmpty
+            let router = model.router
+            let route = router.route(value, includeTimeZone: false)
+            if case .calculation = route {
+                model.cachedRoute = route
+                model.results = router.directResults(for: route)
+            } else {
+                model.cachedRoute = .empty
+                let matches = value.isEmpty ? [] : model.matchSearchCommands(for: value, pinyinQuery: nil)
+                model.results = matches.isEmpty ? recommendations : matches
+            }
+        }
     }
 }

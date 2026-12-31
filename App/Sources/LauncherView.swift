@@ -46,6 +46,7 @@ struct LauncherView: View {
     @Bindable var model: LauncherModel
     @Bindable var presentation: LauncherPresentationState
     var clipboard: ClipboardController? = nil
+    var keepsExpanded = false
     var onHeightChange: (UUID, CGFloat) -> Void = { _, _ in }
     var onChromeChange: (UUID, LauncherChrome) -> Void = { _, _ in }
     var onSearchFieldCreated: (NSTextField) -> Void = { _ in }
@@ -70,7 +71,7 @@ struct LauncherView: View {
 
     // The menu borrows the full shell and its footer anchor without changing
     // the session's expansion state. Dismissal restores the previous height.
-    private var showsResults: Bool { presentation.hasExpanded || model.isAppMenuPresented }
+    private var showsResults: Bool { keepsExpanded || presentation.hasExpanded || model.isAppMenuPresented }
 
     private var activeShellHeight: CGFloat {
         let expanded = model.activeForm != nil || presentation.isClipboard || showsResults

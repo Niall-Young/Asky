@@ -64,7 +64,7 @@ Asky 支持 Codex、Claude Code、Cursor、OpenCode 2 和 Antigravity（`agy`）
 - [快捷脚本](docs/script-commands.md)已暂时下线，本地脚本、运行历史、别名和快捷键设置均保留。
 - **原生与隐私**：基于 SwiftUI 与 AppKit 构建，支持 8 种界面语言。在 macOS 26+ 上，关闭液态玻璃只改变窗口背景，按钮与菜单仍保留原生玻璃效果。搜索与剪贴板历史离线可用，API Key 仅存本机钥匙串，不向作者服务器上传数据，详见[隐私政策](PRIVACY.md)。
 
-全新安装后首次打开 Asky 会显示五步欢迎引导，老用户升级时会自动跳过。点击首屏左下角的「从备份导入」，可从 Asky 备份或上述 Raycast 文件中选择要恢复的项目。完成、关闭或成功导入后，引导不再自动弹出。仅 Debug 版可从菜单栏选择「预览欢迎引导」重新打开。
+全新安装后首次打开 Asky 会显示五步欢迎引导，老用户升级时会自动跳过。点击首屏的「导入配置」，可从 Asky 备份或上述 Raycast 文件中选择要恢复的项目。完成、关闭或成功导入后，引导不再自动弹出。仅 Debug 版可从菜单栏选择「预览欢迎引导」重新打开。
 
 ### 插件、Skills 与双向 MCP
 
@@ -226,7 +226,7 @@ Drop in screenshots or PDFs, or link the active window. Antigravity currently ac
 - [Script Commands](docs/script-commands.md#english) is temporarily unavailable. Local scripts, run history, aliases and hotkey settings are preserved.
 - **Native & private**: Built with SwiftUI and AppKit in 8 interface languages. On macOS 26+, turning off Liquid Glass changes window backgrounds while buttons and menus retain native glass. Local search and clipboard work offline, API keys stay in the macOS Keychain, and no user data is sent to the developer's servers—see [PRIVACY.md](PRIVACY.md).
 
-Asky opens a five-step welcome tour on first launch after a fresh install. Upgrades skip the tour. Choose **Import from Backup** at the bottom left of the first screen to select what to restore from an Asky backup or a Raycast file. Once you finish or close the tour or successfully import a backup, it won't open automatically again. Only Debug builds offer **Preview Welcome Tour** in the menu bar.
+Asky opens a five-step welcome tour on first launch after a fresh install. Upgrades skip the tour. Choose **Import Settings** on the first screen to select what to restore from an Asky backup or a Raycast file. Once you finish or close the tour or successfully import a backup, it won't open automatically again. Only Debug builds offer **Preview Welcome Tour** in the menu bar.
 
 ### Plugins, Skills & MCP
 

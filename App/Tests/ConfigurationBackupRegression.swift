@@ -206,11 +206,16 @@ enum ConfigurationBackupRegression {
         let flow = OnboardingFlow()
         try require(flow.step == .welcome && flow.handle(.back) == .stay && flow.step == .welcome,
                     "Back must stay on the first step")
+        let slide = OnboardingSlide(flow: flow)
         for step in [OnboardingFlow.Step.shortcut, .permissions, .ai, .ready] {
             let previous = flow.step
             try require(flow.handle(.launcherHotKey) == .stay, "Only the final step handles the launcher shortcut")
             try require(flow.handle(.next) == .stay && flow.step == step, "Wrong next step")
+            try require(slide.offset(.willAppear) > 0 && slide.offset(.didDisappear) < 0 && slide.offset(.identity) == 0,
+                        "Forward must enter from the right and leave on the left")
             try require(flow.handle(.back) == .stay && flow.step == previous, "Wrong previous step")
+            try require(slide.offset(.willAppear) < 0 && slide.offset(.didDisappear) > 0 && slide.offset(.identity) == 0,
+                        "Back must reverse both sliding layers")
             try require(flow.handle(.next) == .stay && flow.step == step,
                         "Continue should advance without requiring setup")
         }
@@ -219,7 +224,7 @@ enum ConfigurationBackupRegression {
         try require(OnboardingFlow().step == .welcome, "Reopening the preview should start a new tour")
 
         let visible = CGRect(x: 0, y: 108, width: 1470, height: 815)
-        let bounds = CGRect(x: 0, y: 0, width: 720, height: 520)
+        let bounds = CGRect(origin: .zero, size: OnboardingLayout.size)
         let window = OnboardingWindowController.initialFrame(size: bounds.size, visible: visible)
         try require(visible.contains(window) && window.midX == visible.midX && window.midY > visible.midY,
                     "Keep the welcome window above the center of the usable desktop")
@@ -244,17 +249,17 @@ enum ConfigurationBackupRegression {
         try require(landed.content == 1 && landed.expansion == 1 && landed.markScale == 1 && landed.lift == 1,
                     "The opening must end at the welcome page's final geometry")
 
-        let start = OnboardingReadyReveal(time: 0)
-        let glow = OnboardingReadyReveal(time: 0.4)
-        let entering = OnboardingReadyReveal(time: 0.6)
-        let settled = OnboardingReadyReveal(time: OnboardingReadyReveal.duration)
-        try require(start.light == 0 && start.opacity == 0 && glow.light > 0 && glow.spread > start.spread
-                    && glow.opacity == 0 && glow.rise == 0, "The light must spread before the preview appears")
-        try require(entering.spread > glow.spread && entering.light < glow.light && entering.light > 0
-                    && entering.opacity > 0 && entering.opacity < 1 && entering.rise > 0 && entering.rise < 1,
-                    "The preview should rise and fade in as the light dissipates")
-        try require(settled.light == 0 && settled.opacity == 1 && settled.rise == 1,
-                    "The final frame must show the stationary preview without residual light")
+        guard let art = OnboardingLaunchArt(screen: visible, window: window) else {
+            throw NSError(domain: "Onboarding mark", code: 1)
+        }
+        try require(bounds.size == CGSize(width: 1200, height: 680) && landed.radius == 24
+                    && art.landing.x + visible.midX - window.minX == 102
+                    && window.maxY - visible.midY + art.landing.y == 196,
+                    "The particle mark must land on the welcome logo without jumping")
+        try require(expanding.markScale > 1 && expanding.background == 1 && expanding.content == 0
+                    && gathered.compression < 1 && landed.solid == 1,
+                    "Gather the mark before expanding the aperture and fading in the welcome page")
+        print("PASS particle intake, compression, expansion and landing (102,196) 1200x680 radius 24")
 
         let host = NSHostingView(rootView: ConfigurationImportConfirmDialog(
             preview: preview, mode: .constant(.replace), selection: .constant(preview.backup.availableSections),
@@ -327,7 +332,7 @@ enum ConfigurationBackupRegression {
         let app = try AppModel(root: root)
         let flow = OnboardingFlow()
         _ = flow.handle(.next)
-        let frame = NSRect(x: 0, y: 0, width: 720, height: 520)
+        let frame = NSRect(origin: .zero, size: OnboardingLayout.size)
         let window = SettingsEditingWindow(contentRect: frame, styleMask: [.titled, .fullSizeContentView],
                                            backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -343,12 +348,16 @@ enum ConfigurationBackupRegression {
         host.layoutSubtreeIfNeeded()
         var pauses: [Bool] = []
         app.onHotKeyRecordingChange = { pauses.append($0) }
-        app.onHotKeyChange = { _, _ in true }
         let original = app.preferences.launcherHotKey
+        app.onHotKeyChange = { _, _ in false }
+        let conflict = app.shortcutCoordinator.applyGlobal(.launcher, code: UInt32(kVK_F12),
+                                                            modifiers: UInt32(controlKey | optionKey), label: "⌃⌥F12")
+        try require(conflict != .accepted && app.preferences.launcherHotKey == original, "Reject occupied hotkeys")
+        app.onHotKeyChange = { _, _ in true }
         let baseCount = content.subviews.count
         // Exercise both keycaps without ever ordering a window or registering a global key.
-        for (x, code) in [(260.0, kVK_Escape), (415.0, kVK_F12)] {
-            let point = NSPoint(x: x, y: 302)
+        for (x, code) in [(99.0, kVK_Escape), (228.0, kVK_F12)] {
+            let point = NSPoint(x: x, y: frame.height - 310)
             let target = content.hitTest(point) as? HotKeyRecorderField
             try require(target?.acceptsFirstMouse(for: nil) == true, "Both keycaps accept the first click")
             guard let recorder = target else { return }
@@ -356,14 +365,17 @@ enum ConfigurationBackupRegression {
                                           windowNumber: window.windowNumber, context: nil, eventNumber: 1,
                                           clickCount: 1, pressure: 1)!
             window.sendEvent(click)
-            try require(recorder.recording && window.firstResponder === recorder && recorder.popover != nil
+            try require(recorder.recording && window.firstResponder === recorder && recorder.popover == nil
+                        && recorder.anchoredPopover?.destination.title == GlobalHotKeySlot.launcher.localizedTitle
+                        && recorder.anchoredPopover?.canBecomeKey == false
                         && content.subviews.count == baseCount,
-                        "The first mouse-down must start recording and prepare the native popover synchronously")
+                        "The first mouse-down must open the Settings recorder")
             let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code == kVK_Escape ? [] : [.control, .option],
                                        timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
                                        charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code))!
             window.sendEvent(key)
-            try require(!window.isVisible && !recorder.recording && recorder.popover == nil && content.subviews.count == baseCount,
+            try require(!window.isVisible && !recorder.recording && recorder.popover == nil
+                        && recorder.anchoredPopover == nil && content.subviews.count == baseCount,
                         "Ending a recording must remove its feedback without opening a window")
             if code == kVK_Escape {
                 try require(app.preferences.launcherHotKey == original, "Escape must keep the previous shortcut")
@@ -373,6 +385,20 @@ enum ConfigurationBackupRegression {
         let saved = try AppModel(root: root).preferences.launcherHotKey
         try require(saved.code == UInt32(kVK_F12) && saved.modifiers == UInt32(controlKey | optionKey),
                     "The recorded launcher shortcut must survive reopening")
+        guard let field = content.hitTest(NSPoint(x: 99, y: frame.height - 310)) as? HotKeyRecorderField,
+              field.accessibilityPerformPress() else { throw NSError(domain: "Settings recorder", code: 1) }
+        for (index, flags) in [NSEvent.ModifierFlags.option, [], .option, []].enumerated() {
+            let event = NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: flags,
+                timestamp: 2 + Double(index) * 0.08, windowNumber: window.windowNumber, context: nil,
+                characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(kVK_Option))!
+            window.sendEvent(event)
+            if index == 1 {
+                try require(field.anchoredPopover?.state.pendingDoubleTapModifier?.symbol == "⌥" && field.recording, "Pending second tap")
+            }
+        }
+        try require(!field.recording && app.preferences.launcherHotKey.isDoubleTapModifier
+                    && field.popover == nil && field.anchoredPopover == nil, "Settings recorder modifier double tap")
+        print("PASS Settings recorder, conflict, cancellation, persistence and double tap")
     }
 
     private static func run() async throws {

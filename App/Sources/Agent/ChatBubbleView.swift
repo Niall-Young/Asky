@@ -342,7 +342,14 @@ struct UserSideActionBar: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var chatReplyContentWidth: CGFloat?
+    @Entry var chatUserMessageOffset: CGFloat = 0
+}
+
 struct ChatBubble: View {
+    @Environment(\.chatReplyContentWidth) private var replyContentWidth
+    @Environment(\.chatUserMessageOffset) private var userMessageOffset
     @Environment(\.colorScheme) private var scheme
     let item: ChatItem
     let model: any AgentWindowState
@@ -474,6 +481,7 @@ struct ChatBubble: View {
             }
             .padding(.bottom, !showsTextBubble && item.agentReaction != nil ? ChatReactionBadgeLayout.verticalOverhang : 0)
             .frame(maxWidth: .infinity, alignment: .trailing)
+            .offset(y: userMessageOffset)
             // Include the leading side action bar and the gap next to the bubble in
             // hover tracking, so moving to Copy never hides it mid-gesture.
             .contentShape(.rect)
@@ -518,6 +526,7 @@ struct ChatBubble: View {
                             .environment(\.chatBubbleContextActions, contextActions)
                             .environment(\.chatMarkdownInBubble, true)
                             .multilineTextAlignment(.leading)
+                            .frame(width: replyContentWidth, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
                             .background {
                                 TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)

@@ -82,7 +82,10 @@ struct ChatResponseGroup: Identifiable, Equatable {
         return result
     }
     var workSeconds: Int? { items.compactMap(\.workSeconds).last }
-    var hasStreamingReply: Bool { !streamingReply.isEmpty || !streamingHiddenIDs.isEmpty }
+    var hasStreamingReply: Bool {
+        // Offline transcripts supply the same streaming item directly, without a runtime lane.
+        !streamingReply.isEmpty || !streamingHiddenIDs.isEmpty || items.last?.isStreaming == true
+    }
     var showsThinkingIndicator: Bool { isRunning && !suppressThinkingIndicator && !hasStreamingReply }
     var activityLabel: String {
         if state == .running || state == .starting || state == nil {

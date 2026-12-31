@@ -179,8 +179,11 @@ struct BackupImportButton<Label: View>: View {
     var body: some View {
         let presented = pendingImportPreview != nil || locked != nil || raycast != nil
         HStack(spacing: DSSpacing.sm) {
-            DSActivitySlot(busy: operation != nil && !presented)
+            // The onboarding action group is leading-aligned. Reserve progress outside the pair.
+            let progress = DSActivitySlot(busy: operation != nil && !presented)
+            if reviewing == nil { progress }
             label(beginImportConfiguration)
+            if reviewing != nil { progress }
         }
             .onChange(of: presented) { _, value in reviewing?.wrappedValue = value }
             .dsInteractionLocked(operation != nil && locked == nil)
