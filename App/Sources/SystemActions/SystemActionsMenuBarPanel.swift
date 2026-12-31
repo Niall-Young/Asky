@@ -42,6 +42,15 @@ final class SystemActionsMenuBarModel {
         states[id] ?? SystemActionState(enabled: false, available: true, known: false)
     }
 
+    static func title(for action: SystemAction, state: SystemActionState) -> String {
+        // A disconnected paired device can still supply its name. Use confirmed state, not the pending switch.
+        if action.id == .bluetoothHeadphones, state.known, state.available, state.enabled,
+           let name = state.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
+        return L10n.text(action.titleKey, table: .systemActions)
+    }
+
     func isSwitchOn(for action: SystemAction) -> Bool {
         if let pending = pendingTargets[action.id] {
             return pending
@@ -202,8 +211,7 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
     static let cornerRadius = DSRadius.popover
     static let edgeInset = DSSpacing.accessoryGap
     static let hoverRadius = DSRadius.concentric(outer: cornerRadius, inset: edgeInset)
-    // Reserve both line boxes even before a device probe supplies a subtitle.
-    static let rowHeight = DSTypography.Token.cellTitle.lineHeight + DSTypography.Token.cellSubtitle.lineHeight + DSSpacing.xxs
+    static let rowHeight = DSSizing.cellSingleHeight - DSSpacing.xxs
     static let maxVisibleRows = 8
     static let emptyStateHeight: CGFloat = 148
     static let dividerHeight = DSBorderWidth.regular
@@ -790,29 +798,16 @@ private struct SystemActionsMenuBarRow: View {
     @State private var isHovered = false
     private typealias Layout = SystemActionsMenuBarController
 
-    private var title: String {
-        L10n.text(action.titleKey, table: .systemActions)
-    }
-
     private var detail: String {
-        L10n.text(action.detailKey, table: .systemActions)
+        isUnavailable ? L10n.text("不可用", table: .launcher) : L10n.text(action.detailKey, table: .systemActions)
     }
 
     private var isUnavailable: Bool {
         action.isToggle && state.known && !state.available
     }
 
-    private var subtitle: String? {
-        if isUnavailable {
-            return L10n.text("不可用", table: .launcher)
-        }
-        if action.id == .bluetoothHeadphones, let device = state.detail, !device.isEmpty {
-            return device
-        }
-        return nil
-    }
-
     var body: some View {
+        let title = SystemActionsMenuBarModel.title(for: action, state: state)
         HStack(spacing: DSSpacing.accessoryGap) {
             Button(action: onTrigger) {
                 HStack(spacing: DSSizing.cellIconSpacing) {
@@ -820,13 +815,10 @@ private struct SystemActionsMenuBarRow: View {
                         .frame(width: LauncherIconTile.size)
                         .dsGeometrySample("popover-icon-\(action.id.rawValue)")
 
-                    VStack(alignment: .leading, spacing: DSSpacing.cellTextGap) {
-                        DSLabel(title).dsTextStyle(.cellTitle).lineLimit(1)
-                        if let subtitle {
-                            DSLabel(subtitle).dsTextStyle(.cellSubtitle, color: DSColor.Text.tertiary)
-                                .lineLimit(1)
-                        }
-                    }
+                    DSLabel(title).dsTextStyle(.cellTitle)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .dsGeometrySample("popover-title-\(action.id.rawValue)-\(title)")
                     Spacer(minLength: 0)
                 }
                 // Keep the indicator slot inside the row button so the hit area stays continuous.

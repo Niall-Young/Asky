@@ -5027,11 +5027,30 @@ enum SettingsRegression {
 
     private static func assertMenuBarPopover(_ model: AppModel) async throws {
         assertMenuBarInlineList(model)
-        try await assertMenuBarPopoverGeometry(model)
+        let headphones = SystemActionCatalog.action(for: .bluetoothHeadphones)
+        let generic = L10n.text("蓝牙耳机", table: .systemActions)
+        let name = "AirPods Pro"
+        let longName = String(repeating: "AirPods Pro ", count: 10) + "Max"
+        let cases: [(String, SystemActionState, String)] = [
+            ("unavailable", .init(available: false), generic),
+            ("disconnected", .init(enabled: false, detail: name), generic),
+            ("connected", .init(enabled: true, detail: name), name),
+            ("long", .init(enabled: true, detail: longName), longName)
+        ]
+        for (scenario, state, expected) in cases {
+            precondition(SystemActionsMenuBarModel.title(for: headphones, state: state) == expected)
+            try await assertMenuBarPopoverGeometry(model, scenario: scenario, headphones: state, expected: expected)
+        }
+        for state in [SystemActionState(enabled: true, known: false, detail: name),
+                      SystemActionState(enabled: true, available: false, detail: name),
+                      SystemActionState(enabled: true, detail: "  "), SystemActionState(enabled: true)] {
+            precondition(SystemActionsMenuBarModel.title(for: headphones, state: state) == generic)
+        }
         try await assertMenuBarSwitchAnimationLifecycle(model)
     }
 
-    private static func assertMenuBarPopoverGeometry(_ model: AppModel) async throws {
+    private static func assertMenuBarPopoverGeometry(_ model: AppModel, scenario: String,
+                                                     headphones: SystemActionState, expected: String) async throws {
         typealias Panel = SystemActionsMenuBarController
         let savedGlass = SurfaceCompatibility.state.liquidGlassEnabled
         let savedMeasurement = DSSettingsMeasurement.record
@@ -5046,7 +5065,8 @@ enum SettingsRegression {
             for glass in [false, true] {
                 SurfaceCompatibility.state.liquidGlassEnabled = !glass
                 let controller = Panel(app: model, statusItemProvider: { nil }, onOpenLauncherSystemActions: {})
-                controller.stateModel.states[.bluetoothHeadphones] = SystemActionState(available: false)
+                controller.stateModel.states[.bluetoothHeadphones] = headphones
+                controller.stateModel.states[.trueTone] = SystemActionState(available: false)
                 var frames: [String: CGRect] = [:]
                 var switches: [CGRect] = []
                 DSSettingsMeasurement.record = { role, rect in
@@ -5081,10 +5101,16 @@ enum SettingsRegression {
                 precondition(surface.bounds.height - left.maxY == Panel.edgeInset && left.midY == right.midY)
                 precondition(abs(divider.midX - width / 2) <= 0.5 && abs(divider.midY - left.midY) <= 0.5)
                 for (index, id) in ids.enumerated() {
+                    let title = id == .bluetoothHeadphones ? expected
+                        : L10n.text(SystemActionCatalog.action(for: id).titleKey, table: .systemActions)
                     guard let row = frames["popover-row-" + id.rawValue],
+                          let label = frames["popover-title-" + id.rawValue + "-" + title],
                           let icon = frames["popover-icon-" + id.rawValue] else { preconditionFailure("Missing row for \(id)") }
                     precondition(row.minX == Panel.edgeInset && width - row.maxX == Panel.edgeInset)
                     precondition(row.minY == Panel.edgeInset + CGFloat(index) * Panel.rowHeight && row.height == Panel.rowHeight)
+                    precondition(row.height == 44 && abs(label.midY - row.midY) <= 0.5)
+                    precondition(abs(label.height - DSTypography.Token.cellTitle.lineHeight) <= 0.5)
+                    precondition(label.maxX < width - 16 - DSSizing.switchWidth)
                     precondition(icon.minX == 16 && icon.midY == row.midY)
                     precondition(switches.contains { $0.size == CGSize(width: 36, height: 16)
                         && $0.midY == row.midY && width - $0.maxX == 16 })
@@ -5092,10 +5118,10 @@ enum SettingsRegression {
                 if CommandLine.arguments.contains("--snapshots") {
                     let bitmap = surface.bitmapImageRepForCachingDisplay(in: surface.bounds)!
                     surface.cacheDisplay(in: surface.bounds, to: bitmap)
-                    let path = "build/system-actions-\(scheme)-glass-\(glass).png"
+                    let path = "build/system-actions-\(scenario)-\(scheme)-glass-\(glass).png"
                     try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: path))
                 }
-                print("PASS system actions popover \(scheme) glass=\(glass) rows=\(ids.count) footer=\(left), \(right)")
+                print("PASS system actions popover \(scenario) \(scheme) glass=\(glass) rows=\(ids.count) height=\(Panel.rowHeight)")
             }
         }
     }
