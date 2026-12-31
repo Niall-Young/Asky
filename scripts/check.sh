@@ -35,7 +35,7 @@ if [[ "${1:-}" == "--app" ]]; then
   (cd "$ROOT" && xcodegen generate && xcodebuild -jobs "$JOBS" -project Asky.xcodeproj -scheme Asky -configuration Debug -derivedDataPath build/DerivedData -skipPackageUpdates build)
   "$ROOT/scripts/open-debug.sh" --verify
   python3 "$ROOT/App/Tests/check-localization.py"
-  python3 "$ROOT/App/Tests/run-launcher-window-regression.py" --window-snap --launcher-only
+  python3 "$ROOT/App/Tests/run-launcher-window-regression.py" --glass-scope
   python3 "$ROOT/App/Tests/run-launcher-window-regression.py" --forms
   python3 "$ROOT/App/Tests/run-settings-regression.py" --script-commands
   python3 "$ROOT/App/Tests/run-settings-regression.py" --form-polish

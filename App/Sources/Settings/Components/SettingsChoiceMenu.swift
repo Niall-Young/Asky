@@ -593,6 +593,7 @@ struct SettingsChoiceRowButtonStyle: ButtonStyle {
 /// and provides a typed inspection hook for native Settings regression tests.
 @MainActor
 final class SettingsChoiceAnchorView: NSView {
+    var glassOverride: Bool?
     var itemTitles: [String] = []
     var selectedIndex: Int = -1
     var isMenuOpen: Bool = false
@@ -668,6 +669,7 @@ final class SettingsChoiceAnchorBox {
 }
 
 struct SettingsChoiceAnchorReader: NSViewRepresentable {
+    @Environment(\.dsGlassOverride) private var glassOverride
     let box: SettingsChoiceAnchorBox
     let titles: [String]
     let selectedIndex: Int
@@ -690,6 +692,7 @@ struct SettingsChoiceAnchorReader: NSViewRepresentable {
 
     private func update(_ view: SettingsChoiceAnchorView) {
         box.view = view
+        view.glassOverride = glassOverride
         view.itemTitles = titles
         view.selectedIndex = selectedIndex
         view.isMenuOpen = isMenuOpen

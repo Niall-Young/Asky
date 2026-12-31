@@ -51,6 +51,8 @@ if "--screenshot-annotation" in sys.argv:
 if "--window-shadow" in sys.argv:
     test_source = "ScreenshotWindowShadowRegression.swift"
     command += ["-j", "2"]
+if "--glass-scope" in sys.argv and "--window-snap" not in sys.argv:
+    sys.argv.append("--window-snap")
 if "--window-snap" in sys.argv:
     test_source = "WindowSnapRegression.swift"
     command += ["-j", os.environ.get("ASKY_BUILD_JOBS", "2")]
@@ -93,6 +95,7 @@ if "--menu-search" in sys.argv:
 test_files = [root / "App/Tests" / test_source]
 if test_source == "WindowSnapRegression.swift":
     test_files.append(root / "App/Tests/OffscreenWindowRenderer.swift")
+    test_files.append(root / "App/Tests/GlassScopeRegression.swift")
 if test_source == "LauncherWindowRegression.swift":
     test_files.append(root / "App/Tests/GlobalPreviewRegression.swift")
     test_files.append(root / "App/Tests/PreviewZoomRegression.swift")
@@ -115,7 +118,7 @@ executable = bundle / "MacOS/LauncherWindowRegression"
 executable.unlink(missing_ok=True)
 shutil.copy2(binary, executable)
 shutil.copy2(products / "Asky.app/Contents/Resources/Assets.car", bundle / "Resources/Assets.car")
-if "--pin-from-clipboard" in sys.argv or "--apps-and-wm" in sys.argv or "--deep-links" in sys.argv or "--file-preview" in sys.argv or "--calendar" in sys.argv or "--color-picker" in sys.argv or "--plugin-ui" in sys.argv or "--forms" in sys.argv or "--empty-search" in sys.argv or "--plugins" in sys.argv or "--snippets" in sys.argv or "--quick-actions" in sys.argv:
+if "--glass-scope" in sys.argv or "--pin-from-clipboard" in sys.argv or "--apps-and-wm" in sys.argv or "--deep-links" in sys.argv or "--file-preview" in sys.argv or "--calendar" in sys.argv or "--color-picker" in sys.argv or "--plugin-ui" in sys.argv or "--forms" in sys.argv or "--empty-search" in sys.argv or "--plugins" in sys.argv or "--snippets" in sys.argv or "--quick-actions" in sys.argv:
     for language in ("en", "zh-Hans"):
         source = root / "App/Resources" / (language + ".lproj")
         shutil.copytree(source, bundle / "Resources" / source.name, dirs_exist_ok=True)
@@ -134,5 +137,8 @@ if ("--pin-from-clipboard" in sys.argv or "--window-shadow" in sys.argv or "--wi
     with tempfile.TemporaryDirectory(prefix="Asky-Link-") as home:
         environment.update(ASKY_ISOLATED_CREDENTIALS="1", HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home)
         subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True, timeout=180)
+        if "--glass-scope" in sys.argv and "--preview-legacy-material" not in sys.argv:
+            subprocess.run([str(executable), *sys.argv[1:], "--preview-legacy-material"],
+                           env=environment, cwd=root, check=True, timeout=180)
 else:
     subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)

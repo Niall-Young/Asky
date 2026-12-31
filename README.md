@@ -62,7 +62,7 @@ Asky 支持 Codex、Claude Code、Cursor、OpenCode 2 和 Antigravity（`agy`）
 - **iCloud 同步**：支持通过 CloudKit 或 iCloud 云盘增量双向同步笔记与配图、文本片段、AI 记忆、人设及通用设置，冲突笔记自动保留副本。
 - **备份与 Raycast 导入**：JSON 备份覆盖 14 类配置。支持在本机读取 Raycast Classic 和 2.x 的加密或未加密 `.rayconfig` 文件，以及单独导出的片段和快速链接 JSON。预览各类可导入和跳过的条数后，可选择合并或覆盖。
 - [快捷脚本](docs/script-commands.md)已暂时下线，本地脚本、运行历史、别名和快捷键设置均保留。
-- **原生与隐私**：基于 SwiftUI 与 AppKit 构建，支持 8 种界面语言与 macOS 26+ 液态玻璃。搜索与剪贴板历史离线可用，API Key 仅存本机钥匙串，不向作者服务器上传数据，详见[隐私政策](PRIVACY.md)。
+- **原生与隐私**：基于 SwiftUI 与 AppKit 构建，支持 8 种界面语言。在 macOS 26+ 上，关闭液态玻璃只改变窗口背景，按钮与菜单仍保留原生玻璃效果。搜索与剪贴板历史离线可用，API Key 仅存本机钥匙串，不向作者服务器上传数据，详见[隐私政策](PRIVACY.md)。
 
 全新安装后首次打开 Asky 会显示五步欢迎引导，老用户升级时会自动跳过。点击首屏左下角的「从备份导入」，可从 Asky 备份或上述 Raycast 文件中选择要恢复的项目。完成、关闭或成功导入后，引导不再自动弹出。仅 Debug 版可从菜单栏选择「预览欢迎引导」重新打开。
 
@@ -224,7 +224,7 @@ Drop in screenshots or PDFs, or link the active window. Antigravity currently ac
 - **iCloud sync**: Incremental two-way sync via CloudKit or iCloud Drive for notes and images, snippets, AI memory, persona, and shared settings, keeping separate copies on note conflicts.
 - **Backups & Raycast import**: JSON backups cover 14 categories. Open encrypted or unencrypted Raycast Classic and 2.x `.rayconfig` files locally, or import standalone snippet and quicklink JSON exports. Preview available and skipped counts by category before merging or replacing items.
 - [Script Commands](docs/script-commands.md#english) is temporarily unavailable. Local scripts, run history, aliases and hotkey settings are preserved.
-- **Native & private**: Built with SwiftUI and AppKit in 8 interface languages with Liquid Glass on macOS 26+. Local search and clipboard work offline, API keys stay in the macOS Keychain, and no user data is sent to the developer's servers—see [PRIVACY.md](PRIVACY.md).
+- **Native & private**: Built with SwiftUI and AppKit in 8 interface languages. On macOS 26+, turning off Liquid Glass changes window backgrounds while buttons and menus retain native glass. Local search and clipboard work offline, API keys stay in the macOS Keychain, and no user data is sent to the developer's servers—see [PRIVACY.md](PRIVACY.md).
 
 Asky opens a five-step welcome tour on first launch after a fresh install. Upgrades skip the tour. Choose **Import from Backup** at the bottom left of the first screen to select what to restore from an Asky backup or a Raycast file. Once you finish or close the tour or successfully import a backup, it won't open automatically again. Only Debug builds offer **Preview Welcome Tour** in the menu bar.
 

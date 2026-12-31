@@ -274,7 +274,7 @@ struct ScreenshotBeautifyInspector: View {
                     Image(mingCute: "xmark", size: DSSizing.glyph)
                         .foregroundStyle(DSColor.Icon.primary)
                         .frame(width: 20, height: 20)
-                        .interactiveGlassSurface(in: DSRadius.shape(DSRadius.sm), followsLiquidGlassSetting: true)
+                        .interactiveGlassSurface(in: DSRadius.shape(DSRadius.sm))
                 }
                 .buttonStyle(.pressScale)
                 .screenshotTooltip(L10n.text("删除"))

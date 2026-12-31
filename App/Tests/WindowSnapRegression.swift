@@ -174,7 +174,11 @@ private enum WindowSnapRegression {
             }
             return total / 32
         }
-        let samples = try [-12, -4, 4, 12, 28].map(luminance)
+        // Native glass also refracts the underlying primary action further down the footer.
+        let offsets = GlassScopeRegression.nativeControls ? [-12, -4, 4, 12] : [-12, -4, 4, 12, 28]
+        let samples = try offsets.map(luminance)
+        let minimum: CGFloat = NSApp.appearance?.name == .darkAqua ? 0.05 : 0.6
+        try require(samples.allSatisfy { $0 > minimum }, "Black menu backing \(menu) \(samples)")
         let delta = samples.max()! - samples.min()!
         try require(delta <= 3 / 255, "Search footer discontinuity \(menu) \(samples)")
         print("Menu seam at \(menu.minX), luminance range=\(delta * 255)/255")
@@ -186,6 +190,7 @@ private enum WindowSnapRegression {
         let app = try AppModel(root: root)
         app.preferences.liquidGlass = glass
         try require(SurfaceCompatibility.state.liquidGlassEnabled == glass, "Glass preference")
+        GlassScopeRegression.checkPolicy(glass: glass)
         try checkCapsule(scheme: NSApp.appearance?.name == .darkAqua ? .dark : .light)
         // Exercise the production feed, including the async application index.
         app.preferences.fileSearchEnabled = false
@@ -290,10 +295,30 @@ private enum WindowSnapRegression {
             }
             try require((samples.max() ?? 0) - (samples.min() ?? 0) > 0.25, "Blank footer at offset \(offset)")
         }
-        if SurfaceCompatibility.useLegacyMaterial {
+        if WindowSurface.usesNativeGlass {
+            if #available(macOS 26, *) { try require(panel.contentView is GlassSurfaceView, "Missing native backdrop") }
+        } else {
             try require((panel.contentView as? LegacySurfaceContainerView)?.effectView.blendingMode == .behindWindow,
                         "Legacy window must retain its blur")
-            try checkSeam(panel, menu: model.appMenuFrame)
+        }
+        if !WindowSurface.usesNativeGlass { try checkSeam(panel, menu: model.appMenuFrame) }
+        try GlassScopeRegression.capture("launcher-logo", panel, controls: host)
+        if CommandLine.arguments.contains("--glass-scope"), glass {
+            // Replacing the backdrop can dismiss the popover. Reopen it on the same host.
+            let originalMenu = model.appMenuFrame
+            for enabled in [false, true] {
+                app.preferences.liquidGlass = enabled
+                try await settle()
+                if !model.isAppMenuPresented {
+                    try logo()
+                    try await settle()
+                }
+                try require(host.window === panel && model.isAppMenuPresented && model.appMenuFrame == originalMenu,
+                            "Changing the backdrop unmounted the app menu")
+                try require((panel.contentView is LegacySurfaceContainerView) == (!enabled || !GlassScopeRegression.nativeControls),
+                            "Window backdrop did not follow the live preference")
+                try GlassScopeRegression.capture("launcher-logo", panel, controls: host)
+            }
         }
         let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
@@ -338,6 +363,7 @@ private enum WindowSnapRegression {
         try await check(panel, at: 220, belowTop: 32, drag: false, editor: true)
         try await check(panel, at: 220, belowTop: 110, drag: false)
         try simulateDrag(panel, placement: .launcher)
+        try GlassScopeRegression.capture("launcher", panel, controls: host)
         try logo()
         try await settle()
         try require(model.isAppMenuPresented && shellHeight == 480, "Expanded logo")
@@ -360,7 +386,10 @@ private enum WindowSnapRegression {
                         "More must capture the newly selected result")
             let actions = model.filteredSecondaryActions.map(\.id)
             try await settle()
-            if index == 0 && SurfaceCompatibility.useLegacyMaterial { try checkSeam(panel, menu: model.actionsMenuFrame) }
+            if index == 0 {
+                if !WindowSurface.usesNativeGlass { try checkSeam(panel, menu: model.actionsMenuFrame) }
+                try GlassScopeRegression.capture("launcher-more", panel, controls: host)
+            }
             panel.sendEvent(escape)
             try require(!model.isActionsMenuPresented && model.toggleActionsMenu() &&
                         model.filteredSecondaryActions.map(\.id) == actions, "Right click and Command-K must agree")
@@ -414,6 +443,10 @@ private enum WindowSnapRegression {
         presentation.isClipboard = false
         model.editSnippet(nil)
         try await check(panel, at: 220, belowTop: 26)
+        if CommandLine.arguments.contains("--glass-scope") {
+            try await GlassScopeRegression.checkWorkspaces(app)
+            return
+        }
         if CommandLine.arguments.contains("--launcher-only") { return }
         let settings = SettingsWindow.make(app: app)
         try await check(settings, at: 90, belowTop: 27)

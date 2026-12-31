@@ -148,7 +148,7 @@ struct LauncherGalleryWindow<Content: View>: View {
     }
 
     var body: some View {
-        window(glass: override ?? WindowSurface.usesNativeGlass)
+        window(glass: WindowSurface.usesNativeGlass(for: .window, override: override))
             .launcherMenus(enabled: true, presented: presented, menuActions: { actions }) { height, rows in
                 DSLauncherActionPanel(presented: presented, focusSearch: !showActions, menuHeight: height, shortcut: LocalShortcutAction.launcherMore.defaultShortcut.label, actions: rows,
                                       query: $samples.actionQuery, selection: $samples.actionIndex, navigation: navigation,
@@ -186,15 +186,7 @@ struct LauncherGalleryWindow<Content: View>: View {
         DSLauncherShell(height: height) { content.environment(\.launcherSampleHover, !presented && !appMenu) }
             .background {
                 LauncherGallerySurface { content in
-                    let surface: NSView
-                    if glass {
-                        surface = WindowSurface.glassContentView(content, cornerRadius: DSRadius.launcherWindow)
-                    } else {
-                        let fallback = LegacySurfaceContainerView(frame: content.frame)
-                        fallback.install(content, cornerRadius: DSRadius.launcherWindow)
-                        surface = fallback
-                    }
-                    return surface
+                    WindowSurface.glassContentView(content, cornerRadius: DSRadius.launcherWindow, glassOverride: glass)
                 }
                 .id(glass).allowsHitTesting(false)
             }

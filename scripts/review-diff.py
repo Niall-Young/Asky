@@ -180,7 +180,7 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
         checklist=(
             'Keep single-surface `GlassEffectContainer` + `.glassEffect(.identity)`; never reintroduce `.glassEffectTransition(.matchedGeometry)` or `.glassEffectID(...)`.',
             'Every `WindowSurface.glassContentView` / `SurfacePanel.setSurface(..., glass: true)` window must pair with `.windowSurfaceBackground(in:)` (E26) and verify both Liquid Glass ON and OFF.',
-            'Verify macOS < 26 / `SurfaceCompatibility.useLegacyMaterial` fallback branch renders a frosted backdrop and border cleanly.',
+            'Check glass on, backdrop off with native controls, and `--preview-legacy-material` with frosted surfaces and borders.',
         ),
         tests=(
             'python3 App/Tests/run-settings-regression.py',

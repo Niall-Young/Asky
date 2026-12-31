@@ -467,10 +467,9 @@ private struct SettingsCompactModuleTitle: View {
 extension View {
     func settingsHeaderCircle() -> some View {
         frame(width: SettingsMetrics.controlHeight, height: SettingsMetrics.controlHeight)
-            .nativeGlassBackground(in: Circle(), interactive: true, clear: false,
-                                   followsLiquidGlassSetting: true, fallbackBorderWidth: 0.75)
+            .nativeGlassBackground(in: Circle(), interactive: true, clear: false, fallbackBorderWidth: 0.75)
             .contentShape(Circle())
-            .glassHoverFeedback(in: Circle(), legacyOnly: true, followsLiquidGlassSetting: true)
+            .glassHoverFeedback(in: Circle(), legacyOnly: true)
     }
 }
 

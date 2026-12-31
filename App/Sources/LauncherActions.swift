@@ -315,7 +315,7 @@ struct LauncherActionLabel: View {
 struct LauncherActionButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .interactiveGlassSurface(in: Capsule(), followsLiquidGlassSetting: true)
+            .interactiveGlassSurface(in: Capsule())
             .buttonPressScale(configuration.isPressed)
     }
 }
@@ -676,7 +676,7 @@ extension View {
     func launcherMenuBackdrop(in shape: RoundedRectangle, radius: CGFloat = 16, y: CGFloat = 6) -> some View {
         background {
             Color.clear
-                .nativeGlassBackground(in: shape, followsLiquidGlassSetting: true)
+                .nativeGlassBackground(in: shape)
                 .legacyFloatingShadow(radius: radius, y: y)
                 .allowsHitTesting(false)
         }
@@ -762,7 +762,7 @@ struct MorphingActionsContainer<MenuContent: View>: View {
     @Environment(\.dsGlassOverride) private var glassOverride
     private var useNativeLiquidGlass: Bool {
         SurfaceCompatibility.usesNativeGlassControl(
-            followsLiquidGlassSetting: true, glassOverride: glassOverride,
+            glassOverride: glassOverride,
             reduceTransparency: reduceTransparency,
             contrast: contrast
         )

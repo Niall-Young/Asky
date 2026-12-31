@@ -151,6 +151,7 @@ struct SettingsMoreMenuPlacement: Equatable {
 /// and provides a typed inspection hook for native Settings regression tests.
 @MainActor
 final class SettingsMoreMenuAnchorView: NSView {
+    var glassOverride: Bool?
     var itemTitles: [String] = []
     var isMenuOpen: Bool = false
     var openAction: (() -> Void)?
@@ -180,6 +181,7 @@ final class SettingsMoreMenuAnchorBox {
 }
 
 struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
+    @Environment(\.dsGlassOverride) private var glassOverride
     let box: SettingsMoreMenuAnchorBox
     let titles: [String]
     let isMenuOpen: Bool
@@ -199,6 +201,7 @@ struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
 
     private func update(_ view: SettingsMoreMenuAnchorView) {
         box.view = view
+        view.glassOverride = glassOverride
         view.itemTitles = titles
         view.isMenuOpen = isMenuOpen
         view.openAction = onOpen
@@ -265,7 +268,6 @@ struct SettingsMoreMenu: View {
     var menuRows: MenuRowMetrics = .settings
     var roundedTrigger: (size: CGFloat, radius: CGFloat)?
     var aboveTriggerGap: CGFloat? = nil
-    var followsLiquidGlassSetting = false
     @State private var hovered = false
     @Environment(\.settingsMoreMenuMotion) private var motion
     @State private var anchorBox = SettingsMoreMenuAnchorBox()
@@ -289,7 +291,7 @@ struct SettingsMoreMenu: View {
                     .foregroundStyle(enabled ? DSColor.Icon.primary : DSColor.Icon.disabled)
                     .padding(.horizontal, 9)
                     .frame(height: DSSizing.floatingToolbarHeight)
-                    .interactiveGlassSurface(in: DSRadius.floatingToolbar, followsLiquidGlassSetting: followsLiquidGlassSetting)
+                    .interactiveGlassSurface(in: DSRadius.floatingToolbar)
             }
             .buttonStyle(.pressScale)
         } else {
@@ -348,7 +350,6 @@ struct SettingsMoreMenu: View {
             menuRows: menuRows,
             motion: motion,
             aboveTriggerGap: aboveTriggerGap,
-            followsLiquidGlassSetting: followsLiquidGlassSetting,
             onOpenChanged: { open in
                 isPresenting = open
                 if !open { activeSessionID = nil }
@@ -365,11 +366,11 @@ struct SettingsMoreMenu: View {
 
 @MainActor @Observable
 final class SettingsMoreMenuOverlayModel {
+    var glassOverride: Bool?
     let id: UUID
     var entries: [SettingsMoreMenuEntry]
     let motion: SettingsMenuMotion
     let aboveTriggerGap: CGFloat?
-    let followsLiquidGlassSetting: Bool
     let menuRows: MenuRowMetrics
     let triggerRect: CGRect
     let placement: SettingsMoreMenuPlacement
@@ -395,7 +396,6 @@ final class SettingsMoreMenuOverlayModel {
         menuRows: MenuRowMetrics = .settings,
         motion: SettingsMenuMotion = .standard,
         aboveTriggerGap: CGFloat? = nil,
-        followsLiquidGlassSetting: Bool = false,
         placement: SettingsMoreMenuPlacement? = nil,
         submenuRects: [Int: CGRect] = [:],
         onInvoke: @escaping (Int) -> Void,
@@ -405,7 +405,6 @@ final class SettingsMoreMenuOverlayModel {
         self.entries = entries
         self.motion = motion
         self.aboveTriggerGap = aboveTriggerGap
-        self.followsLiquidGlassSetting = followsLiquidGlassSetting
         self.menuRows = menuRows
         self.submenuRects = submenuRects
         self.triggerRect = triggerRect
@@ -525,8 +524,7 @@ private struct SettingsMoreMenuOverlayView: View {
                 triggerSize: model.triggerRect.size,
                 menuSize: placement.menuRect.size,
                 alignment: placement.alignment,
-                collapsedCornerRadius: model.aboveTriggerGap != nil ? model.triggerRect.height / 2 : nil,
-                followsLiquidGlassSetting: model.followsLiquidGlassSetting
+                collapsedCornerRadius: model.aboveTriggerGap != nil ? model.triggerRect.height / 2 : nil
             ) {
                 menuContainer(entries: model.entries, rect: placement.menuRect)
             }
@@ -535,7 +533,7 @@ private struct SettingsMoreMenuOverlayView: View {
 
             if model.isExpanded, let rect = model.submenuRect {
                 SettingsChoiceSurface(isExpanded: true, triggerSize: .zero, menuSize: rect.size,
-                                      alignment: .topLeading, followsLiquidGlassSetting: model.followsLiquidGlassSetting) {
+                                      alignment: .topLeading) {
                     menuContainer(entries: model.submenuEntries, rect: rect, isSubmenu: true)
                 }
                 .position(x: rect.midX, y: rect.midY)
@@ -544,6 +542,7 @@ private struct SettingsMoreMenuOverlayView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
+        .environment(\.dsGlassOverride, model.glassOverride)
         .allowsHitTesting(!model.isClosing)
     }
 
@@ -668,7 +667,6 @@ final class SettingsMoreMenuPresenter {
         menuRows: MenuRowMetrics = .settings,
         motion: SettingsMenuMotion = .standard,
         aboveTriggerGap: CGFloat? = nil,
-        followsLiquidGlassSetting: Bool = false,
         onOpenChanged: @escaping (Bool) -> Void
     ) -> UUID? {
         let entries: [SettingsMoreMenuEntry] = items.enumerated().map { index, item in
@@ -698,7 +696,6 @@ final class SettingsMoreMenuPresenter {
             menuRows: menuRows,
             motion: motion,
             aboveTriggerGap: aboveTriggerGap,
-            followsLiquidGlassSetting: followsLiquidGlassSetting,
             onInvoke: { [weak self] entryID in
                 self?.invoke(entryID: entryID, sessionID: sessionID)
             },
@@ -706,6 +703,8 @@ final class SettingsMoreMenuPresenter {
                 self?.dismiss(sessionID: sessionID, animated: true)
             }
         )
+
+        model.glassOverride = anchor.glassOverride
 
         // NSGlassEffectView composites only children of its content holder.
         let container: NSView

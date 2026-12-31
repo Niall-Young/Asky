@@ -855,11 +855,11 @@ def check_back_button_surfaces(root: Path) -> list[str]:
         ('Settings/Chrome/SettingsSubpageNavigation.swift', 'struct SettingsSubpageHeader',
          ('.settingsHeaderCircle()',), ()),
         ('Settings/Chrome/SettingsSubpageNavigation.swift', 'func settingsHeaderCircle',
-         ('.nativeGlassBackground(in:Circle()', 'followsLiquidGlassSetting:true', 'fallbackBorderWidth:0.75'), ()),
+         ('.nativeGlassBackground(in:Circle()', 'fallbackBorderWidth:0.75'), ('scope:.window',)),
         ('Onboarding/OnboardingWindow.swift', 'private var footer',
          ('OnboardingGlass(shape:Circle())',), ()),
         ('Onboarding/OnboardingWindow.swift', 'struct OnboardingGlass',
-         ('.nativeGlassBackground(in:shape', 'followsLiquidGlassSetting:true'), ()),
+         ('.nativeGlassBackground(in:shape',), ('scope:.window',)),
     ):
         path = root / 'App/Sources' / file
         if not path.exists():
@@ -885,6 +885,8 @@ def check_liquid_glass_morphing_invariants(root: Path) -> list[str]:
         return errors
 
     forbidden_glass_morph = [
+        (re.compile(r'\bfollowsLiquidGlassSetting\b'),
+         'Controls must use system glass capability independently of the window backdrop preference'),
         (re.compile(r'\.glassEffectTransition\(\s*\.matchedGeometry\s*\)'),
          '.glassEffectTransition(.matchedGeometry) breaks Liquid Glass menu morphing (use single-surface .glassEffect(.identity))'),
         (re.compile(r'\.glassEffectID\s*\('),
@@ -896,6 +898,11 @@ def check_liquid_glass_morphing_invariants(root: Path) -> list[str]:
     for path in sorted(app_sources.rglob('*.swift')):
         source = strip_swift_line_comments(path.read_text(encoding='utf-8'))
         rel = path.relative_to(root)
+
+        if path.name not in {'NativeGlassBackground.swift', 'AppModel.swift', 'AskyPreferencesBridge.swift'}:
+            for match in re.finditer(r'\bSurfaceCompatibility\s*\.\s*state\s*\.\s*liquidGlassEnabled\b', source):
+                line = source.count('\n', 0, match.start()) + 1
+                errors.append(f'{rel}:{line}: [E14] Resolve glass through GlassScope instead of reading the backdrop preference directly')
 
         for pattern, label in forbidden_glass_morph:
             for match in pattern.finditer(source):

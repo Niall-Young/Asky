@@ -59,6 +59,12 @@ struct WindowSurfaceConfiguration {
     var legacyCornerRadius: CGFloat
     var circular: Bool
     var matchesActiveAppearance: Bool = false
+    var scope: GlassScope = .window
+    var glassOverride: Bool?
+
+    @MainActor var usesNativeGlass: Bool {
+        WindowSurface.usesNativeGlass(for: scope, override: glassOverride)
+    }
 
     func radius(forNativeGlass nativeGlass: Bool) -> CGFloat {
         nativeGlass ? nativeCornerRadius : legacyCornerRadius
@@ -96,7 +102,11 @@ enum WindowSurface {
     /// AppKit hosts the glass on macOS 26 with Liquid Glass on and no
     /// accessibility override; otherwise SwiftUI draws the fallback surface.
     static var usesNativeGlass: Bool {
-        guard !SurfaceCompatibility.useLegacyMaterial else { return false }
+        usesNativeGlass(for: .window)
+    }
+
+    static func usesNativeGlass(for scope: GlassScope, override: Bool? = nil) -> Bool {
+        guard scope.allowsGlass(override: override) else { return false }
         let workspace = NSWorkspace.shared
         return !workspace.accessibilityDisplayShouldReduceTransparency
             && !workspace.accessibilityDisplayShouldIncreaseContrast
@@ -163,13 +173,16 @@ enum WindowSurface {
     static func glassContentView(
         _ content: NSView,
         cornerRadius: CGFloat,
-        legacyCornerRadius: CGFloat? = nil
+        legacyCornerRadius: CGFloat? = nil,
+        scope: GlassScope = .window,
+        glassOverride: Bool? = nil
     ) -> NSView {
         let config = WindowSurfaceConfiguration(
             nativeCornerRadius: cornerRadius,
             legacyCornerRadius: legacyCornerRadius ?? cornerRadius,
-            circular: false
+            circular: false, scope: scope, glassOverride: glassOverride
         )
+        let usesNativeGlass = config.usesNativeGlass
         let effectiveRadius = config.radius(forNativeGlass: usesNativeGlass)
         content.wantsLayer = true
         content.layer?.cornerRadius = effectiveRadius
@@ -240,23 +253,16 @@ enum WindowSurface {
             frosted.reconcileAppearance()
             return
         }
-        let wantsNativeGlass: Bool
-        if #available(macOS 26, *) {
-            wantsNativeGlass = usesNativeGlass
-        } else {
-            wantsNativeGlass = false
-        }
-
         let hostedContent: NSView?
         let config: WindowSurfaceConfiguration
         let overlays: [NSView]
         if #available(macOS 26, *), let glass = current as? GlassSurfaceView {
-            guard !wantsNativeGlass else { return }
+            guard !glass.surfaceConfig.usesNativeGlass else { return }
             hostedContent = glass.hostedContent
             config = glass.surfaceConfig
             overlays = glass.extraOverlaySubviews
         } else if let legacy = current as? LegacySurfaceContainerView {
-            if !wantsNativeGlass {
+            if !legacy.surfaceConfig.usesNativeGlass {
                 legacy.reconcileAppearance()
                 return
             }
@@ -291,7 +297,8 @@ enum WindowSurface {
         let replacement = glassContentView(
             content,
             cornerRadius: config.nativeCornerRadius,
-            legacyCornerRadius: config.legacyCornerRadius
+            legacyCornerRadius: config.legacyCornerRadius,
+            scope: config.scope, glassOverride: config.glassOverride
         )
         replacement.frame = NSRect(origin: .zero, size: surfaceSize)
         if #available(macOS 26, *), let glass = replacement as? GlassSurfaceView {
@@ -313,7 +320,7 @@ enum WindowSurface {
         (window as? SurfacePanel)?.applyLockedKeyAppearance()
         updateCorners(
             of: replacement,
-            radius: config.radius(forNativeGlass: wantsNativeGlass),
+            radius: config.radius(forNativeGlass: config.usesNativeGlass),
             circular: config.circular
         )
         window.contentView?.superview?.layoutSubtreeIfNeeded()
@@ -741,13 +748,15 @@ private final class InactiveGlassTintView: NSView {
 
 private struct WindowSurfaceBackground<S: InsettableShape>: ViewModifier {
     let shape: S
+    let scope: GlassScope
+    @Environment(\.dsGlassOverride) private var glassOverride
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
 
     private var usesNativeGlass: Bool {
         let _ = (reduceTransparency, contrast)
-        return WindowSurface.usesNativeGlass
+        return WindowSurface.usesNativeGlass(for: scope, override: glassOverride)
     }
 
     private var opaque: Bool { reduceTransparency || contrast == .increased }
@@ -1325,8 +1334,8 @@ private struct FrostedWindowBackground<S: InsettableShape>: ViewModifier {
 extension View {
     /// Background for a view that fills its own `SurfacePanel`; the panel
     /// supplies native glass, so SwiftUI only draws the fallbacks.
-    func windowSurfaceBackground<S: InsettableShape>(in shape: S) -> some View {
-        modifier(WindowSurfaceBackground(shape: shape))
+    func windowSurfaceBackground<S: InsettableShape>(in shape: S, scope: GlassScope = .window) -> some View {
+        modifier(WindowSurfaceBackground(shape: shape, scope: scope))
     }
 
     /// Opaque solid window background with a subtle edge stroke for persistent workspaces.
@@ -1424,15 +1433,15 @@ class SurfacePanel: NSPanel {
 
     /// Installs `view` on native glass, or as an opaque surface when `glass` is false.
     final func setSurface<V: View>(_ view: V, size: NSSize, cornerRadius: CGFloat,
-                                   circular: Bool = false, glass: Bool = true,
+                                   circular: Bool = false, glass: Bool = true, scope: GlassScope = .window,
                                    makeHost: @MainActor (V) -> NSHostingView<V> = { FirstMouseHostingView(rootView: $0) }) {
         setContentSize(size)
         let host = makeHost(view)
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: size)
         if glass {
-            contentView = WindowSurface.glassContentView(host, cornerRadius: cornerRadius)
-            if let surface = contentView, circular || !WindowSurface.usesNativeGlass {
+            contentView = WindowSurface.glassContentView(host, cornerRadius: cornerRadius, scope: scope)
+            if let surface = contentView, circular || !WindowSurface.usesNativeGlass(for: scope) {
                 WindowSurface.updateCorners(of: surface, radius: cornerRadius, circular: circular)
             }
         } else {

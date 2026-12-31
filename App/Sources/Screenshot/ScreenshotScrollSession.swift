@@ -202,7 +202,7 @@ final class ScreenshotScrollSession {
             onCancel: { [weak self] in self?.cancel() },
             onFinish: { [weak self] in self?.finish(.copy) }
         )
-        .windowSurfaceBackground(in: ScreenshotBarMetrics.toolbar.shape)
+        .windowSurfaceBackground(in: ScreenshotBarMetrics.toolbar.shape, scope: .control)
 
         let panel = SurfacePanel()
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
@@ -218,7 +218,7 @@ final class ScreenshotScrollSession {
             toolbarSize: size,
             within: screenFrame
         )
-        panel.setSurface(content, size: size, cornerRadius: ScreenshotBarMetrics.toolbar.radius, glass: true)
+        panel.setSurface(content, size: size, cornerRadius: ScreenshotBarMetrics.toolbar.radius, glass: true, scope: .control)
         panel.setFrameOrigin(origin)
         panel.orderFrontRegardless()
         toolbarPanel = panel

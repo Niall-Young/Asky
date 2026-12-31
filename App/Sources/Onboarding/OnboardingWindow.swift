@@ -507,6 +507,7 @@ private struct OnboardingGlass<Shape: InsettableShape>: View {
     let shape: Shape
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.dsGlassOverride) private var glassOverride
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
@@ -514,10 +515,10 @@ private struct OnboardingGlass<Shape: InsettableShape>: View {
         let shadow = SolidWindowPalette.onboardingShadow(scheme)
         shape.fill(SolidWindowPalette.onboardingPanel(scheme))
             .background {
-                if !opaque, SurfaceCompatibility.useLegacyMaterial {
+                if !opaque, !GlassScope.control.allowsGlass(override: glassOverride) {
                     shape.fill(.ultraThinMaterial).opacity(scheme == .dark ? 0.44 : 0.38)
                 } else {
-                    Color.clear.nativeGlassBackground(in: shape, clear: true, followsLiquidGlassSetting: true)
+                    Color.clear.nativeGlassBackground(in: shape, clear: true)
                         .clipShape(shape)
                 }
             }

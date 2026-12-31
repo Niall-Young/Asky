@@ -1366,7 +1366,7 @@ struct PinStatusLabel: View {
         DSLabel(text).dsTextStyle(.feedback)
             .fixedSize()
             .statusToastLayout()
-            .nativeGlassBackground(in: DSRadius.Feedback.compact.shape, followsLiquidGlassSetting: true,
+            .nativeGlassBackground(in: DSRadius.Feedback.compact.shape,
                                    matchesActiveAppearance: true)
     }
 }
@@ -1388,7 +1388,6 @@ private struct PinBottomPillHUD: View {
             .padding(ScreenshotBarMetrics.hoverBar.inset)
             .interactiveGlassSurface(
                 in: ScreenshotBarMetrics.hoverBar.shape,
-                followsLiquidGlassSetting: true,
                 matchesActiveAppearance: true,
                 illumination: false
             )
@@ -1443,7 +1442,6 @@ private struct PinGlassButton: View {
                 .frame(width: diameter, height: diameter)
                 .interactiveGlassSurface(
                     in: ScreenshotBarMetrics.hoverBar.shape,
-                    followsLiquidGlassSetting: true,
                     matchesActiveAppearance: true
                 )
                 .dsLegacyElevation(showsLegacyShadow ? .menu : .none)

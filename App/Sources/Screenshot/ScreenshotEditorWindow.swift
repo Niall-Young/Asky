@@ -13,7 +13,7 @@ extension View {
         let shape = DSRadius.shape(mode.inspectorRadius)
         return clipShape(shape)
             .background(mode == .beautify ? DSColor.Surface.glassInspectorWash : .clear, in: shape)
-            .nativeGlassBackground(in: shape, followsLiquidGlassSetting: true)
+            .nativeGlassBackground(in: shape)
     }
 }
 
@@ -616,7 +616,7 @@ private struct ScreenshotEditorContent: View {
                 BeautifyStage(canvas: canvas, beauty: beauty, ocr: ocr, originScreenRect: originScreenRect, screenFrame: screenFrame)
                 // Reserve the inspector height even for tools with no options.
                 ScreenshotAnnotationInspector(session: canvas.session)
-                    .nativeGlassBackground(in: ScreenshotBarMetrics.inspector.shape, followsLiquidGlassSetting: true)
+                    .nativeGlassBackground(in: ScreenshotBarMetrics.inspector.shape)
                     .opacity(beauty.isPresented && beauty.panelMode != .ocr && canvas.session.showsInspector ? 1 : 0)
                     .offset(y: beauty.isPresented ? 0 : 10)
             }
@@ -667,7 +667,7 @@ private struct ScreenshotEditorContent: View {
             onCancel: onCancel,
             onCopy: { onExport(.copy) }
         )
-        .nativeGlassBackground(in: ScreenshotBarMetrics.toolbar.shape, followsLiquidGlassSetting: true)
+        .nativeGlassBackground(in: ScreenshotBarMetrics.toolbar.shape)
     }
 }
 

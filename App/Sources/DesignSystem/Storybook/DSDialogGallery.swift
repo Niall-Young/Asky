@@ -147,7 +147,7 @@ private struct DSDialogPane: View {
                 DSPermissionDialog.Compact(model: drag, canDrag: true, simulateDrop: true, close: cancel,
                     reopenSettings: { finish("Settings") }, relaunch: { finish("Restart") },
                     dropEnded: { accepted in if accepted { finish("Drop") } })
-                    .nativeGlassBackground(in: DSRadius.shape(DSRadius.xxl), followsLiquidGlassSetting: true)
+                    .nativeGlassBackground(in: DSRadius.shape(DSRadius.xxl), scope: .window)
                     .onAppear {
                         drag.docked = true
                         drag.preparing = false

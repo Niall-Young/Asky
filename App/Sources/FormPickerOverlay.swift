@@ -93,7 +93,7 @@ final class FormPickerOverlayController {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let host = FirstMouseHostingView(rootView: content.fixedSize()
             .background(ChatFormControlMarker(id: "form-picker-overlay"))
-            .windowSurfaceBackground(in: shape)
+            .windowSurfaceBackground(in: shape, scope: .control)
             .environment(\.formPickerOverlay, self)
             .environment(\.colorScheme, scheme)
             .environment(\.dsGlassOverride, glassOverride))
@@ -102,12 +102,8 @@ final class FormPickerOverlayController {
         let size = CGSize(width: max(measured.width, preferredSize.width), height: max(measured.height, preferredSize.height))
         host.sizingOptions = []
         host.frame = CGRect(origin: .zero, size: size)
-        if glassOverride == false {
-            let fallback = LegacySurfaceContainerView(frame: host.frame)
-            fallback.install(host, cornerRadius: radius)
-            return (fallback, host)
-        }
-        return (WindowSurface.glassContentView(host, cornerRadius: radius), host)
+        return (WindowSurface.glassContentView(host, cornerRadius: radius, scope: .control,
+                                               glassOverride: glassOverride), host)
     }
 
     func showSelect(id: String, scheme: ColorScheme, glassOverride: Bool?, anchor: NSView, height: CGFloat, minimum: CGFloat,

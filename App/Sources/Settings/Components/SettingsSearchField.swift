@@ -115,12 +115,13 @@ struct SettingsPageSearch: View {
     @State private var owner = AppDialogWeakViewBox()
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsGlassOverride) private var glassOverride
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var useNativeLiquidGlass: Bool {
         SurfaceCompatibility.usesNativeGlassControl(
-            followsLiquidGlassSetting: true,
+            glassOverride: glassOverride,
             reduceTransparency: reduceTransparency,
             contrast: contrast
         )
@@ -163,16 +164,16 @@ struct SettingsPageSearch: View {
                         .clipShape(surfaceShape)
                         .glassEffect(expanded ? .regular : .regular.interactive(), in: surfaceShape)
                         .contentShape(.interaction, surfaceShape)
-                        .glassHoverFeedback(in: surfaceShape, illumination: !expanded, legacyOnly: true, followsLiquidGlassSetting: true)
+                        .glassHoverFeedback(in: surfaceShape, illumination: !expanded, legacyOnly: true)
                         .buttonPressScale(isTriggerPressed && !expanded)
                 }
             } else {
                 surfaceContent(size: size)
                     .frame(width: expanded ? fieldWidth : size, height: size, alignment: .leading)
                     .clipShape(surfaceShape)
-                    .nativeGlassBackground(in: surfaceShape, followsLiquidGlassSetting: true, fallbackBorderWidth: 0.75)
+                    .nativeGlassBackground(in: surfaceShape, fallbackBorderWidth: 0.75)
                     .contentShape(.interaction, surfaceShape)
-                    .glassHoverFeedback(in: surfaceShape, illumination: !expanded, legacyOnly: true, followsLiquidGlassSetting: true)
+                    .glassHoverFeedback(in: surfaceShape, illumination: !expanded, legacyOnly: true)
                     .buttonPressScale(isTriggerPressed && !expanded)
             }
         }
