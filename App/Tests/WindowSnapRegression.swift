@@ -20,7 +20,7 @@ private enum WindowSnapRegression {
                     }
                 }
                 try require(Keychain.systemOperationCount == 0 && !NSApp.isActive, "unexpected Keychain access or activation")
-                print("PASS: both appearances, Launcher right clicks, menu seams, 18/9 pt capsules, drag and snap (glass on/off), isActive=false, system Keychain operations=0")
+                print("PASS: both appearances, Launcher right clicks, expanded home and footer parity, menu seams, 18/9 pt capsules, drag and snap (glass on/off), isActive=false, system Keychain operations=0")
                 exit(0)
             } catch {
                 print("FAIL: \(error.localizedDescription)")
@@ -187,7 +187,10 @@ private enum WindowSnapRegression {
         app.preferences.liquidGlass = glass
         try require(SurfaceCompatibility.state.liquidGlassEnabled == glass, "Glass preference")
         try checkCapsule(scheme: NSApp.appearance?.name == .darkAqua ? .dark : .light)
-        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        // Exercise the production feed, including the async application index.
+        app.preferences.fileSearchEnabled = false
+        let model = LauncherModel(app: app, chromeBookmarkAccessAllowed: false)
+        model.prepareForPresentation()
         let presentation = LauncherPresentationState()
         presentation.isPresented = true
         let existing = Set(NSApp.windows)
@@ -242,14 +245,51 @@ private enum WindowSnapRegression {
                 try await Task.sleep(for: .milliseconds(40))
             }
         }
+        func targets(_ view: NSView) -> [LauncherSecondaryClick.Target] {
+            if let target = view as? LauncherSecondaryClick.Target, target.enclosingScrollView != nil,
+               !target.isHiddenOrHasHiddenAncestor, !target.visibleRect.isEmpty { return [target] }
+            return view.subviews.flatMap(targets)
+        }
+        func checkCompactPreference() throws {
+            let saved = app.store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self)
+            try require(app.preferences.launcherWindowMode == .compact && saved?.launcherWindowMode == .compact,
+                        "Logo must leave the compact preference intact in memory and on disk")
+        }
         try require(shellHeight == 64 && model.results.isEmpty, "Compact shell expected")
         try logo()
-        try require(model.isAppMenuPresented, "Logo must open the app menu on right down")
+        try require(model.isAppMenuPresented && model.isShowingDefaultExpandedResults && !model.results.isEmpty,
+                    "Logo must open the menu with an immediate default feed")
+        for _ in 0..<60 where !model.results.contains(where: { $0.source == .app }) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         try await settle()
         try require(shellHeight == 480 && !presentation.hasExpanded, "Temporary full-height shell")
         panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: shellHeight))
         try await settle()
         try require(model.appMenuFrame.size == CGSize(width: 350, height: 280), "Full app menu and footer")
+        try checkCompactPreference()
+        let home = model.results
+        let sections = model.defaultExpandedSectionOverrides
+        let primary = model.primaryLauncherAction?.id
+        let more = model.actionsMenuFrame
+        let visibleRows = targets(host).count
+        try require(home.first?.source == .app && home.contains { $0.target.kind == "search-command" }
+                    && visibleRows > 1 && !sections.isEmpty, "Default apps and commands must render behind the menu")
+        try require(primary != nil && more.maxX == panel.frame.width - GlassWindowLayout.edgeInset
+                    && more.minY == GlassWindowLayout.edgeInset, "Both footer actions must be mounted at bottom right")
+        let image = try OffscreenWindowRenderer.capture(panel)
+        // Verify the primary and More labels actually paint above the bottom edge.
+        for offset in [0, 110] {
+            var samples = [CGFloat]()
+            for x in 0..<90 {
+                for dy in stride(from: -6, through: 6, by: 2) {
+                    let color = image.colorAt(x: image.pixelsWide - (offset + x + 20) * 2,
+                                              y: image.pixelsHigh - (26 + dy) * 2)
+                    if let value = color?.usingColorSpace(.sRGB)?.brightnessComponent { samples.append(value) }
+                }
+            }
+            try require((samples.max() ?? 0) - (samples.min() ?? 0) > 0.25, "Blank footer at offset \(offset)")
+        }
         if SurfaceCompatibility.useLegacyMaterial {
             try require((panel.contentView as? LegacySurfaceContainerView)?.effectView.blendingMode == .behindWindow,
                         "Legacy window must retain its blur")
@@ -260,7 +300,29 @@ private enum WindowSnapRegression {
             isARepeat: false, keyCode: 53)!
         panel.sendEvent(escape)
         try await settle()
-        try require(!model.isAppMenuPresented && shellHeight == 64, "Escape must restore compact height")
+        try require(!model.isAppMenuPresented && shellHeight == 64 && model.results.isEmpty
+                    && !model.isShowingDefaultExpandedResults, "Escape must restore compact search")
+        try logo()
+        try await settle()
+        try require(model.isAppMenuPresented && model.results == home, "Repeated logo press restores home")
+        launcher.endSearchSession(preservingState: true)
+        model.prepareForPresentation()
+        try await settle()
+        try require(!model.isAppMenuPresented && shellHeight == 64 && model.results.isEmpty,
+                    "Hiding with the menu open must not affect the next invocation")
+        try checkCompactPreference()
+
+        // Compare with the actual preset on the same warmed index and isolated store.
+        app.preferences.launcherWindowMode = .expanded
+        model.prepareForPresentation()
+        try await settle()
+        try require(shellHeight == 480 && presentation.hasExpanded && model.results == home
+                    && model.defaultExpandedSectionOverrides == sections && targets(host).count == visibleRows
+                    && model.primaryLauncherAction?.id == primary && model.actionsMenuFrame == more,
+                    "Logo home must match the expanded preset rows, sections and footer")
+        print("Home parity: \(home.count) results, \(visibleRows) visible rows, primary + More, persisted compact")
+        app.preferences.launcherWindowMode = .compact
+        try await settle()
         panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
         model.inputState.replaceRawQuery("orca", keywords: app.keywords, bookmarksEnabled: false)
         model.results = [
@@ -285,11 +347,6 @@ private enum WindowSnapRegression {
             clickCount: 1, pressure: 1)!)
         try await settle()
         try require(!model.isAppMenuPresented && shellHeight == 480, "Outside click preserves expanded results")
-        func targets(_ view: NSView) -> [LauncherSecondaryClick.Target] {
-            if let target = view as? LauncherSecondaryClick.Target, target.enclosingScrollView != nil,
-               !target.isHiddenOrHasHiddenAncestor, !target.visibleRect.isEmpty { return [target] }
-            return view.subviews.flatMap(targets)
-        }
         let rows = targets(host).map { $0.convert($0.bounds, to: nil) }.sorted { $0.midY > $1.midY }
         try require(rows.count == 3, "Expected three result targets, got \(rows)")
         for index in [1, 0, 2] {

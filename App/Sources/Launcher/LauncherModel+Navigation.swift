@@ -864,7 +864,7 @@ extension LauncherModel {
                     guard !Task.isCancelled, let self,
                           revision == self.inputRevision,
                           self.isShowingDefaultExpandedResults,
-                          self.launcherWindowMode == .expanded,
+                          self.showsExpandedHome,
                           self.filter == .all, !self.hasScope,
                           self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
                     let feed = self.buildDefaultExpandedFeed(loadedApps: loadedApps)
