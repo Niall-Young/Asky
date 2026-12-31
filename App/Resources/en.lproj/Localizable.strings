@@ -1429,6 +1429,7 @@
 "已断开连接" = "Disconnected";
 "允许写入（需确认）" = "Allow Writes (Confirmed)";
 "切换为只读" = "Switch to Read-Only";
+"查看文档教程" = "View Documentation";
 "查看详情" = "View Details";
 "客户端配置" = "Client configuration";
 "访问凭据" = "Access credential";

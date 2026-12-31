@@ -110,6 +110,8 @@ struct SettingsView: View {
                 AboutSettingsView(app: app)
             }
         }
+        // Drill-down pages inherit the article of their own stack, even during a tab transition.
+        .environment(\.settingsDocumentation, tab.documentation)
         .toggleStyle(.settingsSwitch)
         .tint(SolidWindowPalette.actionFill(scheme))
         .frame(maxWidth: .infinity, maxHeight: .infinity)

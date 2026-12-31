@@ -174,6 +174,7 @@ private struct BuiltInWebSearchSubpage: View {
     var body: some View {
         let entries = CommandsAndAliasesSettingsView.filteredWebCommands(app: app, query: query)
         SettingsPageScaffold(
+            documentation: SettingsTab.builtIn.documentation,
             search: .init(query: $query, prompt: L10n.text("搜索指令或名称"), identifier: "command-search")
         ) {
             SettingsSubpageHeader(title: L10n.text("内置网页搜索", table: .plugins), onBack: onBack)

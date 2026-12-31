@@ -309,6 +309,8 @@ struct SettingsPageIconAction {
 /// Hosts a Settings page whose header floats above its content: scrolling content travels beneath
 /// the header and fades out, instead of being clipped below a divider line.
 struct SettingsPageScaffold<Header: View, Content: View>: View {
+    @Environment(\.settingsDocumentation) private var inheritedDocumentation
+    private let documentation: SettingsDocumentation?
     private let moduleHeader: SettingsModuleHeader?
     private let compactTitle: String?
     private let search: SettingsPageSearch?
@@ -323,6 +325,7 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
     init(tab: SettingsTab, title: String? = nil, subtitle: String? = nil,
          search: SettingsPageSearch? = nil, share: (() -> Void)? = nil, iconAction: SettingsPageIconAction? = nil,
          @ViewBuilder content: () -> Content) where Header == SettingsTitlebarDragArea {
+        self.documentation = tab.documentation
         self.search = search
         self.iconAction = iconAction ?? share.map {
             SettingsPageIconAction(image: Image("ChatShare"), title: L10n.text("分享使用情况"),
@@ -337,9 +340,10 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
         self.content = content()
     }
 
-    init(search: SettingsPageSearch? = nil, iconAction: SettingsPageIconAction? = nil,
+    init(documentation: SettingsDocumentation? = nil, search: SettingsPageSearch? = nil, iconAction: SettingsPageIconAction? = nil,
          @ViewBuilder header: () -> Header,
          @ViewBuilder content: () -> Content) {
+        self.documentation = documentation
         self.search = search
         self.iconAction = iconAction
         self.moduleHeader = nil
@@ -368,6 +372,9 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                         if let iconAction, !iconAction.followsSearch { headerAction(iconAction) }
                         if let search { search }
                         if let iconAction, iconAction.followsSearch { headerAction(iconAction) }
+                        if let article = compactTitle == nil ? (documentation ?? inheritedDocumentation) : documentation {
+                            headerAction(article.button())
+                        }
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                         iconAction?.menu?.headerWidth = width

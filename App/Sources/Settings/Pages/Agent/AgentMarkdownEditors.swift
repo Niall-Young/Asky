@@ -106,7 +106,7 @@ struct MemoryManagerSubpage: View {
     let onBack: () -> Void
 
     var body: some View {
-        SettingsPageScaffold {
+        SettingsPageScaffold(documentation: .memory) {
             SettingsSubpageHeader(title: document == .memory ? L10n.text("记忆") : L10n.text("人设"), onBack: onBack)
         } content: {
             PersonalDocumentEditor(app: app, soul: document == .soul)

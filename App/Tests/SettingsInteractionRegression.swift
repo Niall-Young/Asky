@@ -41,6 +41,11 @@ enum SettingsInteractionRegression {
         NSApp.finishLaunching()
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         let group = ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"]
+        if group == "documentation" {
+            try await SettingsDocumentationRegression.run()
+            return
+        }
+        CommandsAndAliasesSettingsView.shortcutNamesForTesting = ["QA Shortcut"]
         if group == nil || group == "raycast" {
             try await raycastImport(home)
             guard Keychain.systemOperationCount == 0 else { throw Failure("Live credentials") }
@@ -551,7 +556,9 @@ enum SettingsInteractionRegression {
             }
             let matches = byTitle
                 ? (read(#selector(NSAccessibilityProtocol.accessibilityTitle)) as? String == id ||
-                   read(#selector(NSAccessibilityProtocol.accessibilityLabel)) as? String == id)
+                   read(#selector(NSAccessibilityProtocol.accessibilityLabel)) as? String == id ||
+                   (read(#selector(NSAccessibilityProtocol.accessibilityRole)) as? String == NSAccessibility.Role.staticText.rawValue &&
+                    read(#selector(NSAccessibilityProtocol.accessibilityValue)) as? String == id))
                 : read(#selector(NSAccessibilityProtocol.accessibilityIdentifier)) as? String == id
             if matches {
                 guard let screenPoint else { return node }
@@ -684,7 +691,7 @@ enum SettingsInteractionRegression {
     }
 
     @discardableResult
-    static func checkHeader(_ id: String, _ root: NSView) async throws -> CGRect {
+    static func checkHeader(_ id: String, _ root: NSView, beforeDocumentation: Bool = false) async throws -> CGRect {
         try await wait(id) { element(id, root) != nil }
         guard let control = element(id, root), let window = root.window else { throw Failure("Missing " + id) }
         let target: AnyObject = control
@@ -692,10 +699,13 @@ enum SettingsInteractionRegression {
         else { throw Failure("Disabled " + id) }
         let rect = window.convertFromScreen(frame)
         print("HEADER \(id) \(rect)")
-        if id.hasSuffix("-refresh") || id.hasSuffix("-search-open") || id == "shortcut-filter" {
+        if id.hasSuffix("-refresh") || id.hasSuffix("-search-open") || id == "shortcut-filter" || id == "settings-documentation" {
             guard rect.size == CGSize(width: 32, height: 32) else { throw Failure("Header icon button \(id) \(rect)") }
         }
-        guard abs(rect.maxX - window.frame.width + 18) <= 0.5,
+        let right = beforeDocumentation
+            ? try await checkHeader("settings-documentation", root).minX - 8
+            : window.frame.width - 18
+        guard abs(rect.maxX - right) <= 0.5,
               abs(window.frame.height - rect.midY - 28) <= 0.5 else { throw Failure("Header alignment " + id) }
         return rect
     }
@@ -723,8 +733,14 @@ enum SettingsInteractionRegression {
             root.layoutSubtreeIfNeeded()
             try await wait("mounted " + page.id) { states[page] != nil }
             guard element("settings-window-close", root) == nil else { throw Failure("Duplicate close on " + page.id) }
+            let showsDocs = !SettingsDocumentationRegression.excluded.contains(page)
+            if !showsDocs, element("settings-documentation", root) != nil {
+                throw Failure("Unexpected documentation on " + page.id)
+            }
             if let id = actions[page] {
-                try await checkHeader(id, root)
+                try await checkHeader(id, root, beforeDocumentation: showsDocs)
+            } else if showsDocs {
+                try await checkHeader("settings-documentation", root)
             } else {
                 let topRight = CGPoint(x: root.bounds.width - 34, y: root.bounds.height - 28)
                 guard root.superview?.hitTest(topRight) is WindowSnapDragArea.DragView
@@ -857,13 +873,10 @@ enum SettingsInteractionRegression {
             let filterFrame = try await checkHeader("shortcut-filter", root)
             guard element("shortcut-scope", root) == nil,
                   let scroll = shortcutScroll(), let state = mounted,
-                  let commandField = frames["command-search"], commandField.width == SettingsMetrics.searchFieldWidth,
-                  let commandTrigger, filterFrame.minX == commandTrigger.minX else {
+                  let expanded = frames["command-search"], expanded.width == SettingsMetrics.searchFieldWidth,
+                  let trigger = commandTrigger else {
                 throw Failure("Missing search geometry \(frames)")
             }
-            let offset = -(filterFrame.width + DSSpacing.sm)
-            let trigger = commandTrigger.offsetBy(dx: offset, dy: 0)
-            let expanded = commandField.offsetBy(dx: offset, dy: 0)
             guard frames["shortcut-search"] == trigger && trigger.maxX == filterFrame.minX - 8 &&
                   expanded.maxX == trigger.maxX else { throw Failure("Shortcut search and filter order \(frames) \(filterFrame)") }
             let title = state.compactTitleFrame
@@ -1084,7 +1097,7 @@ enum SettingsInteractionRegression {
                 try await closeDialog(root)
             }
             if expected.selectedPlugin != nil {
-                try await checkHeader("plugin-command-search-open", root)
+                try await checkHeader("plugin-command-search-open", root, beforeDocumentation: true)
             }
             print("SEARCH \(item.id) \(title) -> \(router.selectedTab.id) \(router.activePageTitle) \(anchor ?? "-")")
         }
@@ -1094,6 +1107,7 @@ enum SettingsInteractionRegression {
 
     static func checkSubpageHeader(_ root: NSView) async throws {
         try await pause(320)
+        try await checkHeader("settings-documentation", root)
         guard let window = root.window else { throw Failure("Detached detail pane") }
         func frame(_ id: String) throws -> CGRect {
             guard let item = element(id, root) as AnyObject?, let rect = item.accessibilityFrame?()
@@ -1124,7 +1138,7 @@ enum SettingsInteractionRegression {
         try await click("built-in-web-search-entry", root)
         try await wait("built-in-web-search-entry") { router.extensionPath == [.builtInWebSearch] }
         try await checkSubpageHeader(root)
-        try await checkHeader("command-search-open", root)
+        try await checkHeader("command-search-open", root, beforeDocumentation: true)
         try await click("command-search-open", root)
         try await type("GitHub", placeholder: L10n.text("搜索指令或名称"), in: root)
         try await wait("GitHub filter") {
@@ -1150,6 +1164,7 @@ enum SettingsInteractionRegression {
         for soul in [true, false] {
             let id = soul ? "soulMarkdownEditor" : "memoryIndexEditor"
             try await click(soul ? "agent-card-soul" : "agent-card-memory", root)
+            try await checkSubpageHeader(root)
             var editor: NSTextView?
             try await wait(id) {
                 editor = views(NSTextView.self, root).first { $0.accessibilityIdentifier() == id }
@@ -1177,24 +1192,27 @@ enum SettingsInteractionRegression {
         ]
         try await click("settings-notes-folders", root)
         try await checkSubpageHeader(root)
-        let notesRefresh = try await checkHeader("notes-folders-refresh", root)
-        guard notesRefresh == permissionsRefresh, element("notes-folders-search-open", root) == nil
-        else { throw Failure("Notes header must show only refresh at the permissions button position") }
+        let notesRefresh = try await checkHeader("notes-folders-refresh", root, beforeDocumentation: true)
+        guard notesRefresh == permissionsRefresh.offsetBy(dx: -40, dy: 0), element("notes-folders-search-open", root) == nil
+        else { throw Failure("Notes refresh must precede documentation without a search field") }
         try await wait("All Notes folders visible") {
-            views(NSSwitch.self, root).filter { isDisplayed($0) }.count == 3
+            app.settings.notesFolders.allSatisfy {
+                element($0.account + " › " + $0.folder, root, byTitle: true) != nil
+            } && app.settings.notesFolders.count == 3
         }
         try await click("settings-subpage-back", root)
         app.settings.notesFolders = savedFolders
         app.settings.enabledSources = sources
         try await tab(.mcp, app, root)
         try await click("add-external-mcp", root)
-        try await click("settings-subpage-back", root)
+        try await closeDialog(root)
         try await click("edit-external-mcp-offline", root)
         try await wait("edit external MCP") { router.dataAndMCPPath == [.editExternalMCP(id: "offline")] }
         try await checkSubpageHeader(root)
-        try await checkHeader("external-mcp-delete", root)
+        try await checkHeader("external-mcp-delete", root, beforeDocumentation: true)
         try await click("settings-subpage-back", root)
         try await click("settings-asky-mcp", root)
+        try await checkSubpageHeader(root)
         try await click("mcp-connect", root)
         try await closeDialog(root)
         try await click("settings-more-menu-trigger", root)
