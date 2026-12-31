@@ -20,6 +20,7 @@ struct UserMessageDisclosure: ViewModifier {
     @State private var localExpansion = UserMessageExpansion()
     @State private var overflowHeight: CGFloat?
     @State private var hovered = false
+    @State private var disclosureAnchor = ChatBubbleAnchorBox()
 
     private var expansion: UserMessageExpansion { viewport?.userMessageExpansion ?? localExpansion }
 
@@ -29,6 +30,7 @@ struct UserMessageDisclosure: ViewModifier {
         ZStack(alignment: .bottom) {
             // Measure the one selectable Markdown tree at its actual wrapping width, before clipping.
             content
+                .environment(\.chatDisclosureAnchor, collapsed ? disclosureAnchor : nil)
                 .onGeometryChange(for: CGFloat?.self) { proxy in
                     proxy.size.height > Self.threshold ? proxy.size.height : nil
                 } action: { overflowHeight = $0 }
@@ -81,6 +83,8 @@ struct UserMessageDisclosure: ViewModifier {
             .contentShape(DSRadius.AI.toolbar)
         }
         .buttonStyle(.pressScale)
+        .background(ChatBubbleAnchorReader(box: disclosureAnchor).allowsHitTesting(false))
+        .actionArrowCursor()
         .onHover { hovered = $0 }
         .accessibilityLabel(title)
         .accessibilityIdentifier("user-message-disclosure-" + messageID)

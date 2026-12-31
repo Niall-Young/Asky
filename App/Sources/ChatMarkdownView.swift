@@ -1929,6 +1929,7 @@ private struct ChatInlineNativeText: NSViewRepresentable {
     @Environment(\.chatCopyFeedbackAction) private var copyFeedbackAction
     @Environment(\.chatBubbleContextActions) private var bubbleContextActions
     @Environment(\.chatStreamingCursor) private var streamingCursor
+    @Environment(\.chatDisclosureAnchor) private var disclosureAnchor
     @Environment(\.chatSelectionGroup) private var selectionGroup
     @Environment(\.chatMarkdownEphemeralStreaming) private var isEphemeralStreaming
     let images: ChatInlineImages
@@ -2090,6 +2091,7 @@ private final class ChatSourceTextViewPool {
         guard let sourceView = view as? ChatSourceTextView else { return }
         sourceView.textStorage?.setAttributedString(NSAttributedString())
         sourceView.usesStreamingArrow = false
+        sourceView.disclosureAnchor = nil
         sourceView.hasSourceBadges = false
         sourceView.quoteAction = nil
         sourceView.copyFeedbackAction = nil
@@ -2129,6 +2131,7 @@ private final class ChatSourceTextViewPool {
         if let selectable = view as? ChatSelectableTextView {
             // Completion can leave the attributed content and render key unchanged.
             selectable.usesStreamingArrow = streamingCursor
+            selectable.disclosureAnchor = disclosureAnchor
             if nonInteractive {
                 selectable.quoteAction = nil
                 selectable.copyFeedbackAction = nil

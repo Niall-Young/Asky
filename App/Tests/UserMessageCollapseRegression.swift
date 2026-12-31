@@ -2,6 +2,22 @@ import AppKit
 import LocalStore
 import SwiftUI
 
+private extension NSView {
+    static var disclosureRects: [(CGRect, NSCursor)] = []
+    @objc dynamic func recordDisclosureRect(_ rect: NSRect, cursor: NSCursor) {
+        if self is ChatSelectableTextView {
+            NSView.disclosureRects.append((convert(rect, to: nil), cursor))
+        }
+        recordDisclosureRect(rect, cursor: cursor)
+    }
+}
+
+private extension NSCursor {
+    @MainActor static var disclosureWrites: [NSCursor] = []
+    @objc dynamic static func initialDisclosureCursor() -> NSCursor { .crosshair }
+    @MainActor @objc dynamic func recordDisclosureCursor() { Self.disclosureWrites.append(self) }
+}
+
 /// Exercise the same response group, native Markdown and disclosure button as a live turn.
 @main @MainActor
 enum UserMessageCollapseRegression {
@@ -18,6 +34,72 @@ enum UserMessageCollapseRegression {
         for scheme in [ColorScheme.light, .dark] { try await check(scheme) }
         precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
         print("User message collapse passed, isActive=false, Keychain.systemOperationCount=0")
+    }
+
+    private static func texts(_ view: NSView) -> [ChatSelectableTextView] {
+        if let text = view as? ChatSelectableTextView { return [text] }
+        return view.subviews.flatMap { texts($0) }
+    }
+
+    // Intercept native writes in this process only. Never set the desktop cursor or post input.
+    private static func checkCursor(in host: NSView, pill: CGRect, expanded: Bool) {
+        let window = host.window!
+        let setter = class_getInstanceMethod(NSCursor.self, #selector(NSCursor.set))!
+        let recorder = class_getInstanceMethod(NSCursor.self, #selector(NSCursor.recordDisclosureCursor))!
+        let getter = class_getClassMethod(NSCursor.self, #selector(getter: NSCursor.current))!
+        let initial = class_getClassMethod(NSCursor.self, #selector(NSCursor.initialDisclosureCursor))!
+        let add = class_getInstanceMethod(NSView.self, #selector(NSView.addCursorRect(_:cursor:)))!
+        let capture = class_getInstanceMethod(NSView.self, #selector(NSView.recordDisclosureRect(_:cursor:)))!
+        method_exchangeImplementations(add, capture)
+        method_exchangeImplementations(setter, recorder)
+        method_exchangeImplementations(getter, initial)
+        defer {
+            method_exchangeImplementations(add, capture)
+            NSView.disclosureRects.removeAll()
+            method_exchangeImplementations(getter, initial)
+            method_exchangeImplementations(setter, recorder)
+            NSCursor.disclosureWrites.removeAll()
+        }
+        let paragraphs = texts(host)
+        func check(_ x: CGFloat, _ y: CGFloat, covered: Bool) {
+            let point = host.convert(CGPoint(x: x, y: y), to: nil)
+            guard let text = paragraphs.first(where: { $0.convert($0.bounds, to: nil).contains(point) })
+            else { fatalError("Test point must overlap selectable text") }
+            let hit = host.hitTest(point)
+            let cursor = ActionArrowCursor.CursorView.cursor(at: point, in: window)
+            let expected: NSCursor = covered ? .arrow : .iBeam
+            let registered = NSView.disclosureRects.filter { $0.0.contains(point) }
+            precondition(!registered.isEmpty && registered.allSatisfy { $0.1 == expected },
+                         "Unexpected cursor rect at \(point), covered=\(covered)")
+            precondition(cursor == (covered ? .arrow : nil))
+            precondition(covered ? hit === host : hit === text, "Unexpected hit at \(point): \(String(describing: hit))")
+            let event = NSEvent.enterExitEvent(with: .cursorUpdate, location: point, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                trackingNumber: 0, userData: nil)!
+            NSCursor.disclosureWrites.removeAll()
+            text.cursorUpdate(with: event)
+            precondition(!NSCursor.disclosureWrites.isEmpty && NSCursor.disclosureWrites.allSatisfy { $0 == expected },
+                         "Unexpected native text cursor over disclosure")
+            let move = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                clickCount: 0, pressure: 0)!
+            text.mouseMoved(with: move)
+            ActionArrowCursor.CursorView.refreshCursor(at: point, in: window)
+            precondition(NSCursor.disclosureWrites.allSatisfy { $0 == expected })
+        }
+        for _ in 0..<3 {
+            NSView.disclosureRects.removeAll()
+            window.resetCursorRects()
+            for text in paragraphs { text.resetCursorRects() }
+            for x in [pill.minX + 2, pill.midX, pill.maxX - 2] {
+                check(x, pill.midY, covered: !expanded)
+            }
+            check(pill.midX, pill.minY + 2, covered: !expanded)
+            check(pill.midX, pill.maxY - 2, covered: !expanded)
+            check(pill.midX, pill.minY - 10, covered: false)
+            check(pill.minX - 2, pill.midY, covered: false)
+            check(pill.maxX + 2, pill.midY, covered: false)
+        }
     }
 
     private static func check(_ scheme: ColorScheme) async throws {
@@ -110,6 +192,7 @@ enum UserMessageCollapseRegression {
             precondition(item.copyableText == item.text)
             model.addQuote(item.copyableText, sourceMessageID: item.id, kind: .reply)
             precondition(model.quotes.first?.text == item.text)
+            var buttonRect: CGRect?
             if item.id == brief.id {
                 let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
                 host.cacheDisplay(in: host.bounds, to: bitmap)
@@ -122,6 +205,8 @@ enum UserMessageCollapseRegression {
                 guard let screen = element("user-message-disclosure-" + item.id)?.accessibilityFrame?()
                 else { fatalError("Missing expansion capsule") }
                 let pill = host.convert(window.convertFromScreen(screen), from: nil)
+                buttonRect = pill
+                checkCursor(in: host, pill: pill, expanded: false)
                 precondition(abs(pill.midX - collapsed.midX) <= 1 && abs(pill.maxY - collapsed.maxY) <= 1)
                 precondition((26...28).contains(pill.height) && pill.width > 2 * pill.height)
                 let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
@@ -142,13 +227,10 @@ enum UserMessageCollapseRegression {
             }
             try await expand(item.id)
             precondition(element("user-message-disclosure-" + item.id) == nil)
+            if let buttonRect { checkCursor(in: host, pill: buttonRect, expanded: true) }
             let expanded = frame(item.id)
             precondition(expanded.height > collapsed.height && abs(expanded.minY - collapsed.minY) <= 1)
-            func textFrames(_ view: NSView) -> [CGRect] {
-                if view is ChatSelectableTextView { return [view.convert(view.bounds, to: host)] }
-                return view.subviews.flatMap { textFrames($0) }
-            }
-            let bottom = textFrames(host).map(\.maxY).max()!
+            let bottom = texts(host).map { $0.convert($0.bounds, to: host).maxY }.max()!
             precondition(abs(expanded.maxY - bottom) <= 1, "Expanded bubble must end at the last text view")
             if item.id == brief.id {
                 for chunk in ["收到", "收到，我会整理邮件"] {
