@@ -109,6 +109,48 @@ struct WindowTilingTests {
 
     // MARK: - Fractional Tiles & Gaps
 
+    @Test func maximizeIgnoresScreenMarginWhileTilesKeepBothGapsOnEitherDisplay() throws {
+        let geometry = AXDisplayGeometry(anchorHeight: 956)
+        let laptop = WindowTilingEngine.Screen(id: 1,
+            frame: geometry.flip(CGRect(x: 0, y: 0, width: 1470, height: 956)),
+            visibleFrame: geometry.flip(CGRect(x: 0, y: 106, width: 1470, height: 817)))
+        let external = WindowTilingEngine.Screen(id: 2,
+            frame: geometry.flip(CGRect(x: -2560, y: 0, width: 2560, height: 1440)),
+            visibleFrame: geometry.flip(CGRect(x: -2560, y: 0, width: 2560, height: 1410)))
+        let unobstructed = WindowTilingEngine.Screen(id: 2, frame: external.frame, visibleFrame: external.frame)
+        #expect(laptop.visibleFrame == CGRect(x: 0, y: 33, width: 1470, height: 817))
+        #expect(external.frame.minY == -484)
+        #expect(external.visibleFrame == CGRect(x: -2560, y: -454, width: 2560, height: 1410))
+
+        for (screen, other) in [(laptop, external), (external, laptop), (unobstructed, laptop), (laptop, unobstructed)] {
+            let visible = screen.visibleFrame
+            let screens = [screen, other]
+            func place(_ command: WindowTilingCommandID) throws -> CGRect {
+                try #require(WindowTilingEngine.placement(for: .init(
+                    command: command, windowFrame: visible.insetBy(dx: 200, dy: 100),
+                    screens: screens, gap: 12, screenGap: 4))).frame
+            }
+            let maximum = try place(.maximize)
+            #expect(maximum.minX - visible.minX == 0.0)
+            #expect(maximum.minY - visible.minY == 0.0)
+            #expect(maximum.maxX - visible.maxX == 0.0)
+            #expect(maximum.maxY - visible.maxY == 0.0)
+            let moved = try #require(WindowTilingEngine.placement(for: .init(
+                command: .nextDisplay, windowFrame: maximum, screens: screens,
+                gap: 12, screenGap: 4, lastTileCommand: .maximize)))
+            #expect(moved.frame == other.visibleFrame && moved.tile == .maximize)
+
+            let left = try place(.leftHalf), right = try place(.rightHalf)
+            #expect(left.minX == visible.minX + 4 && right.maxX == visible.maxX - 4)
+            #expect(left.maxX == visible.midX - 6 && right.minX == visible.midX + 6)
+            for half in [left, right] {
+                #expect(half.minY == visible.minY + 4 && half.maxY == visible.maxY - 4)
+            }
+            #expect(try place(.topLeftQuarter).minX == visible.minX + 4)
+            #expect(try place(.lastThird).maxX == visible.maxX - 4)
+        }
+    }
+
     @Test func halvesAndQuartersMeetCleanlyWithZeroAndPositiveGap() {
         let initial = CGRect(x: 100, y: 100, width: 600, height: 500)
 

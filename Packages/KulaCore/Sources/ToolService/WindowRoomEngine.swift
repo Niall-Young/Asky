@@ -163,12 +163,14 @@ public enum WindowRoomEngine {
             )
             if let placement = WindowTilingEngine.placement(for: input) {
                 let catalogEntry = WindowTilingCatalog.command(command)
-                let clamped = WindowTilingEngine.rounded(WindowTilingEngine.clamped(placement.frame, into: canvas))
+                let maximized = placement.tile == .maximize
+                let clamped = maximized ? placement.frame
+                    : WindowTilingEngine.rounded(WindowTilingEngine.clamped(placement.frame, into: canvas))
                 return WindowRoomResolvedPlacement(
                     screen: screen,
                     fellBackToPrimary: resolved.fellBackToPrimary,
                     frame: clamped,
-                    destinationBounds: canvas,
+                    destinationBounds: maximized ? screen.visibleFrame : canvas,
                     anchor: placement.anchor,
                     resizes: placement.resizes && catalogEntry.resizes
                 )

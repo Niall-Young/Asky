@@ -37,6 +37,8 @@ struct WindowRoomTests {
                 try #require(WindowRoomEngine.resolvePlacement(for: item, screens: screens, gap: gap, screenGap: edge)).frame
             }
             item.usesPreferredGap = true
+            item.placement = .preset(.maximize)
+            #expect(try placed(item) == laptopPrimary.visibleFrame)
             item.placement = .relative(.leftHalf)
             let left = try placed(item)
             #expect(left.minX == edge && left.minY == 25 + edge)

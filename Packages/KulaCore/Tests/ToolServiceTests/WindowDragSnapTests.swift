@@ -38,7 +38,11 @@ struct WindowDragSnapTests {
             let expected = try #require(WindowTilingEngine.placement(for: .init(
                 command: command, windowFrame: initial, screens: [main], gap: 13)))
             #expect(drag.preview == expected)
-            #expect(main.visibleFrame.insetBy(dx: 13, dy: 13).contains(expected.frame))
+            if command == .maximize {
+                #expect(expected.frame == main.visibleFrame)
+            } else {
+                #expect(main.visibleFrame.insetBy(dx: 13, dy: 13).contains(expected.frame))
+            }
             #expect(drag.release(at: CGPoint(x: x, y: y), time: 0.1) == expected)
             #expect(drag.preview == nil)
         }

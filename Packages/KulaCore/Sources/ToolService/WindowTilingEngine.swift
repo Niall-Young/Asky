@@ -108,6 +108,11 @@ public enum WindowTilingEngine {
         /// Fractional grid tile the window now occupies, so display moves can re-derive it cleanly.
         public var tile: WindowTilingCommandID?
 
+        /// Maximize fills the usable display even when tiles have screen margins.
+        fileprivate static func maximized(on screen: Screen) -> Self {
+            Self(frame: screen.visibleFrame, screenID: screen.id, anchor: .centered, resizes: true, tile: .maximize)
+        }
+
         public init(
             frame: CGRect,
             screenID: Int,
@@ -197,7 +202,7 @@ public enum WindowTilingEngine {
 
         switch command {
         case .maximize:
-            return Placement(frame: box, screenID: host.id, anchor: .centered, resizes: true, tile: .maximize)
+            return .maximized(on: host)
 
         case .almostMaximize:
             let size = CGSize(width: box.width * almostMaximizeFraction, height: box.height * almostMaximizeFraction)
@@ -384,7 +389,7 @@ public enum WindowTilingEngine {
         // Re-derive the last fractional tile cleanly on the destination display when keeping proportions.
         if input.keepsProportions, let lastTile = input.lastTileCommand {
             if lastTile == .maximize {
-                return Placement(frame: destCanvas, screenID: destination.id, anchor: .centered, resizes: true, tile: .maximize)
+                return .maximized(on: destination)
             }
             if let spec = tileSpec(for: lastTile) {
                 let rect = tile(destination.visibleFrame, x0: spec.x0, x1: spec.x1, y0: spec.y0, y1: spec.y1,

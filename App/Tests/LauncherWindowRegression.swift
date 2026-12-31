@@ -4566,7 +4566,7 @@ enum LauncherWindowRegression {
 }
 
 extension LauncherWindowRegression {
-    private static func checkMaximizeMargins(_ preferences: SettingsPreferences, edge: CGFloat) throws {
+    private static func checkMaximizeMargins(_ preferences: SettingsPreferences) throws {
         let options = preferences.windowTilingOptions
         let primary = WindowTilingEngine.Screen(id: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
                                                visibleFrame: CGRect(x: 0, y: 25, width: 1440, height: 820))
@@ -4583,8 +4583,7 @@ extension LauncherWindowRegression {
                         "Display round trip selected the wrong screen")
             frame = placement.frame
         }
-        try require(frame == secondary.visibleFrame.insetBy(dx: edge, dy: edge),
-                    "Maximize should apply only the configured screen margin")
+        try require(frame == secondary.visibleFrame, "Maximize must ignore window and screen margins")
     }
 
     private static func checkWindowLayouts() async throws {
@@ -4618,18 +4617,17 @@ extension LauncherWindowRegression {
             let matches = model.matchWindowCommandsAndRooms(for: query, pinyinQuery: PinyinMatcher.normalizeQuery(query))
             try require(!matches.isEmpty, "Missing tiling query " + query)
         }
-        try checkMaximizeMargins(app.preferences, edge: 0)
-        var innerOnly = app.preferences
-        innerOnly.windowGap = 10
-        try checkMaximizeMargins(innerOnly, edge: 0)
+        try checkMaximizeMargins(app.preferences)
+        let withMargin = try JSONDecoder().decode(SettingsPreferences.self, from: Data(#"{"windowScreenGap":4}"#.utf8))
+        try checkMaximizeMargins(withMargin)
         let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data(#"{"windowGap":12}"#.utf8))
         try require(legacy.windowScreenGap == 12, "preserve legacy margins")
-        try checkMaximizeMargins(legacy, edge: 12)
+        try checkMaximizeMargins(legacy)
         app.preferences.windowGap = 8
         app.preferences.windowScreenGap = 18
         let restored = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
         try require(restored.windowGap == 8 && restored.windowScreenGap == 18, "independent margins must persist")
-        try checkMaximizeMargins(restored, edge: 18)
+        try checkMaximizeMargins(restored)
 
         let room = WindowRoom(name: "Design", items: [
             WindowRoomItem(bundleIdentifier: "com.apple.Safari", applicationName: "Safari", placement: .preset(.leftHalf)),
