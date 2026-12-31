@@ -110,33 +110,36 @@ private struct WindowRepeatRow: View {
     }
 }
 
-private struct WindowShortcutPresetRow: View {
+struct WindowShortcutPresetRow: View {
     @Bindable var app: AppModel
     @State private var applying = false
 
-    private var matchingPreset: WindowShortcutPreset? {
-        WindowShortcutPreset.matching(app.preferences.windowShortcutSpecs)
+    private var options: [(WindowShortcutPreset?, String)] {
+        [(nil, L10n.text("自定义", table: .windowManagement))]
+            + WindowShortcutPreset.allCases.map { ($0, $0.title) }
     }
 
     var body: some View {
         DSCell(title: L10n.text("快捷键预设", table: .windowManagement)) {
-            DSSelect(selection: Binding(
-                get: { matchingPreset?.rawValue ?? "" },
-                set: { value in
-                    guard !applying, let preset = WindowShortcutPreset(rawValue: value),
-                          preset != matchingPreset || app.preferences.windowCycleMode == .off
-                            || !app.windowCommandHotKeyErrors.isEmpty else { return }
-                    applying = true
-                    Task { @MainActor in
-                        defer { applying = false }
-                        await applyPreset(preset)
-                    }
-                }
-            ), options: WindowShortcutPreset.allCases.map { ($0.rawValue, $0.title) },
-            placeholder: L10n.text("选择预设…", table: .windowManagement))
-            .disabled(applying)
+            DSSelect(selection: Binding(get: { app.preferences.windowShortcutPreset }, set: select), options: options)
+                .disabled(applying)
         }
         .accessibilityIdentifier("window-shortcut-preset")
+    }
+
+    private func select(_ preset: WindowShortcutPreset?) {
+        guard !applying else { return }
+        guard let preset else {
+            app.preferences.windowShortcutPreset = nil
+            return
+        }
+        guard preset != app.preferences.windowShortcutPreset || app.preferences.windowCycleMode == .off
+                || !app.windowCommandHotKeyErrors.isEmpty else { return }
+        applying = true
+        Task { @MainActor in
+            defer { applying = false }
+            await applyPreset(preset)
+        }
     }
 
     private func applyPreset(_ preset: WindowShortcutPreset) async {

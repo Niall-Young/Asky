@@ -673,6 +673,7 @@ struct ShortcutCoordinator {
             updated[command.rawValue] = .init(code: spec.code, modifiers: spec.modifiers, label: spec.label)
         }
         preferences.windowCommandHotKeys = updated
+        preferences.windowShortcutPreset = plan.skipped.isEmpty ? preset : nil
         preferences.windowCycleMode = preferences.windowCycleMode.afterApplyingPreset
         let retryRegistration = updated == app.preferences.windowCommandHotKeys && !app.windowCommandHotKeyErrors.isEmpty
         app.preferences = preferences

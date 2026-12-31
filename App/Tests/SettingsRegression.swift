@@ -6278,7 +6278,7 @@ extension SettingsRegression {
         precondition(AppHotKeyDraft(target: "", shortcut: nil).originalTarget == nil)
         precondition(app.preferences.windowDragSnapEnabled)
         let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
-        precondition(legacy.windowDragSnapEnabled && !legacy.windowManagementEnabled)
+        precondition(legacy.windowDragSnapEnabled && !legacy.windowManagementEnabled && legacy.windowShortcutPreset == nil)
         app.preferences.windowDragSnapEnabled = false
         let roundTrip = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
         precondition(!roundTrip.windowDragSnapEnabled)
@@ -6290,12 +6290,24 @@ extension SettingsRegression {
         let coordinator = app.shortcutCoordinator
         let plan = coordinator.windowPresetPlan(.spectacle)
         precondition(plan.skipped.isEmpty && coordinator.applyWindowPreset(.spectacle, confirming: plan))
-        precondition(app.preferences.windowCycleMode == .largerFirst)
+        precondition(app.preferences.windowCycleMode == .largerFirst && app.preferences.windowShortcutPreset == .spectacle)
+        let applied = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
+        precondition(applied.windowShortcutPreset == .spectacle)
+        for id in WindowShortcutPreset.spectacle.bindings.keys {
+            var edited = applied
+            edited.windowCommandHotKeys[id.rawValue]?.label = "Localized"
+            precondition(edited.windowShortcutPreset == .spectacle)
+            edited.windowCommandHotKeys[id.rawValue]?.code += 1
+            precondition(edited.windowShortcutPreset == nil)
+            var cleared = applied
+            cleared.windowCommandHotKeys.removeValue(forKey: id.rawValue)
+            precondition(cleared.windowShortcutPreset == nil)
+        }
         app.preferences.windowCycleMode = .sizes
         app.onWindowCommandHotKeyChange = { id, _, _ in id != .leftHalf }
         let partial = coordinator.windowPresetPlan(.rectangle)
         precondition(partial.unavailable == [.leftHalf] && coordinator.applyWindowPreset(.rectangle, confirming: partial))
-        precondition(app.preferences.windowCycleMode == .sizes)
+        precondition(app.preferences.windowCycleMode == .sizes && app.preferences.windowShortcutPreset == nil)
         precondition(app.preferences.applicationHotKey(forPath: path) == key)
     }
 }

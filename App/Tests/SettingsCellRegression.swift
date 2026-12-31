@@ -233,10 +233,7 @@ enum SettingsCellRegression {
                 .environment(\.isShortcutsSettingsPage, true)
             }
             DSSectionCard {
-                DSCell(title: L10n.text("快捷键预设", table: .windowManagement)) {
-                    DSSelect(selection: .constant(""), options: [("", L10n.text("选择预设…", table: .windowManagement))])
-                    DSButton(title: L10n.text("套用", table: .windowManagement)) {}
-                }
+                WindowShortcutPresetRow(app: app)
             }
         }
         .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)

@@ -150,7 +150,18 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var windowCycleMode: WindowCycleMode = .largerFirst
     var windowWrapsDisplays = true
     var windowKeepsProportions = true
-    var windowCommandHotKeys: [String: LauncherActionShortcut] = [:]
+    // Custom (nil) can retain every key from a preset. Only explicit application selects a preset.
+    var windowShortcutPreset: WindowShortcutPreset?
+    var windowCommandHotKeys: [String: LauncherActionShortcut] = [:] {
+        didSet {
+            guard windowShortcutPreset != nil else { return }
+            if oldValue.count != windowCommandHotKeys.count || oldValue.contains(where: { id, old in
+                windowCommandHotKeys[id]?.hasSameKeys(as: old) != true
+            }) {
+                windowShortcutPreset = nil
+            }
+        }
+    }
     var disabledWindowCommands: Set<String> = []
     var windowCommandAliases: [String: String] = [:]
     /// Master switch for all installed plugins.
@@ -449,7 +460,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         case hiddenApplicationPaths, hiddenShortcutNames, quickActions, quicklinks, commandKeywords, disabledRecords
         case disabledBuiltInCommands, disabledSearchCommands
         case windowManagementEnabled, windowDragSnapEnabled, windowManagementShowInLauncher, windowGap, windowScreenGap, windowCycleMode
-        case windowWrapsDisplays, windowKeepsProportions, windowCommandHotKeys, disabledWindowCommands
+        case windowWrapsDisplays, windowKeepsProportions, windowCommandHotKeys, windowShortcutPreset, disabledWindowCommands
         case windowCommandAliases, pluginsEnabled, pluginHotKeys, pluginsHotKey
         case contactsEnabled, snippetsEnabled, notepadEnabled, showNotepadMenuBarIcon, notepadHotKey
         case snippetLayoutSettings, snippetHotKeys, snippetAutoExpandEnabled, windowRooms
@@ -616,6 +627,11 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         snippetsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .snippetsHotKey) ?? d.snippetsHotKey
         windowManagementHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .windowManagementHotKey) ?? d.windowManagementHotKey
         systemActionsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .systemActionsHotKey) ?? d.systemActionsHotKey
+        if let raw = try c.decodeIfPresent(String.self, forKey: .windowShortcutPreset),
+           let preset = WindowShortcutPreset(rawValue: raw),
+           WindowShortcutPreset.matching(windowShortcutSpecs) == preset {
+            windowShortcutPreset = preset
+        }
         // Move saved legacy defaults without overwriting custom bindings or creating conflicts.
         if let saved = localShortcuts[LocalShortcutAction.askAI.rawValue],
            saved.code == 36, [UInt32(256), UInt32(4096)].contains(saved.modifiers) {
@@ -707,6 +723,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(windowWrapsDisplays, forKey: .windowWrapsDisplays)
         try c.encode(windowKeepsProportions, forKey: .windowKeepsProportions)
         try c.encode(windowCommandHotKeys, forKey: .windowCommandHotKeys)
+        try c.encodeIfPresent(windowShortcutPreset?.rawValue, forKey: .windowShortcutPreset)
         try c.encode(disabledWindowCommands, forKey: .disabledWindowCommands)
         try c.encode(windowCommandAliases, forKey: .windowCommandAliases)
         try c.encode(pluginsEnabled, forKey: .pluginsEnabled)

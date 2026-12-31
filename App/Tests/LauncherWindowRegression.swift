@@ -4774,13 +4774,50 @@ extension LauncherWindowRegression {
             try await Task.sleep(for: .milliseconds(60))
             try require(search.destination?.showsClear == true, "window search must expose hover clear")
             search.onHover?(false)
-            let presets = WindowShortcutPreset.allCases
-            guard let preset = choices.first(where: { $0.itemTitles == presets.map(\.title) }) else {
+            let titles = [L10n.text("自定义", table: .windowManagement), "Rectangle / Magnet", "Spectacle"]
+            guard let preset = choices.first(where: { $0.itemTitles == titles }) else {
                 throw CocoaError(.coderValueNotFound)
             }
+            func checkSelection(_ index: Int, _ expected: WindowShortcutPreset?) async throws {
+                try await Task.sleep(for: .milliseconds(80))
+                host.layoutSubtreeIfNeeded()
+                try require(!panel.isVisible && !NSApp.isActive && Keychain.systemOperationCount == 0, "preset isolation")
+                try require(preset.window === panel && preset.selectedIndex == index &&
+                            settings.preferences.windowShortcutPreset == expected,
+                            "expected \(titles[index]), got index \(preset.selectedIndex)")
+                if let expected {
+                    try require(settings.preferences.windowShortcutSpecs == expected.bindings,
+                                "preset selection must apply all bindings")
+                }
+            }
+            try await checkSelection(0, nil)
+            preset.selectItem(at: 1)
+            try await checkSelection(1, .rectangle)
+            let rectangleKeys = settings.preferences.windowCommandHotKeys
             preset.selectItem(at: 0)
-            try await Task.sleep(for: .milliseconds(80))
-            try require(!settings.preferences.windowCommandHotKeys.isEmpty, "selecting a preset must apply it")
+            try await checkSelection(0, nil)
+            let custom = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(settings.preferences))
+            try require(custom.windowShortcutPreset == nil && custom.windowCommandHotKeys == rectangleKeys,
+                        "explicit Custom must retain all shortcuts after reopening")
+            preset.selectItem(at: 1)
+            try await checkSelection(1, .rectangle)
+            let coordinator = settings.shortcutCoordinator
+            coordinator.clearWindowCommand(.leftHalf)
+            try await checkSelection(0, nil)
+            preset.selectItem(at: 1)
+            try await checkSelection(1, .rectangle)
+            let recorded = coordinator.applyWindowCommand(.rightHalf, code: UInt32(kVK_ANSI_9),
+                                                           modifiers: UInt32(controlKey | optionKey | shiftKey), label: "⌃⌥⇧ 9")
+            try require(recorded == .accepted, "manual window shortcut recording")
+            try await checkSelection(0, nil)
+            coordinator.clearAllWindowHotKeys()
+            preset.selectItem(at: 2)
+            try await checkSelection(2, .spectacle)
+            try require(coordinator.applyWindowCommand(.topLeftSixth, code: UInt32(kVK_ANSI_9),
+                                                        modifiers: UInt32(controlKey | optionKey | shiftKey), label: "⌃⌥⇧ 9") == .accepted,
+                        "add a binding outside the preset")
+            try await checkSelection(0, nil)
+            print("PASS window presets: default, apply, Custom retains keys, clear, edit and add")
         }
         if name == "launcher-editor" {
             guard let inspector = measurements["roomInspector"]?.last, let footer = measurements["roomFooter"]?.last else {
