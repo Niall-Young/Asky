@@ -1303,8 +1303,14 @@ enum LauncherWindowRegression {
         let noShortcut = try render(LauncherActionLabel(title: "打开链接", shortcut: nil))
         try require(text.pixelsHigh == 36 * scale && noShortcut.pixelsHigh == 36 * scale && text.pixelsWide > noShortcut.pixelsWide,
                     "Footer buttons must preserve 36 pt height and omit leading icon slot")
+        let keyed = DSSpacing.shortcutInsets(height: DSLauncherSizing.action, capsule: true)
+        try require(keyed.leading == 18 && keyed.trailing == 9, "Launcher text and keycap clearance")
+        let title = try render(Text(LauncherActionLabel(title: "打开链接", shortcut: nil).localizedTitle)
+            .font(LauncherTypography.actionBarTitle))
+        try require(abs(text.pixelsWide - title.pixelsWide - (18 + 7 + 20 + 9) * scale) <= 1 &&
+                    abs(noShortcut.pixelsWide - title.pixelsWide - 28 * scale) <= 1, "Footer title and shortcut insets")
         let leadingMarginHasInk = (0..<text.pixelsHigh).contains { y in
-            (0..<(10 * scale)).contains { x in
+            (0..<(18 * scale)).contains { x in
                 (text.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.25
             }
         }
@@ -1317,7 +1323,7 @@ enum LauncherWindowRegression {
                                                        tableName: primary ? "Localizable" : "Launcher", isPrimary: primary))
             let opacity = scheme == .dark ? (primary ? 0.24 : 0.18) : 0.14
             for index in 0..<2 {
-                let x = label.pixelsWide - (8 + 10 + index * 24) * scale
+                let x = label.pixelsWide - (9 + 10 + index * 24) * scale
                 let edge = (8 * scale..<(9 * scale)).reduce(CGFloat.zero) { sum, y in
                     sum + (label.colorAt(x: x, y: y)?.alphaComponent ?? 0)
                 }

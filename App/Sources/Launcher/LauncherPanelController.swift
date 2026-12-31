@@ -61,10 +61,23 @@ final class LauncherPanel: NSPanel {
         super.makeKeyAndOrderFront(sender)
     }
 
+    // Scope hit testing to this dispatch. Left clicks, dragging, hover and wheel
+    // events must always reach the existing SwiftUI gestures and header DragView.
+    private(set) var routingSecondaryClick = false
+
     override func sendEvent(_ event: NSEvent) {
         if AppDialogPresenter.shared.isPresenting(in: self) {
             super.sendEvent(event)
             return
+        }
+        if event.type == .rightMouseDown, !editingForm, !showingClipboard,
+           !typeMenuPresented(), !actionMenuContains(event.locationInWindow) {
+            routingSecondaryClick = true
+            defer { routingSecondaryClick = false }
+            if let target = contentView?.superview?.hitTest(event.locationInWindow) as? LauncherSecondaryClick.Target {
+                target.rightMouseDown(with: event)
+                return
+            }
         }
         endFormFocusOnMouseDown(event)
         if event.type == .scrollWheel, routeMenuWheel(event, at: event.locationInWindow) { return }

@@ -275,6 +275,11 @@ final class LauncherModel {
     var isAppMenuPresented = false {
         didSet {
             guard oldValue != isAppMenuPresented else { return }
+            // The logo can open the menu from a compact, empty root. Load and
+            // retire the same feed as the expanded preset without changing it.
+            if launcherWindowMode == .compact, activeForm == nil, terminal == nil {
+                refreshForWindowModeChange()
+            }
             if !isAppMenuPresented, activeForm == nil, !isActionsMenuPresented, !typeMenu.isPresented, !tagMenu.isPresented,
                let mainField = calendarBrowser?.filter.mainField ?? typeMenu.mainField,
                let window = mainField.window, window.isKeyWindow {
@@ -304,6 +309,7 @@ final class LauncherModel {
 
     var actionPreferences: SettingsPreferences { app.preferences }
     var launcherWindowMode: LauncherWindowMode { app.preferences.launcherWindowMode }
+    var showsExpandedHome: Bool { launcherWindowMode == .expanded || isAppMenuPresented }
 
     let app: AppModel
     let apps: AppsProvider
@@ -755,6 +761,7 @@ final class LauncherModel {
     /// Switching scopes also clears transient state, but keeps the visible panel active.
     func reset(preservingPresentation: Bool = false) {
         let wasPresented = isPresented
+        closeAppMenu()
         suspendActions()
         isPresented = preservingPresentation && wasPresented
         needsProviderRefresh = false
@@ -1084,7 +1091,7 @@ final class LauncherModel {
             return
         }
         if filter == .all, !hasScope, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           launcherWindowMode == .expanded {
+           showsExpandedHome {
             populateDefaultExpandedResults()
             return
         }

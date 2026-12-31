@@ -74,9 +74,18 @@ struct DSButton: View {
         }
     }
 
-    private func label(_ text: String, spinner: Bool) -> some View {
+    private var shortcutKeys: String? { style == .dialogSubmit ? dialogShortcut.keys : nil }
+
+    private func labelInsets(spinner: Bool) -> EdgeInsets {
+        if iconOnly { return EdgeInsets() }
+        if shortcutKeys != nil { return DSSpacing.shortcutInsets(height: style.height, capsule: false) }
+        return EdgeInsets(top: 0, leading: spinner ? DSSpacing.buttonIconInset : DSSpacing.buttonInset,
+                          bottom: 0, trailing: DSSpacing.buttonInset)
+    }
+
+    private func label(_ text: String, spinner: Bool, visible: Bool = false) -> some View {
         HStack(spacing: DSSpacing.buttonGap) {
-            if spinner {
+            if spinner && shortcutKeys == nil {
                 DSColor.Border.none.frame(width: DSSizing.glyph, height: DSSizing.glyph)
             } else if iconOnly, let icon {
                 let size = DSSizing.glyph
@@ -91,12 +100,15 @@ struct DSButton: View {
             } else if !iconOnly {
                 DSLabel(text).dsTextStyle(.button, color: ink).lineLimit(1)
             }
-            if style == .dialogSubmit, let keys = dialogShortcut.keys {
-                DSKeycaps(shortcut: keys).padding(.leading, DSSpacing.xs).accessibilityHidden(true)
+            if let keys = shortcutKeys {
+                // Reuse the shortcut slot while busy, without widening the idle button.
+                DSKeycaps(shortcut: keys)
+                    .opacity(spinner ? 0 : 1)
+                    .overlay { if spinner && visible { DSLoadingIndicator(ink: ink) } }
+                    .padding(.leading, DSSpacing.xs).accessibilityHidden(true)
             }
         }
-        .padding(.leading, iconOnly ? DSSpacing.none : spinner ? DSSpacing.buttonIconInset : DSSpacing.buttonInset)
-        .padding(.trailing, iconOnly ? DSSpacing.none : DSSpacing.buttonInset)
+        .padding(labelInsets(spinner: spinner))
     }
 
     private func face(_ visible: Bool) -> some View {
@@ -105,9 +117,9 @@ struct DSButton: View {
             label(title, spinner: false).opacity(visible ? 0 : 1)
             if let alternateTitle { label(alternateTitle, spinner: false).hidden() }
             if loading != nil {
-                label(busyTitle ?? title, spinner: true)
+                label(busyTitle ?? title, spinner: true, visible: visible)
                     .overlay(alignment: .leading) {
-                        if visible {
+                        if visible && shortcutKeys == nil {
                             DSLoadingIndicator(ink: ink).frame(width: DSSizing.glyph, height: DSSizing.glyph)
                                 .padding(.leading, iconOnly ? DSSpacing.none : DSSpacing.buttonIconInset)
                         }

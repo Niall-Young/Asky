@@ -163,6 +163,7 @@ struct LauncherResultListView: View {
                                     model.submit(.executeSelection)
                                 }
                             )
+                            .overlay { rowActions(for: r, at: i) }
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel(r.launcherRowAccessibilityLabel)
                             .accessibilityAddTraits(i == model.selection ? [.isSelected, .isButton] : [.isButton])
@@ -215,6 +216,18 @@ struct LauncherResultListView: View {
             return L10n.text(command.group.titleKey, table: .windowManagement)
         }
         return previous == nil ? L10n.text("多窗口场景") : nil
+    }
+
+    private func rowActions(for result: SearchResult, at index: Int) -> some View {
+        LauncherSecondaryClick {
+            guard !model.hasStaleResults, model.results.indices.contains(index),
+                  model.results[index].id == result.id else { return }
+            if model.selection != index {
+                pointerSelection = index
+                model.selection = index
+            }
+            model.openActionsMenu(fromRow: true)
+        }
     }
 
     private var rowCategory: ResultRow.Category {
@@ -294,6 +307,7 @@ struct LauncherResultListView: View {
                                     model.submit(.executeSelection)
                                 }
                             )
+                            .overlay { rowActions(for: r, at: i) }
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel(i == 0 && model.hasAnswerCard ? model.answerCardLabel : r.launcherRowAccessibilityLabel)
                             .accessibilityAddTraits(i == model.selection ? [.isSelected, .isButton] : [.isButton])

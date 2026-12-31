@@ -23,6 +23,23 @@ struct LauncherBackButton: View {
     }
 }
 
+/// Native secondary presses only. Never install an NSMenu or recognize a primary tap.
+struct LauncherSecondaryClick: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> Target { Target() }
+    func updateNSView(_ view: Target, context: Context) { view.action = action }
+
+    final class Target: NSView {
+        var action: (() -> Void)?
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard (window as? LauncherPanel)?.routingSecondaryClick == true else { return nil }
+            return super.hitTest(point)
+        }
+        override func rightMouseDown(with event: NSEvent) { action?() }
+    }
+}
+
 /// Root Launcher shell view. Panel/window lifecycle lives in `LauncherPanelController.swift`;
 /// conversion cards, result list, and row views live in `App/Sources/Launcher/`.
 struct LauncherView: View {
@@ -51,8 +68,12 @@ struct LauncherView: View {
         LauncherChrome(toast: presentation.isClipboard ? clipboard?.status : model.toast)
     }
 
+    // The menu borrows the full shell and its footer anchor without changing
+    // the session's expansion state. Dismissal restores the previous height.
+    private var showsResults: Bool { presentation.hasExpanded || model.isAppMenuPresented }
+
     private var activeShellHeight: CGFloat {
-        let expanded = model.activeForm != nil || presentation.isClipboard || presentation.hasExpanded
+        let expanded = model.activeForm != nil || presentation.isClipboard || showsResults
         return expanded ? maxShellHeight : inputHeight
     }
 
@@ -98,18 +119,20 @@ struct LauncherView: View {
             LauncherAppMenuOverlay(
                 anchor: anchor, isPresented: $model.isAppMenuPresented,
                 actions: .standard(app: model.app, beforeOpen: { model.onHide() }),
-                onWillOpen: {
-                    model.closeActionsMenu()
-                    model.typeMenu.close()
-                    model.tagMenu.close()
-                    model.calendarBrowser?.filter.close()
-                },
+                onWillOpen: prepareAppMenu,
                 onMenuFrameChange: { frame in
                     guard presentation.isPresented, presentation.sessionID == sessionID else { return }
                     model.appMenuFrame = frame
                 }
             )
         }
+    }
+
+    private func prepareAppMenu() {
+        model.closeActionsMenu()
+        model.typeMenu.close()
+        model.tagMenu.close()
+        model.calendarBrowser?.filter.close()
     }
 
     private var searchShell: some View {
@@ -168,6 +191,13 @@ struct LauncherView: View {
                         .accessibilityLabel(scopeAccessibilityLabel)
                 } else {
                     DSLauncherMark()
+                        .overlay {
+                            LauncherSecondaryClick {
+                                guard presentation.isPresented else { return }
+                                prepareAppMenu()
+                                model.isAppMenuPresented = true
+                            }
+                        }
                 }
             } input: {
                 LauncherSearchField(
@@ -205,6 +235,7 @@ struct LauncherView: View {
 
             if presentation.isPresented {
                 sessionContent(sessionID: presentation.sessionID)
+                    .environment(model)
                     .id(presentation.sessionID)
             }
         }
@@ -284,7 +315,7 @@ struct LauncherView: View {
             } else if model.isSearching, model.results.isEmpty, model.showsBackButton,
                       model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 DSLauncherContentState.loading
-            } else if presentation.hasExpanded || !model.results.isEmpty {
+            } else if showsResults || !model.results.isEmpty {
                 LauncherResultListView(model: model, maxHeight: maxShellHeight - inputHeight - presentation.statusHeight)
             }
             if let s = model.status {

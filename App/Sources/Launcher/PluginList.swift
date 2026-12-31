@@ -42,6 +42,7 @@ struct LauncherListGlyph: View {
 typealias LauncherListDetail<ListContent: View, Detail: View> = DSLauncherListDetail<ListContent, Detail>
 
 struct PluginList<Row: PluginListRow, Menu: View>: View {
+    @Environment(LauncherModel.self) private var launcher: LauncherModel?
     @Binding var selection: Int
     let query: String
     let submit: () -> Void
@@ -140,6 +141,19 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
             })
             .contextMenu {
                 menu(item)
+            }
+            .overlay {
+                if let launcher {
+                    LauncherSecondaryClick {
+                        guard !launcher.hasStaleResults,
+                              rows.indices.contains(index), rows[index].id == item.id else { return }
+                        if selection != index {
+                            pointerSelection = index
+                            selection = index
+                        }
+                        launcher.openActionsMenu(fromRow: true)
+                    }
+                }
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("plugin-list-" + item.id)

@@ -43,12 +43,14 @@ enum SurfaceCompatibility {
     /// Liquid Glass (as opposed to legacy material or opaque accessibility fallback).
     static func usesNativeGlassControl(
         followsLiquidGlassSetting: Bool = false,
+        glassOverride: Bool? = nil,
         forceOpaque: Bool = false,
         reduceTransparency: Bool,
         contrast: ColorSchemeContrast
     ) -> Bool {
         guard #available(macOS 26, *) else { return false }
         if forceOpaque || reduceTransparency || contrast == .increased { return false }
+        if let glassOverride { return glassOverride && supportsLiquidGlass }
         return followsLiquidGlassSetting ? !useLegacyMaterial : supportsLiquidGlass
     }
 }

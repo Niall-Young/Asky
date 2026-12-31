@@ -39,6 +39,13 @@ enum DSBorderWidth {
 enum DSSpacing {
     static let none: CGFloat = 0, xxs: CGFloat = 2, xs: CGFloat = 4, sm: CGFloat = 8
     static let md: CGFloat = 12, lg: CGFloat = 16, xl: CGFloat = 20, xxl: CGFloat = 24
+    // Match the keycap's vertical clearance. Capsules need one extra point at the curved edge.
+    static func shortcutInsets(height: CGFloat, capsule: Bool) -> EdgeInsets {
+        let clearance = (height - DSSizing.keycap) / 2
+        return EdgeInsets(top: 0, leading: capsule ? height / 2 : md,
+                          bottom: 0, trailing: clearance + (capsule ? 1 : 0))
+    }
+
     static let sectionGap = sm
     // Cell title and subtitle line boxes already include their own leading.
     static let cellTextGap = none
