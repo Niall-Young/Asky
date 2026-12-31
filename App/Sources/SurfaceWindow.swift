@@ -31,7 +31,7 @@ enum FrostedWindowChrome {
     }
 
     @MainActor
-    static func makeAction(target: AnyObject, action: Selector) -> GlassPointerButton {
+    static func makeAction(target: AnyObject, action: Selector, width: CGFloat = actionWidth) -> GlassPointerButton {
         let button = GlassPointerButton(title: "", target: target, action: action)
         button.setButtonType(.momentaryPushIn)
         button.bezelStyle = .accessoryBarAction
@@ -40,7 +40,7 @@ enum FrostedWindowChrome {
         button.imageScaling = .scaleNone
         button.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            button.widthAnchor.constraint(equalToConstant: actionWidth),
+            button.widthAnchor.constraint(equalToConstant: width),
             button.heightAnchor.constraint(equalToConstant: controlSize)
         ])
         return button

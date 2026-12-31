@@ -199,9 +199,23 @@ extension NotepadTextView {
         }
 
         let fullRange = NSRange(location: touched.first!.location, length: NSMaxRange(touched.last!) - touched.first!.location)
-        mutateStorageUndoably(in: fullRange, newSelection: selection) { s in
-            for range in touched {
-                s.addAttribute(.notepadBlock, value: target, range: range)
+        // Ordered numbers are drawn decorations, not characters. Materialize
+        // them as title text when promoting list items, preserving the selection.
+        var start = selection.location
+        var end = NSMaxRange(selection)
+        var prefixes: [(Int, String)] = []
+        for (range, style) in zip(touched, styles) {
+            guard case let .ordered(_, number) = style.kind else { continue }
+            let prefix = "\(number). "
+            prefixes.append((range.location, prefix))
+            if range.location <= selection.location { start += prefix.utf16.count }
+            if range.location <= NSMaxRange(selection) { end += prefix.utf16.count }
+        }
+        let newSelection = NSRange(location: start, length: end - start)
+        mutateStorageUndoably(in: fullRange, newSelection: newSelection) { s in
+            s.addAttribute(.notepadBlock, value: target, range: fullRange)
+            for (offset, prefix) in prefixes.reversed() {
+                s.insert(NSAttributedString(string: prefix, attributes: [.notepadBlock: target]), at: offset)
             }
             renumberOrderedLists(in: s)
         }

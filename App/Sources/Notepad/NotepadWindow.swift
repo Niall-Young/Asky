@@ -67,6 +67,8 @@ final class NotepadPanel: NSPanel {
 enum NotepadLayout {
     static let headerControlSize = FrostedWindowChrome.controlSize
     static let headerControlInset = FrostedWindowChrome.inset
+    static let actionPadding = DSSpacing.xs
+    static let actionsWidth = 3 * headerControlSize + 2 * actionPadding
     static let surface = FrostedWindowChrome.shape
     static let editorInset = headerControlInset + headerControlSize + DSSpacing.md
     static let readingInset = DSSpacing.xl

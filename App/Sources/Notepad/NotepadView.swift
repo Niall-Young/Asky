@@ -190,7 +190,7 @@ struct NotepadView: View {
                               close()
                           })
         }
-        .modifier(GlassToolbarCapsule(hoveredIndex: headerHovered, itemCount: 3))
+        .modifier(GlassToolbarCapsule(horizontalPadding: NotepadLayout.actionPadding, hoveredIndex: headerHovered, itemCount: 3))
     }
 
     private var formattingBar: some View {
@@ -331,7 +331,8 @@ private struct NotepadHeaderAction: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(action) }
 
     func makeNSView(context: Context) -> GlassPointerButton {
-        FrostedWindowChrome.makeAction(target: context.coordinator, action: #selector(Coordinator.activate(_:)))
+        FrostedWindowChrome.makeAction(target: context.coordinator, action: #selector(Coordinator.activate(_:)),
+                                      width: NotepadLayout.headerControlSize)
     }
 
     func updateNSView(_ button: GlassPointerButton, context: Context) {
@@ -377,7 +378,7 @@ private struct NotepadButton: View {
                 .buttonStyle(.pressScale)
             } else if role == .standard {
                 NotepadHeaderAction(symbol: symbol, action: action)
-                    .frame(width: FrostedWindowChrome.actionWidth, height: NotepadLayout.headerControlSize)
+                    .frame(width: NotepadLayout.headerControlSize, height: NotepadLayout.headerControlSize)
             } else {
                 Button(action: action) {
                     Image(mingCute: symbol, size: 16)

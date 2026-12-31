@@ -141,6 +141,10 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
     /// automatic `typingAttributes` copy of `storage.length - 1` on caret navigation.
     var explicitPendingBlock: NotepadBlockStyle?
 
+    // Some text clients deliver a newline and its inferred marker in separate
+    // callbacks. Only match the exact successor in the same Return transaction.
+    private var headingContinuation: (location: Int, marker: String)?
+
     /// Canonical Markdown serialized from the live semantic document.
     var markdownString: String {
         guard let storage = textStorage else { return "" }
@@ -358,6 +362,7 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         pendingIMEBlock = nil
         pendingIMEInlineAttributes = nil
         explicitPendingBlock = nil
+        headingContinuation = nil
         documentID = UUID()
         undoManager?.removeAllActions()
         let parsed = NotepadDocumentCodec.deserialize(
@@ -856,6 +861,9 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
 
     override func insertText(_ insertString: Any, replacementRange: NSRange) {
         let input = (insertString as? NSAttributedString)?.string ?? insertString as? String
+        if let input, !hasMarkedText(),
+           replacementRange.location == NSNotFound || replacementRange == selectedRange(),
+           consumeHeadingInput(input, in: selectedRange()) { return }
         let wasComposingIME = hasMarkedText()
         let savedIMEBlock = wasComposingIME ? pendingIMEBlock : nil
         let savedIMEInline = wasComposingIME ? pendingIMEInlineAttributes : nil
@@ -1185,10 +1193,60 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         super.insertNewlineIgnoringFieldEditor(sender)
     }
 
+    /// Keep literal heading numbers out of the list input rule, including when
+    /// a text client supplies the line break as text instead of a command.
+    func consumeHeadingInput(_ input: String, in selection: NSRange) -> Bool {
+        guard isEditable, !hasMarkedText(), selection == selectedRange() else { return false }
+        if let continuation = headingContinuation {
+            headingContinuation = nil
+            if selection.length == 0, selection.location == continuation.location,
+               input == continuation.marker { return true }
+        }
+        guard let first = input.first, first.isNewline,
+              let storage = textStorage, selection.fitsNotepadLength(storage.length),
+              !isOnEmptyTrailingLine(selection) else { return false }
+        let text = storage.string as NSString
+        let line = text.lineRange(for: NSRange(location: selection.location, length: 0))
+        let style = markdown.blockStyle(at: line.location, in: storage)
+        guard style.headingLevel != nil, NSMaxRange(selection) <= lineEndBefore(NSMaxRange(line), in: text) else {
+            return false
+        }
+
+        // A heading's textual prefix is absent from NSTextStorage. Restrict
+        // matching to the same numeric syntax accepted by the space input rule.
+        let prefix = text.substring(with: NSRange(location: line.location, length: min(10, line.length)))
+        let digits = prefix.prefix { $0.isASCII && $0.isNumber }
+        var marker: String?
+        if let number = Int(digits), let delimiter = prefix.dropFirst(digits.count).first,
+           delimiter == "." || delimiter == ")" {
+            marker = "\(number + 1)\(delimiter) "
+        }
+        let suffix = input.dropFirst()
+        guard suffix.isEmpty || marker == String(suffix) else { return false }
+        let next = selection.location + 1
+        let newline = NSAttributedString(string: "\n", attributes: [.notepadBlock: style])
+        mutateStorageUndoably(in: line, newSelection: NSRange(location: next, length: 0)) { s in
+            s.replaceCharacters(in: selection, with: newline)
+            if next < s.length {
+                let nextLine = (s.string as NSString).lineRange(for: NSRange(location: next, length: 0))
+                s.addAttribute(.notepadBlock, value: NotepadBlockStyle.body, range: nextLine)
+            }
+        }
+        applyPendingBlockStyle(.body)
+        if suffix.isEmpty, let marker {
+            headingContinuation = (next, marker)
+            DispatchQueue.main.async { [weak self] in self?.headingContinuation = nil }
+        }
+        scrollRangeToVisible(selectedRange())
+        return true
+    }
+
     private func handleSemanticNewline() -> Bool {
         guard isEditable, !hasMarkedText(), let storage = textStorage else { return false }
         let selection = selectedRange()
         let nsText = storage.string as NSString
+
+        if consumeHeadingInput("\n", in: selection) { return true }
 
         // 1. Selected image/divider attachment: insert a new body line below instead of erasing the image.
         if selection.length == 1, selection.location < storage.length,
@@ -1233,11 +1291,7 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         let lineText = nsText.substring(with: contentRange)
         let style = markdown.blockStyle(at: lineRange.location, in: storage)
 
-        // Let AppKit handle selections spanning paragraphs. Within one heading
-        // Return still ends the title, even if it replaces selected title text.
-        guard selection.length == 0 || (style.headingLevel != nil && NSMaxRange(selection) <= contentEnd) else {
-            return false
-        }
+        guard selection.length == 0 else { return false }
 
         // 2. Block InputRules triggered by Enter (``` / ```lang / ---) on a plain body line.
         if style == .body, selection.location == contentEnd {
@@ -1272,22 +1326,6 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
                 applyPendingBlockStyle(.body)
                 return true
             }
-        }
-
-        // 3. Heading: Enter starts a plain `.body` paragraph below.
-        if case .heading = style.kind {
-            let nl = NSAttributedString(string: "\n", attributes: [.notepadBlock: style])
-            mutateStorageUndoably(in: lineRange, newSelection: NSRange(location: selection.location + 1, length: 0)) { s in
-                s.replaceCharacters(in: selection, with: nl)
-                let nextStart = selection.location + 1
-                if nextStart < s.length {
-                    let nextLine = (s.string as NSString).lineRange(for: NSRange(location: nextStart, length: 0))
-                    s.addAttribute(.notepadBlock, value: NotepadBlockStyle.body, range: nextLine)
-                }
-            }
-            applyPendingBlockStyle(.body)
-            scrollRangeToVisible(selectedRange())
-            return true
         }
 
         // 4. Lists (bullet / ordered / task): empty item outdents or exits; non-empty continues & renumbers!
@@ -1634,11 +1672,16 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
+        headingContinuation = nil
         guard !hasMarkedText() else {
             super.keyDown(with: event)
             return
         }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        // Own plain Return before the input context can infer lists from the
+        // visible title. Marked text and modified commands stay with AppKit.
+        if flags.isEmpty, event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == "\u{3}",
+           consumeHeadingInput("\n", in: selectedRange()) { return }
         if flags == [.command, .shift],
            event.charactersIgnoringModifiers?.lowercased() == "j",
            hasQuotableSelection {
@@ -2042,6 +2085,13 @@ struct NotepadEditorView: NSViewRepresentable {
         init(allowsAutoFocus: Bool, onTextChange: @escaping (String) -> Void) {
             self.allowsAutoFocus = allowsAutoFocus
             self.onTextChange = onTextChange
+        }
+
+        func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange,
+                      replacementString: String?) -> Bool {
+            guard !isApplyingProgrammaticUpdate, let editor = textView as? NotepadTextView,
+                  let replacementString else { return true }
+            return !editor.consumeHeadingInput(replacementString, in: affectedCharRange)
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
