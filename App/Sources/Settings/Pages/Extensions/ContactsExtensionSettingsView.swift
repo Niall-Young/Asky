@@ -29,7 +29,9 @@ struct ContactsExtensionSettingsView: View {
                         app.onOpenLauncherForm?(.contact(ContactForm(direct: true)))
                     }
                     .disabled(!app.preferences.contactsEnabled)
-                    DSNavigationCell(title: L10n.text("打开「通讯录」")) {
+                    DSNavigationCell(title: L10n.text("打开「通讯录」"), artwork: {
+                        LauncherSystemArtwork.permission(.contacts).dsRowIcon()
+                    }) {
                         if !ContactsCommand.openAddressBook() {
                             app.settingsToast.showError(L10n.text("无法打开「通讯录」"))
                         }
