@@ -11,6 +11,8 @@ import shutil
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
+if "--plugin-install-dialog" in sys.argv:
+    sys.argv.extend(["--plugin-tabs", "--offscreen"])
 if "--dialogs-only" in sys.argv and "--design-system-storybook" not in sys.argv:
     sys.argv.append("--design-system-storybook")
 if any(mode in sys.argv for mode in ("--action-menus", "--form-polish", "--launcher-visuals", "--settings-scroll-samples", "--hotkey-recorder", "--input-centering")) and "--script-commands" not in sys.argv:
@@ -212,7 +214,7 @@ with (products / "Asky.app/Contents/Info.plist").open("rb") as source_plist:
     app_info = plistlib.load(source_plist)
 activation_key = "LSBackgroundOnly" if any(flag in sys.argv for flag in (
     "--design-system-storybook", "--form-polish", "--cell-layout", "--command-rows", "--apps-and-wm",
-    "--external-mcp-tools", "--mcp-dialogs", "--dialog-surfaces")) else "LSUIElement"
+    "--external-mcp-tools", "--mcp-dialogs", "--dialog-surfaces", "--plugin-install-dialog")) else "LSUIElement"
 with (bundle / "Info.plist").open("wb") as output:
     plistlib.dump({"CFBundleExecutable": "SettingsRegression", "CFBundleIdentifier": "app.asky.plugin-settings-regression" if "--plugin-tabs" in sys.argv else "app.asky.settings-regression",
                   "CFBundleName": "SettingsRegression", "CFBundleIconFile": "AskyNative", "CFBundleIconName": "AskyNative",
@@ -247,7 +249,7 @@ elif "--about-page" in sys.argv or "--hotkey-recorder" in sys.argv:
                                ASKY_ISOLATED_CREDENTIALS="1", SWIFT_BACKTRACE="enable=no")
             subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", f"({language})"],
                            env=environment, cwd=home, check=True, timeout=90)
-elif any(flag in sys.argv for flag in ("--app-dialogs", "--model-delete-dialog", "--mcp-dialogs", "--external-mcp-tools", "--design-system-storybook", "--apps-and-wm", "--shortcut-conflicts", "--model-check-only", "--button-states", "--dialog-surfaces", "--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
+elif any(flag in sys.argv for flag in ("--plugin-install-dialog", "--app-dialogs", "--model-delete-dialog", "--mcp-dialogs", "--external-mcp-tools", "--design-system-storybook", "--apps-and-wm", "--shortcut-conflicts", "--model-check-only", "--button-states", "--dialog-surfaces", "--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
     with tempfile.TemporaryDirectory(prefix="asky-settings-rows-") as home:
         environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/",
                            XDG_CACHE_HOME=home, SWIFT_BACKTRACE="enable=no")

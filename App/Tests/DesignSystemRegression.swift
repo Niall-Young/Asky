@@ -2782,11 +2782,20 @@ enum DesignSystemRegression {
         print("Dialogs compact drag, cancellation, accepted drop, simulated restart and error recovery")
     }
 
+    // Exclude the gallery's variant selector outside the two production forms.
+    private static func dialogFields(in host: NSView) -> [NSView] {
+        let views = descendants(host)
+        let cards = views.compactMap { $0 as? DSDialogKeyboard.Route }.map { $0.convert($0.bounds, to: host) }
+        return views.filter { view in
+            guard view is SettingsChoiceAnchorView || (view as? NSTextField)?.isEditable == true else { return false }
+            return cards.contains { $0.contains(view.convert(view.bounds, to: host)) }
+        }
+    }
+
     // Compare painted pixels, since the inline select has a larger hit target than its glyph.
     private static func checkDialogEdges(_ image: NSBitmapImageRep, in host: NSView) {
         let scale = CGFloat(image.pixelsWide) / host.bounds.width
-        let views = descendants(host)
-        let rows: [NSView] = views.filter { $0 is SettingsChoiceAnchorView || ($0 as? NSTextField)?.isEditable == true }
+        let rows = dialogFields(in: host)
         check(rows.count == 8, "Three select rows and one input in each pane")
         for row in rows {
             let rect = row.convert(row.bounds, to: host)
@@ -2900,7 +2909,7 @@ enum DesignSystemRegression {
                 }
                 if scene == .form {
                     checkCommandName(frames)
-                    check(descendants(host).filter { $0 is SettingsChoiceAnchorView }.count == 6, "Three selects per form")
+                    check(dialogFields(in: host).filter { $0 is SettingsChoiceAnchorView }.count == 6, "Three selects per form")
                 } else {
                     let width: CGFloat = scene == .input ? 312 : scene == .permission ? 300 : 284
                     let anchors = descendants(host).compactMap { $0 as? FormButtonAnchor.Anchor }

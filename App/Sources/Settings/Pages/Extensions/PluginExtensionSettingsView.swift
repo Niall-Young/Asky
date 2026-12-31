@@ -29,10 +29,6 @@ struct PluginExtensionSettingsView: View {
     @MainActor static var onUpdateButton: ((String, String) -> Void)?
     #endif
 
-    private enum AddSource: String, CaseIterable, Identifiable {
-        case github, local
-        var id: String { rawValue }
-    }
     private enum Operation: Equatable {
         case update(String), toggle(String), other
     }
@@ -51,10 +47,6 @@ struct PluginExtensionSettingsView: View {
     @State private var hasLoaded = false
     @State private var reloading = false
     @State private var adding = false
-    @State private var addSource = AddSource.github
-    @State private var repository = ""
-    @State private var directoryAnchor = AppDialogWeakViewBox()
-    @State private var localDirectory = ""
     @State private var pendingInstall: PendingInstall?
     @State private var confirmInstall = false
     @State private var operationInProgress: Operation?
@@ -75,11 +67,6 @@ struct PluginExtensionSettingsView: View {
     private func pluginLabel(_ key: String) -> String { NSLocalizedString(key, tableName: "Plugins", comment: "") }
     private var featureEnabled: Bool { app.preferences.pluginsEnabled }
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var trimmedRepository: String { repository.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var trimmedLocalDirectory: String { localDirectory.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var canSubmitAddDialog: Bool {
-        addSource == .github ? !trimmedRepository.isEmpty : !trimmedLocalDirectory.isEmpty
-    }
     private var confirmInstallMessage: String {
         label("插件将在本机执行代码，安装即表示信任该来源")
     }
@@ -129,7 +116,11 @@ struct PluginExtensionSettingsView: View {
             updateCheckTask = nil
             checkingUpdates = false
         }
-        .settingsDialog(isPresented: adding) { addDialog }
+        .settingsDialog(isPresented: adding) {
+            PluginInstallDialog(busy: busy, browse: { path, window in
+                await PathInputMode.pluginDirectory.choose(path, in: window)
+            }, submit: installFromDialog, close: { adding = false })
+        }
         .appDialog(label("安装可信插件"), isPresented: $confirmInstall,
                    message: confirmInstallMessage,
                    buttons: [label("安装"), label("取消")]) { response in
@@ -168,7 +159,9 @@ struct PluginExtensionSettingsView: View {
         if hasLoaded || !entries.isEmpty || !isSearching {
             DSFormCardBlock(heading: pluginLabel("插件列表")) {
                 if !isSearching {
-                    DSAddActionCell(title: pluginLabel("添加功能插件"), loading: operationInProgress == .other || (reloading && refreshAction == nil), action: openAddDialog)
+                    DSAddActionCell(title: pluginLabel("添加功能插件"),
+                                    loading: operationInProgress == .other || (reloading && refreshAction == nil),
+                                    action: { adding = true })
                         .dsInteractionLocked(busy).accessibilityIdentifier("plugin-add")
                 }
                 ForEach(entries) { entry in
@@ -269,58 +262,19 @@ struct PluginExtensionSettingsView: View {
         #endif
     }
 
-    private func openAddDialog() {
-        addSource = .github
-        repository = ""
-        localDirectory = ""
-        adding = true
-    }
-    private func installFromDialog() {
+    private func installFromDialog(_ source: PluginInstallDialog.Source, _ value: String) {
         do {
-            let pending: PendingInstall
-            switch addSource {
+            switch source {
             case .github:
-                pending = .github(try PluginManager.repositoryURL(trimmedRepository))
+                pendingInstall = .github(try PluginManager.repositoryURL(value))
             case .local:
-                pending = .local(try PluginManager.localDirectoryPath(trimmedLocalDirectory))
+                pendingInstall = .local(try PluginManager.localDirectoryPath(value))
             }
             adding = false
-            repository = ""
-            localDirectory = ""
-            pendingInstall = pending
             confirmInstall = true
         } catch {
             app.settingsToast.showError(error.localizedDescription)
         }
-    }
-    private var addDialog: some View {
-        DSAlertInput(title: pluginLabel("添加功能插件"), primaryTitle: label("安装"),
-                     primaryDisabled: !canSubmitAddDialog, busy: busy,
-                     submit: installFromDialog, close: { adding = false }) {
-            VStack(spacing: DSSpacing.md) {
-                DSSegmentedControl(selection: $addSource, options: [
-                    (.github, pluginLabel("GitHub")), (.local, pluginLabel("本地文件夹"))
-                ])
-                .accessibilityIdentifier("plugin-add-source").accessibilityLabel(pluginLabel("安装来源"))
-                .fixedSize(horizontal: true, vertical: false)
-                if addSource == .github {
-                    DSInput(text: $repository, placeholder: "https://github.com/owner/repo")
-                        .accessibilityLabel(label("仓库链接")).accessibilityIdentifier("plugin-repository")
-                } else {
-                    DSPathField(path: $localDirectory, placeholder: pluginLabel("插件目录")) {
-                        guard let window = directoryAnchor.view?.window else { return }
-                        Task {
-                            if let url = await PathInputMode.pluginDirectory.choose(localDirectory, in: window) {
-                                localDirectory = PathInputMode.display(url)
-                            }
-                        }
-                    }
-                    .background(AppDialogViewReader(box: directoryAnchor))
-                    .accessibilityIdentifier("plugin-choose-local-directory")
-                }
-            }
-        }
-        .accessibilityIdentifier("plugin-add-dialog")
     }
     private func pluginMenu(_ plugin: InstalledPlugin, availableUpdate: PluginRelease?) -> some View {
         var items: [SettingsMoreMenuItem] = []
@@ -477,6 +431,67 @@ struct PluginExtensionSettingsView: View {
         }
     }
 }
+
+struct PluginInstallDialog: View {
+    enum Source { case github, local }
+
+    let busy: Bool
+    let browse: @MainActor (String, NSWindow) async -> URL?
+    let submit: (Source, String) -> Void
+    let close: () -> Void
+    @State private var source = Source.github
+    @State private var repository = ""
+    @State private var localDirectory = ""
+    @State private var directoryAnchor = AppDialogWeakViewBox()
+
+    var body: some View {
+        let value = (source == .github ? repository : localDirectory).trimmingCharacters(in: .whitespacesAndNewlines)
+        let sourceTitle = L10n.text("安装来源", table: .plugins)
+        let fieldTitle = source == .github ? L10n.text("仓库链接") : L10n.text("插件目录", table: .plugins)
+        DSSettingsDialogTemplate(
+            title: L10n.text("添加功能插件", table: .plugins), width: SettingsMetrics.dialogWidthStandard,
+            primaryTitle: L10n.text("安装"), primaryDisabled: busy || value.isEmpty, primaryLoading: busy,
+            primaryAction: { submit(source, value) }, cancelTitle: L10n.text("取消"), close: close
+        ) {
+            DSSectionCard {
+                DSCell(title: sourceTitle) {
+                    DSSegmentedControl(selection: $source, options: [
+                        (.github, L10n.text("GitHub", table: .plugins)), (.local, L10n.text("本地文件夹", table: .plugins))
+                    ])
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityIdentifier("plugin-add-source").accessibilityLabel(sourceTitle)
+                }
+                DSCell(title: fieldTitle) {
+                    Group {
+                        if source == .github {
+                            DSInput(text: $repository, placeholder: "https://github.com/owner/repo")
+                                .accessibilityIdentifier("plugin-repository")
+                        } else {
+                            DSPathField(path: $localDirectory, placeholder: fieldTitle, browse: chooseDirectory)
+                                .background(AppDialogViewReader(box: directoryAnchor))
+                                .dsActionProbe("plugin-choose-local-directory", action: chooseDirectory)
+                                .accessibilityIdentifier("plugin-choose-local-directory")
+                        }
+                    }
+                    .frame(width: SettingsMetrics.standardInputWidth)
+                    .accessibilityLabel(fieldTitle)
+                }
+            }
+            .disabled(busy)
+        }
+        .accessibilityIdentifier("plugin-add-dialog")
+    }
+
+    private func chooseDirectory() {
+        guard let window = directoryAnchor.view?.window else { return }
+        Task {
+            if let url = await browse(localDirectory, window) {
+                localDirectory = PathInputMode.display(url)
+            }
+        }
+    }
+}
+
 struct PluginConfigurationEditor: View {
     let plugin: InstalledPlugin
     let manager: PluginManager
