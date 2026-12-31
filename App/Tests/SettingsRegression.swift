@@ -50,7 +50,8 @@ enum SettingsRegression {
         let lazyCommands = CommandLine.arguments.contains("--lazy-command-sections")
         let editorIME = CommandLine.arguments.contains("--editor-ime")
         let appsAndWindows = CommandLine.arguments.contains("--apps-and-wm")
-        let offscreen = CommandLine.arguments.contains("--app-dialogs") || CommandLine.arguments.contains("--model-delete-dialog")
+        let menuBarPopover = CommandLine.arguments.contains("--system-actions-popover")
+        let offscreen = menuBarPopover || CommandLine.arguments.contains("--app-dialogs") || CommandLine.arguments.contains("--model-delete-dialog")
             || appsAndWindows || editorIME || CommandLine.arguments.contains("--usage") || lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
             || CommandLine.arguments.contains("--module-title-collapse")
             || keywordFocus || dialogSurfaces || mcpDialogs || buttonStates || cardInsets || permissionRows
@@ -67,6 +68,16 @@ enum SettingsRegression {
         }
         Task { @MainActor in
             do {
+                if menuBarPopover {
+                    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    defer { try? FileManager.default.removeItem(at: root) }
+                    let model = try AppModel(root: root)
+                    precondition(model.keychain.isIsolated && !NSApp.isActive)
+                    try await assertMenuBarPopover(model)
+                    precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+                    print("PASS system actions popover, isActive=false, Keychain.systemOperationCount=0")
+                    exit(0)
+                }
                 if appsAndWindows {
                     try assertApplicationAndWindowShortcuts()
                     precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
@@ -5014,21 +5025,124 @@ enum SettingsRegression {
         precondition(list.window == nil && !NSApp.isActive)
     }
 
-    private static func assertMenuBarSwitchAnimationLifecycle() async throws {
+    private static func assertMenuBarPopover(_ model: AppModel) async throws {
+        assertMenuBarInlineList(model)
+        try await assertMenuBarPopoverGeometry(model)
+        try await assertMenuBarSwitchAnimationLifecycle(model)
+    }
+
+    private static func assertMenuBarPopoverGeometry(_ model: AppModel) async throws {
+        typealias Panel = SystemActionsMenuBarController
+        let savedGlass = SurfaceCompatibility.state.liquidGlassEnabled
+        let savedMeasurement = DSSettingsMeasurement.record
+        defer {
+            SurfaceCompatibility.state.liquidGlassEnabled = savedGlass
+            DSSettingsMeasurement.record = savedMeasurement
+        }
+        let ids = model.preferences.resolvedSystemActionsMenuBarIDs
+        precondition(ids.contains(.bluetoothHeadphones) && ids.count == Panel.maxVisibleRows)
+        precondition(Panel.hoverRadius + Panel.edgeInset == DSRadius.popover)
+        for scheme in [ColorScheme.light, .dark] {
+            for glass in [false, true] {
+                SurfaceCompatibility.state.liquidGlassEnabled = !glass
+                let controller = Panel(app: model, statusItemProvider: { nil }, onOpenLauncherSystemActions: {})
+                controller.stateModel.states[.bluetoothHeadphones] = SystemActionState(available: false)
+                var frames: [String: CGRect] = [:]
+                var switches: [CGRect] = []
+                DSSettingsMeasurement.record = { role, rect in
+                    if role == "switch" { switches.append(rect) }
+                    else { frames[role] = rect }
+                }
+                let panel = controller.preparePanelForTesting()
+                panel.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                defer { panel.close() }
+                SurfaceCompatibility.state.liquidGlassEnabled = glass
+                WindowSurface.reconcile(panel)
+                guard let surface = panel.contentView else { preconditionFailure("Missing popover surface") }
+                surface.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(100))
+                surface.layoutSubtreeIfNeeded()
+                precondition(!panel.isVisible && !NSApp.isActive && Keychain.systemOperationCount == 0)
+                for layer in [surface.layer, surface.superview?.layer] {
+                    precondition(layer?.cornerRadius == DSRadius.popover && layer?.cornerCurve == .continuous
+                                 && layer?.masksToBounds == true)
+                }
+                if #available(macOS 26, *), WindowSurface.usesNativeGlass {
+                    precondition(surface is NSGlassEffectView)
+                } else {
+                    precondition(surface is LegacySurfaceContainerView)
+                    precondition(surface.subviews.contains { ($0 as? NSVisualEffectView)?.blendingMode == .behindWindow })
+                }
+                let width = surface.bounds.width
+                guard let left = frames["popover-settings"], let right = frames["popover-search"],
+                      let divider = frames["popover-divider"] else { preconditionFailure("Missing popover footer") }
+                precondition(left.size == right.size && left.height == DSSizing.floatingToolbarHeight)
+                precondition(left.minX == Panel.edgeInset && width - right.maxX == Panel.edgeInset)
+                precondition(surface.bounds.height - left.maxY == Panel.edgeInset && left.midY == right.midY)
+                precondition(abs(divider.midX - width / 2) <= 0.5 && abs(divider.midY - left.midY) <= 0.5)
+                for (index, id) in ids.enumerated() {
+                    guard let row = frames["popover-row-" + id.rawValue],
+                          let icon = frames["popover-icon-" + id.rawValue] else { preconditionFailure("Missing row for \(id)") }
+                    precondition(row.minX == Panel.edgeInset && width - row.maxX == Panel.edgeInset)
+                    precondition(row.minY == Panel.edgeInset + CGFloat(index) * Panel.rowHeight && row.height == Panel.rowHeight)
+                    precondition(icon.minX == 16 && icon.midY == row.midY)
+                    precondition(switches.contains { $0.size == CGSize(width: 36, height: 16)
+                        && $0.midY == row.midY && width - $0.maxX == 16 })
+                }
+                if CommandLine.arguments.contains("--snapshots") {
+                    let bitmap = surface.bitmapImageRepForCachingDisplay(in: surface.bounds)!
+                    surface.cacheDisplay(in: surface.bounds, to: bitmap)
+                    let path = "build/system-actions-\(scheme)-glass-\(glass).png"
+                    try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: path))
+                }
+                print("PASS system actions popover \(scheme) glass=\(glass) rows=\(ids.count) footer=\(left), \(right)")
+            }
+        }
+    }
+
+    private static func assertMenuBarSwitchAnimationLifecycle(_ model: AppModel) async throws {
         let stateModel = SystemActionsMenuBarModel()
         let clearDownloads = SystemActionCatalog.action(for: .clearDownloads)
         let ejectDisks = SystemActionCatalog.action(for: .ejectDisks)
         let darkMode = SystemActionCatalog.action(for: .darkMode)
 
-        // 1. One-shot action keeps Toggle identity intact across OFF -> ON -> OFF.
-        let initialRev = stateModel.syncRevision(for: .clearDownloads)
+        let saved = model.preferences.systemActionsMenuBarItems
+        defer { model.preferences.systemActionsMenuBarItems = saved }
+        let actions = [clearDownloads, ejectDisks, darkMode]
+        model.preferences.systemActionsMenuBarItems = actions.map { $0.id.rawValue }
+        let probe = DSActionProbe()
+        let view = SystemActionsMenuBarView(app: model, stateModel: stateModel,
+            onTriggerAction: { stateModel.beginExecution($0.id, optimisticTarget: true) },
+            onOpenSettings: {}, onOpenAllActions: {})
+        let host = NSHostingView(rootView: view.environment(\.dsActionProbe, probe))
+        let size = NSSize(width: SystemActionsMenuBarController.panelWidth,
+                          height: SystemActionsMenuBarController.desiredHeight(forItemCount: actions.count))
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless,
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        host.sizingOptions = []
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        let keys = actions.map { "switch:" + L10n.text($0.titleKey, table: .systemActions) }
+        host.layoutSubtreeIfNeeded()
+        let initial = probe.frames
+        precondition(keys.allSatisfy { initial[$0] != nil && probe.mounts[$0] == 1 })
+        func checkSwitches() {
+            host.layoutSubtreeIfNeeded()
+            precondition(keys.allSatisfy { probe.mounts[$0] == 1 && probe.frames[$0] == initial[$0] },
+                         "A switch moved or remounted during execution")
+            precondition(!window.isVisible && !NSApp.isActive)
+        }
+
+        // 1. One-shot action keeps switch identity intact across OFF -> ON -> OFF.
         let startedAt = ContinuousClock.now
-        stateModel.beginExecution(.clearDownloads, optimisticTarget: true)
+        probe.actions[keys[0]]?()
         precondition(stateModel.isSwitchOn(for: clearDownloads),
-                     "One-shot menu bar action must optimistically flip ON immediately for native switch animation")
+                     "One-shot menu bar action must optimistically flip ON immediately for switch animation")
         precondition(!stateModel.spinnerIDs.contains(.clearDownloads),
                      "Fast actions must not immediately show a spinner and tear down the switch")
-        precondition(stateModel.syncRevision(for: .clearDownloads) == initialRev)
 
         stateModel.markCompleted(
             .clearDownloads,
@@ -5039,19 +5153,16 @@ enum SettingsRegression {
         stateModel.finishBusy(.clearDownloads)
         precondition(stateModel.isSwitchOn(for: clearDownloads),
                      "Completed one-shot action must stay ON briefly before animating back OFF")
-        precondition(stateModel.syncRevision(for: .clearDownloads) == initialRev,
-                     "Completing a one-shot action must not recreate the Toggle view")
 
         try await Task.sleep(for: .milliseconds(180))
         precondition(!stateModel.isSwitchOn(for: clearDownloads),
                      "Completed one-shot action must return to OFF after the hold interval")
-        precondition(stateModel.syncRevision(for: .clearDownloads) == initialRev,
-                     "Resetting a one-shot action to OFF must animate the existing Toggle without changing its id")
+
+        checkSwitches()
 
         // 2. Immediate failure holds ON briefly so SwiftUI drives an animated ON -> OFF rollback.
-        let ejectRev = stateModel.syncRevision(for: .ejectDisks)
         let ejectStart = ContinuousClock.now
-        stateModel.beginExecution(.ejectDisks, optimisticTarget: true)
+        probe.actions[keys[1]]?()
         stateModel.settlePendingTarget(.ejectDisks, startedAt: ejectStart, matchesTarget: false)
         stateModel.finishBusy(.ejectDisks)
         precondition(stateModel.isSwitchOn(for: ejectDisks),
@@ -5059,18 +5170,22 @@ enum SettingsRegression {
         try await Task.sleep(for: .milliseconds(280))
         precondition(!stateModel.isSwitchOn(for: ejectDisks),
                      "Failed action must smoothly roll back to OFF")
-        precondition(stateModel.syncRevision(for: .ejectDisks) == ejectRev)
 
-        // 3. Stateful toggle transitions smoothly without recreating the Toggle view.
-        let darkRev = stateModel.syncRevision(for: .darkMode)
+        checkSwitches()
+
+        // 3. Stateful toggle transitions smoothly without recreating the switch.
         let darkStart = ContinuousClock.now
-        stateModel.beginExecution(.darkMode, optimisticTarget: true)
+        probe.actions[keys[2]]?()
         precondition(stateModel.isSwitchOn(for: darkMode))
+        try await Task.sleep(for: SystemActionsMenuBarModel.spinnerDelay + .milliseconds(100))
+        precondition(stateModel.spinnerIDs == [.darkMode])
+        checkSwitches()
         stateModel.states[.darkMode] = SystemActionState(enabled: true, available: true, known: true)
         stateModel.settlePendingTarget(.darkMode, startedAt: darkStart, matchesTarget: true)
         stateModel.finishBusy(.darkMode)
         precondition(stateModel.isSwitchOn(for: darkMode))
-        precondition(stateModel.syncRevision(for: .darkMode) == darkRev)
+        try await Task.sleep(for: .milliseconds(80))
+        checkSwitches()
     }
 
     private static func assertMCPServiceIcons() {
@@ -5366,52 +5481,7 @@ enum SettingsRegression {
             precondition(NSImage(named: "SystemActionsStatusIcon") != nil,
                          "SystemActionsStatusIcon asset must load from Asset Catalog")
 
-            let popoverHost = NSHostingView(rootView: SystemActionsMenuBarView(
-                app: model,
-                stateModel: SystemActionsMenuBarModel(),
-                onTriggerAction: { _ in },
-                onOpenSettings: {},
-                onOpenAllActions: {}
-            ))
-            popoverHost.layoutSubtreeIfNeeded()
-            precondition(popoverHost.fittingSize.width > 0 && popoverHost.fittingSize.height > 0,
-                         "SystemActionsMenuBarView must lay out cleanly")
-
-            // Verify both Liquid Glass off (legacy frosted backdrop) and on (native glass) render a surface.
-            let savedLiquidGlass = SurfaceCompatibility.state.liquidGlassEnabled
-            defer { SurfaceCompatibility.state.liquidGlassEnabled = savedLiquidGlass }
-            let menuBarController = SystemActionsMenuBarController(
-                app: model,
-                statusItemProvider: { nil },
-                onOpenLauncherSystemActions: {}
-            )
-            SurfaceCompatibility.state.liquidGlassEnabled = false
-            let testPanel = menuBarController.preparePanelForTesting()
-            WindowSurface.reconcile(testPanel)
-            testPanel.contentView?.layoutSubtreeIfNeeded()
-            precondition(testPanel.contentView is LegacySurfaceContainerView,
-                         "SystemActionsPopoverPanel must use LegacySurfaceContainerView when Liquid Glass is off")
-            let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-                || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-            if !reduceTransparency, let rootView = testPanel.contentView {
-                func containsBehindWindowEffect(_ view: NSView) -> Bool {
-                    if let effect = view as? NSVisualEffectView, effect.blendingMode == .behindWindow {
-                        return true
-                    }
-                    return view.subviews.contains(where: containsBehindWindowEffect)
-                }
-                precondition(containsBehindWindowEffect(rootView),
-                             "SystemActionsMenuBarView must draw a frosted NSVisualEffectView backdrop when Liquid Glass is off")
-            }
-            SurfaceCompatibility.state.liquidGlassEnabled = true
-            WindowSurface.reconcile(testPanel)
-            if #available(macOS 26, *), WindowSurface.usesNativeGlass {
-                precondition(testPanel.contentView is NSGlassEffectView,
-                             "SystemActionsPopoverPanel must switch to NSGlassEffectView when Liquid Glass is enabled")
-            }
-
-            assertMenuBarInlineList(model)
-            try await assertMenuBarSwitchAnimationLifecycle()
+            try await assertMenuBarPopover(model)
         }
         precondition(L10n.text("新建片段", table: .snippets) == "新建片段" || !L10n.text("新建片段", table: .snippets).isEmpty,
                      "Snippets.strings table must resolve")
