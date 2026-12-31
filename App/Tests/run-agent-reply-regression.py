@@ -66,6 +66,8 @@ elif "--card-catalog" in sys.argv:
     test_source = "ChatCardCatalogRegression.swift"
 elif "--link-card" in sys.argv:
     test_source = "ChatLinkCardRegression.swift"
+elif "--user-message-collapse" in sys.argv:
+    test_source = "UserMessageCollapseRegression.swift"
 elif "--transcript-scroll" in sys.argv:
     test_source = "TranscriptScrollRegression.swift"
 elif "--composer-model" in sys.argv:
@@ -110,23 +112,23 @@ if test_source == "ChatCardCatalogRegression.swift":
     resources = products / "Asky.app/Contents/Resources"
     shutil.copytree(resources / "zh-Hans.lproj", bundle / "Resources/zh-Hans.lproj", dirs_exist_ok=True)
     shutil.copy2(resources / "AskyNative.icns", bundle / "Resources/AskyNative.icns")
-if test_source in ("ComposerModelRegression.swift", "AgentAvatarRegression.swift", "CalendarStreamRegression.swift", "ChatSharePreviewRegression.swift"):
+if test_source in ("UserMessageCollapseRegression.swift", "ComposerModelRegression.swift", "AgentAvatarRegression.swift", "CalendarStreamRegression.swift", "ChatSharePreviewRegression.swift"):
     for localization in (products / "Asky.app/Contents/Resources").glob("*.lproj"):
         shutil.copytree(localization, bundle / "Resources" / localization.name, dirs_exist_ok=True)
-background = any(flag in sys.argv for flag in ("--offscreen", "--card-catalog", "--composer-model"))
+background = any(flag in sys.argv for flag in ("--offscreen", "--card-catalog", "--composer-model", "--user-message-collapse"))
 activation_key = "LSBackgroundOnly" if background else "LSUIElement"
 with (bundle / "Info.plist").open("wb") as output:
     plistlib.dump({"CFBundleExecutable": "AgentReplyRegression", "CFBundleIdentifier": "app.asky.reply-regression",
                   "CFBundleName": "AgentReplyRegression", "CFBundlePackageType": "APPL", activation_key: True, "KHSourceRoot": str(root)}, output)
 subprocess.run(["codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
-if test_source in ("ComposerModelRegression.swift", "ChatSharePreviewRegression.swift"):
+if test_source in ("ComposerModelRegression.swift", "ChatSharePreviewRegression.swift", "UserMessageCollapseRegression.swift"):
     if test_source == "ComposerModelRegression.swift":
         for language in ("zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "es", "pt"):
             with tempfile.TemporaryDirectory(prefix="Asky-Effort-") as home:
                 environment.update(ASKY_ISOLATED_CREDENTIALS="1", HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home)
                 subprocess.run([str(executable), "--effort-layout", language, "-AppleLanguages", f"({language})"],
                                env=environment, cwd=root, check=True)
-    prefix = "Asky-Composer-" if test_source == "ComposerModelRegression.swift" else "Asky-SharePreview-"
+    prefix = "Asky-" + Path(test_source).stem + "-"
     with tempfile.TemporaryDirectory(prefix=prefix) as home:
         environment.update(ASKY_ISOLATED_CREDENTIALS="1", HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home)
         subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)

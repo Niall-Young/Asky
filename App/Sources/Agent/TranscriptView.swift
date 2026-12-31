@@ -199,7 +199,9 @@ private struct TranscriptGroupRow: View, Equatable {
               item.attachments.isEmpty, item.quotes.isEmpty, item.generatedFiles.isEmpty,
               item.segments?.isEmpty != false, !item.isStreaming else { return nil }
         let lines = max(1, (item.text.utf8.count + 63) / 64)
-        return CGFloat(min(lines, 500)) * 20 + 24
+        let estimate = CGFloat(min(lines, 500)) * 20 + 24
+        guard item.kind == .user else { return estimate }
+        return min(estimate, UserMessageDisclosure.threshold + AgentLayout.userMessageVerticalInset * 2)
     }
 
     var body: some View {

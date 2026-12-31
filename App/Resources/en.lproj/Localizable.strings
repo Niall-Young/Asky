@@ -876,6 +876,8 @@
 "已贴表情 %@" = "Reacted with %@";
 "删除这条消息？" = "Delete this message?";
 "这会永久删除你的消息。此操作无法撤销" = "This will permanently delete your message. This action cannot be undone.";
+"展开全部" = "Show more";
+"收起" = "Show less";
 "展开全部表情" = "Show all emojis";
 "收起全部表情" = "Hide all emojis";
 "笑脸和人物" = "Smileys & People";
