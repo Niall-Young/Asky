@@ -35,7 +35,7 @@ struct ShortcutsSettingsView: View {
     }
 
     @State private var categories = Set<String>()
-    @State private var filter = SettingsListMenu()
+    @State private var filter = SettingsListMenu(presentation: .morph)
     @State private var collapsed = Set(ShortcutCategory.allCases.map(\.rawValue)
         + SettingsTab.allCases.map { "command-" + $0.id })
     @State private var searchCollapsed = Set<String>()

@@ -369,6 +369,9 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                         if let search { search }
                         if let iconAction, iconAction.followsSearch { headerAction(iconAction) }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                        iconAction?.menu?.headerWidth = width
+                    }
                     SettingsTitlebarDragArea().frame(width: SettingsMetrics.headerEdgeInset)
                 }
                 .frame(height: SettingsPageLayout.headerHeight)
@@ -376,18 +379,22 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
     }
 
     private func headerAction(_ item: SettingsPageIconAction) -> some View {
-        Group {
+        let morphing = item.menu?.presentation == .morph && item.menu?.expanded == true
+        return Group {
             if let menu = item.menu {
-                headerButton(item).settingsListAnchor(menu, open: item.action)
+                headerButton(item)
+                    .modifier(ChoiceTriggerPresentation(presentation: menu.presentation, expanded: menu.expanded))
+                    .settingsListAnchor(menu, open: item.action)
             } else {
                 headerButton(item)
             }
         }
         .dsActionProbe(item.identifier, action: item.action)
-        .disabled(item.isDisabled || item.isLoading)
+        .disabled(item.isDisabled || item.isLoading || morphing)
         .help(item.title)
         .accessibilityLabel(item.title)
         .accessibilityIdentifier(item.identifier)
+        .accessibilityHidden(morphing)
     }
 
     private func headerButton(_ item: SettingsPageIconAction) -> some View {

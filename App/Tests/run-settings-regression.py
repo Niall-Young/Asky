@@ -164,7 +164,8 @@ if test_source in ("SettingsRegression.swift", "SettingsInteractionRegression.sw
     test_files.append(root / "App/Tests/SettingsControlRegression.swift")
 if test_source == "LocalShortcutsRegression.swift":
     test_files.append(root / "App/Tests/RecommendedShortcutsRegression.swift")
-if test_source in ("DesignSystemRegression.swift", "ScriptCommandsRegression.swift", "LocalShortcutsRegression.swift"):
+if test_source in ("DesignSystemRegression.swift", "ScriptCommandsRegression.swift", "LocalShortcutsRegression.swift",
+                   "SettingsInteractionRegression.swift"):
     test_files.append(root / "App/Tests/OffscreenWindowRenderer.swift")
 if test_source in ("SettingsRegression.swift", "SettingsInteractionRegression.swift", "ScriptCommandsRegression.swift"):
     test_files.append(root / "App/Tests/ToastActionRegression.swift")

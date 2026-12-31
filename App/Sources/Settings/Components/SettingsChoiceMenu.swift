@@ -314,7 +314,7 @@ struct SettingsChoice<Value: Hashable>: View {
     }
 }
 
-private struct ChoiceTriggerPresentation: ViewModifier {
+struct ChoiceTriggerPresentation: ViewModifier {
     let presentation: ChoicePresentation
     let expanded: Bool
 

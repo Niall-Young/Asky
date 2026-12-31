@@ -118,6 +118,13 @@ enum SettingsInteractionRegression {
             print("PASS apps and window management, system credential operations = 0")
             return
         }
+        if only == "shortcuts" {
+            app.preferences.liquidGlass = !CommandLine.arguments.contains("--glass-off")
+            guard SurfaceCompatibility.state.liquidGlassEnabled == app.preferences.liquidGlass else {
+                throw Failure("Shortcut filter material did not follow the setting")
+            }
+            print("Shortcut glass=\(app.preferences.liquidGlass) legacy=\(SurfaceCompatibility.useLegacyMaterial)")
+        }
         try await coldWindowSearch(app)
         var searchFrame = CGRect.zero
         SettingsSidebar.onSearchFrame = { searchFrame = $0 }
@@ -781,13 +788,19 @@ enum SettingsInteractionRegression {
             SettingsPageSearch.onSearchFrame = nil
             SettingsPageScrollState.didMount = nil
         }
-        func snapshot(_ name: String) throws {
+        func snapshot(_ name: String, compositeGlass: Bool = false) throws {
             guard let directory = ProcessInfo.processInfo.environment["ASKY_SETTINGS_IMAGES"] else { return }
             frameView.layoutSubtreeIfNeeded()
-            guard !window.isVisible, !NSApp.isActive,
-                  let image = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds),
-                  image.pixelsWide == Int(frameView.bounds.width * 2) else { throw Failure("Expected offscreen 2x") }
-            frameView.cacheDisplay(in: frameView.bounds, to: image)
+            let image: NSBitmapImageRep
+            if compositeGlass {
+                image = try OffscreenWindowRenderer.capture(window)
+            } else {
+                guard !window.isVisible, !NSApp.isActive,
+                      let bitmap = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds),
+                      bitmap.pixelsWide == Int(frameView.bounds.width * 2) else { throw Failure("Expected offscreen 2x") }
+                frameView.cacheDisplay(in: frameView.bounds, to: bitmap)
+                image = bitmap
+            }
             try image.representation(using: .png, properties: [:])?.write(
                 to: URL(filePath: directory).appending(path: name + "@2x.png"))
         }
@@ -912,16 +925,65 @@ enum SettingsInteractionRegression {
             try await filter("unmatched-84729")
             guard empty() else { throw Failure("Empty global results") }
             try await click("shortcut-search-clear", root)
-            try await click("shortcut-filter", root)
+            let morph = MenuMorphRegression()
+            morph.observe()
+            defer { morph.stop() }
+            func openFilter(beside search: CGRect) async throws {
+                guard frames["shortcut-search"] == search else { throw Failure("Search moved before filter opened") }
+                try await click("shortcut-filter", root)
+                try await pause(450)
+                guard let overlay = SettingsListMenu.activeOverlay(in: window),
+                      let row = element("settings-list-option-global", overlay) as AnyObject?,
+                      let screen = row.accessibilityFrame?() else {
+                    throw Failure("Missing expanded filter row")
+                }
+                let first = window.convertFromScreen(screen)
+                let inset = SettingsChoiceLayout.menuPadding
+                guard abs(first.maxX + inset - filterFrame.maxX) <= 0.5,
+                      abs(first.maxY + inset - filterFrame.maxY) <= 0.5 else {
+                    throw Failure("Filter detached from trigger \(filterFrame), first row \(first)")
+                }
+                guard frames["shortcut-search"] == search, first.minX - inset <= search.minX + 0.5,
+                      first.minX - inset > title.maxX,
+                      (element("shortcut-filter", root) as AnyObject?)?.isAccessibilityEnabled?() != true else {
+                    throw Failure("Filter must cover the stationary search control \(frames) \(first)")
+                }
+                print("Filter first row \(first), covered search \(search)")
+            }
+            func closeFilter(outside: Bool) async throws {
+                try await morph.close("Shortcut filter \(theme)", in: root, mounted: {
+                    SettingsListMenu.activeOverlay(in: window) != nil
+                }) {
+                    if outside { MenuMorphRegression.outside(window) }
+                    else { MenuMorphRegression.escape(window) }
+                }
+                guard try await checkHeader("shortcut-filter", root) == filterFrame else {
+                    throw Failure("Filter did not return to its original frame")
+                }
+            }
+            try await openFilter(beside: expanded)
+            try snapshot("filter-open-" + theme, compositeGlass: true)
+            MenuMorphRegression.key(125, in: window) // Down to commands
+            MenuMorphRegression.key(36, in: window)
+            try await wait("Commands only") { recorders().isEmpty }
+            MenuMorphRegression.key(126, in: window) // Up to global
+            MenuMorphRegression.key(49, in: window)
+            try await wait("Global and commands") { recorders().count == original }
+            try await closeFilter(outside: false)
+            // Accessibility presses bypass the mouse-down that normally ends editing outside the field.
+            NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+            try await wait("Collapsed search beside the active filter") { frames["shortcut-search"] == trigger }
+            try await openFilter(beside: trigger)
+            try snapshot("filter-multiple-" + theme, compositeGlass: true)
+            try await click("settings-list-option-reset", root)
             try await click("settings-list-option-local", root)
-            try await click("shortcut-filter", root)
+            try await wait("Local only after clear") { recorders().isEmpty }
+            try await closeFilter(outside: true)
+            try snapshot("filter-closed-" + theme, compositeGlass: true)
             try await click(ShortcutCategory.local.title, root, byTitle: true)
             try await pause(400)
             let local = recorders().count
             guard local == LocalShortcutAction.allCases.filter(\.isConfigurable).count else { throw Failure("Local rows") }
-            // Accessibility presses bypass the mouse-down that normally ends editing outside the field.
-            NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
-            try await wait("Collapsed search beside the active filter") { frames["shortcut-search"] == trigger }
             guard try await checkHeader("shortcut-filter", root) == filterFrame else { throw Failure("Filter moved on collapse") }
             try await click("shortcut-search-open", root)
             try await wait("Reopened search beside the active filter") { frames["shortcut-search"] == expanded }

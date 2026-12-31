@@ -61,9 +61,13 @@ final class MenuMorphRegression {
     }
 
     static func escape(_ window: NSWindow) {
+        key(53, in: window)
+    }
+
+    static func key(_ code: UInt16, in window: NSWindow) {
         NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
-            isARepeat: false, keyCode: 53)!)
+            isARepeat: false, keyCode: code)!)
     }
 
     static func outside(_ window: NSWindow) {
