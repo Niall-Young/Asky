@@ -18,8 +18,8 @@ public struct WindowTilingAnchor: Equatable, Sendable {
     public static let centered = Self(horizontal: .center, vertical: .center)
 
     func fitted(_ size: CGSize, in slot: CGRect, bounds: CGRect) -> CGRect {
-        let frame = size == slot.size ? slot : WindowTilingEngine.clamped(place(size, in: slot), into: bounds)
-        return WindowTilingEngine.rounded(frame)
+        if size == slot.size { return slot }
+        return WindowTilingEngine.rounded(WindowTilingEngine.clamped(place(size, in: slot), into: bounds))
     }
 
     public func place(_ size: CGSize, in slot: CGRect) -> CGRect {
@@ -107,6 +107,11 @@ public enum WindowTilingEngine {
         public var resizes: Bool
         /// Fractional grid tile the window now occupies, so display moves can re-derive it cleanly.
         public var tile: WindowTilingCommandID?
+
+        /// Maximize fills the usable display even when tiles have screen margins.
+        fileprivate static func maximized(on screen: Screen) -> Self {
+            Self(frame: screen.visibleFrame, screenID: screen.id, anchor: .centered, resizes: true, tile: .maximize)
+        }
 
         public init(
             frame: CGRect,
@@ -197,7 +202,7 @@ public enum WindowTilingEngine {
 
         switch command {
         case .maximize:
-            return Placement(frame: box, screenID: host.id, anchor: .centered, resizes: true, tile: .maximize)
+            return .maximized(on: host)
 
         case .almostMaximize:
             let size = CGSize(width: box.width * almostMaximizeFraction, height: box.height * almostMaximizeFraction)
@@ -384,7 +389,7 @@ public enum WindowTilingEngine {
         // Re-derive the last fractional tile cleanly on the destination display when keeping proportions.
         if input.keepsProportions, let lastTile = input.lastTileCommand {
             if lastTile == .maximize {
-                return Placement(frame: destCanvas, screenID: destination.id, anchor: .centered, resizes: true, tile: .maximize)
+                return .maximized(on: destination)
             }
             if let spec = tileSpec(for: lastTile) {
                 let rect = tile(destination.visibleFrame, x0: spec.x0, x1: spec.x1, y0: spec.y0, y1: spec.y1,
@@ -523,7 +528,8 @@ public enum WindowTilingEngine {
     }
 
     public static func canvas(_ visible: CGRect, gap: CGFloat) -> CGRect {
-        rounded(visible.insetBy(dx: gap, dy: gap))
+        // Preserve exact visible edges, including fractional points on scaled displays.
+        gap == 0 ? visible : rounded(visible.insetBy(dx: gap, dy: gap))
     }
 
     public static func sanitizedGap(_ gap: CGFloat, in visible: CGRect) -> CGFloat {

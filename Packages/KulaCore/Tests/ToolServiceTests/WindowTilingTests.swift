@@ -109,6 +109,48 @@ struct WindowTilingTests {
 
     // MARK: - Fractional Tiles & Gaps
 
+    @Test func maximizeIgnoresScreenMarginWhileTilesKeepBothGapsOnEitherDisplay() throws {
+        let geometry = AXDisplayGeometry(anchorHeight: 956)
+        let laptop = WindowTilingEngine.Screen(id: 1,
+            frame: geometry.flip(CGRect(x: 0, y: 0, width: 1470, height: 956)),
+            visibleFrame: geometry.flip(CGRect(x: 0, y: 106, width: 1470, height: 817)))
+        let external = WindowTilingEngine.Screen(id: 2,
+            frame: geometry.flip(CGRect(x: -2560, y: 0, width: 2560, height: 1440)),
+            visibleFrame: geometry.flip(CGRect(x: -2560, y: 0, width: 2560, height: 1410)))
+        let unobstructed = WindowTilingEngine.Screen(id: 2, frame: external.frame, visibleFrame: external.frame)
+        #expect(laptop.visibleFrame == CGRect(x: 0, y: 33, width: 1470, height: 817))
+        #expect(external.frame.minY == -484)
+        #expect(external.visibleFrame == CGRect(x: -2560, y: -454, width: 2560, height: 1410))
+
+        for (screen, other) in [(laptop, external), (external, laptop), (unobstructed, laptop), (laptop, unobstructed)] {
+            let visible = screen.visibleFrame
+            let screens = [screen, other]
+            func place(_ command: WindowTilingCommandID) throws -> CGRect {
+                try #require(WindowTilingEngine.placement(for: .init(
+                    command: command, windowFrame: visible.insetBy(dx: 200, dy: 100),
+                    screens: screens, gap: 12, screenGap: 4))).frame
+            }
+            let maximum = try place(.maximize)
+            #expect(maximum.minX - visible.minX == 0.0)
+            #expect(maximum.minY - visible.minY == 0.0)
+            #expect(maximum.maxX - visible.maxX == 0.0)
+            #expect(maximum.maxY - visible.maxY == 0.0)
+            let moved = try #require(WindowTilingEngine.placement(for: .init(
+                command: .nextDisplay, windowFrame: maximum, screens: screens,
+                gap: 12, screenGap: 4, lastTileCommand: .maximize)))
+            #expect(moved.frame == other.visibleFrame && moved.tile == .maximize)
+
+            let left = try place(.leftHalf), right = try place(.rightHalf)
+            #expect(left.minX == visible.minX + 4 && right.maxX == visible.maxX - 4)
+            #expect(left.maxX == visible.midX - 6 && right.minX == visible.midX + 6)
+            for half in [left, right] {
+                #expect(half.minY == visible.minY + 4 && half.maxY == visible.maxY - 4)
+            }
+            #expect(try place(.topLeftQuarter).minX == visible.minX + 4)
+            #expect(try place(.lastThird).maxX == visible.maxX - 4)
+        }
+    }
+
     @Test func halvesAndQuartersMeetCleanlyWithZeroAndPositiveGap() {
         let initial = CGRect(x: 100, y: 100, width: 600, height: 500)
 
@@ -163,6 +205,94 @@ struct WindowTilingTests {
     }
 
     // MARK: - Sizing, Nudging, Edge Moves & Restore
+
+    @Test func oneMaximizeAfterDisplayRoundTripRecoversClippedResize() throws {
+        for start in [mainScreen, leftNegativeScreen] {
+            let screens = [start, rightScreen]
+            var frame = start.visibleFrame.insetBy(dx: 240, dy: 160)
+            let original = frame
+            var memory = WindowActionMemory<Int>()
+            let now = Date()
+            for command in [WindowTilingCommandID.nextDisplay, .previousDisplay, .maximize] {
+                let host = try #require(WindowTilingEngine.screen(containing: frame, in: screens))
+                let length = WindowTilingEngine.cycleLength(for: command, cycle: .displays, screenCount: screens.count)
+                let decision = memory.decide(key: 1, command: command, currentFrame: frame,
+                    currentScreenID: host.id, cycleLength: length, now: now)
+                let placement = try #require(WindowTilingEngine.placement(for: .init(
+                    command: command, windowFrame: frame, screens: screens, step: decision.step, cycle: .displays,
+                    originScreenID: decision.originScreenID, restoreFrame: decision.restoreFrame,
+                    lastTileCommand: decision.lastTileCommand)))
+                let destination = command == .nextDisplay ? rightScreen : start
+                #expect(placement.screenID == destination.id)
+                let visible = destination.visibleFrame
+                var writes: [String] = []
+                var sizes = 0
+                let result = AXWindowHelper.writeResizableFrame(placement.frame, current: frame,
+                    bounds: visible, anchor: placement.anchor,
+                    setPosition: { writes.append("position"); frame.origin = $0; return true },
+                    setSize: { requested in
+                        writes.append("size")
+                        sizes += 1
+                        frame.size = requested
+                        if command == .maximize && sizes == 1 {
+                            // A successful AX write can leave 10 pt missing on both axes.
+                            frame.size.width -= 10
+                            frame.size.height -= 10
+                        }
+                        return true
+                    }, readFrame: { frame })
+                let actual = try #require(result)
+                #expect(actual == frame)
+                if command == .maximize {
+                    #expect(decision.step == 0 && decision.restoreFrame == original)
+                    #expect(placement.tile == .maximize && placement.frame == visible)
+                    #expect(writes == ["position", "size", "size"])
+                    #expect(actual.minX - visible.minX == 0.0)
+                    #expect(actual.minY - visible.minY == 0.0)
+                    #expect(actual.maxX - visible.maxX == 0.0)
+                    #expect(actual.maxY - visible.maxY == 0.0)
+                }
+                memory.commit(key: 1, command: command, tile: placement.tile, decision: decision,
+                              appliedFrame: actual, screenID: destination.id, now: now)
+            }
+        }
+    }
+
+    @Test func maximizePreservesFractionalVisibleEdgesAndCorrectsResizeDrift() throws {
+        let geometry = AXDisplayGeometry(anchorHeight: 900)
+        let visible = geometry.flip(CGRect(x: -1600, y: 60.5, width: 1600, height: 965))
+        let screen = WindowTilingEngine.Screen(id: 3, frame: CGRect(x: -1600, y: -160, width: 1600, height: 1060),
+                                               visibleFrame: visible)
+        var frame = visible.insetBy(dx: 50, dy: 50)
+        let placement = try #require(WindowTilingEngine.placement(for: .init(
+            command: .maximize, windowFrame: frame, screens: [screen])))
+        #expect(placement.frame == visible)
+        #expect(placement.anchor.fitted(visible.size, in: visible, bounds: visible) == visible)
+        var writes: [String] = []
+        let result = AXWindowHelper.writeResizableFrame(placement.frame, current: frame,
+            bounds: visible, anchor: placement.anchor,
+            setPosition: { writes.append("position"); frame.origin = $0; return true },
+            setSize: { writes.append("size"); frame.size = $0; frame.origin.y += 1; return true },
+            readFrame: { frame })
+        #expect(result == visible)
+        #expect(writes == ["position", "size", "position"])
+    }
+
+    @Test func permanentSizeConstraintStopsAfterOneRetryAndHonorsAnchor() {
+        let bounds = mainScreen.visibleFrame
+        var frame = bounds.insetBy(dx: 300, dy: 100)
+        var attempts = 0
+        let result = AXWindowHelper.writeResizableFrame(bounds, current: frame, bounds: bounds,
+            anchor: .init(horizontal: .max, vertical: .min),
+            setPosition: { frame.origin = $0; return true },
+            setSize: { size in
+                attempts += 1
+                frame.size = CGSize(width: 800, height: size.height)
+                return true
+            }, readFrame: { frame })
+        #expect(attempts == 2)
+        #expect(result == CGRect(x: bounds.maxX - 800, y: bounds.minY, width: 800, height: bounds.height))
+    }
 
     @Test func makeLargerAndMakeSmallerRoundTripCleanly() {
         let initial = CGRect(x: 400, y: 200, width: 600, height: 400)

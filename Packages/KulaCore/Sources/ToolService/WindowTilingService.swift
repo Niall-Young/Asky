@@ -461,7 +461,7 @@ final class WindowTilingController {
 
         let destinationScreen = displays.screens.first { $0.id == placement.screenID } ?? hostScreen
         let safeGap = WindowTilingEngine.sanitizedGap(CGFloat(options.screenGap), in: destinationScreen.visibleFrame)
-        let destinationBounds = command == .restore
+        let destinationBounds = command == .restore || placement.tile == .maximize
             ? destinationScreen.visibleFrame
             : WindowTilingEngine.canvas(destinationScreen.visibleFrame, gap: safeGap)
 
@@ -638,8 +638,8 @@ extension WindowTilingController {
               let screen = displays.screens.first(where: { $0.id == placement?.screenID })
                 ?? WindowTilingEngine.screen(containing: frame, in: displays.screens) else { return false }
 
-        let bounds = WindowTilingEngine.canvas(screen.visibleFrame,
-            gap: WindowTilingEngine.sanitizedGap(gap, in: screen.visibleFrame))
+        let bounds = placement?.tile == .maximize ? screen.visibleFrame : WindowTilingEngine.canvas(
+            screen.visibleFrame, gap: WindowTilingEngine.sanitizedGap(gap, in: screen.visibleFrame))
         guard let actual = await target.handle.write(frame: frame, current: current, canResize: true, bounds: bounds,
             anchor: placement?.anchor ?? .topLeading, voiceOver: NSWorkspace.shared.isVoiceOverEnabled) else { return false }
 
