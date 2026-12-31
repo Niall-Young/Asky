@@ -45,7 +45,7 @@ struct WindowManagementSettingsView: View {
                 }.environment(\.isShortcutsSettingsPage, true)
             }
             if preparation == .complete || preparation == .visible {
-                WindowRoomsSection(app: app, query: .constant(""), inline: true)
+                WindowRoomsSection(app: app)
                 ForEach(WindowTilingCatalog.grouped(), id: \.group) { section in
                     DSCommandTableBlock.Module(title: L10n.text(section.group.titleKey, table: .windowManagement)) {
                         WindowCommandRows(app: app, commands: section.commands)
@@ -388,7 +388,7 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
                 keywords: ["场景", "工作区", "布局", "多窗口", "room", "rooms", "workspace", "layout", "scene"],
-                destination: .extensionPath([.module(.windows), .windowRooms])
+                destination: .extensionModule(.windows, highlightID: "windows-rooms")
             ),
             SettingsSearchItem(
                 id: "windows-commands",
@@ -420,7 +420,7 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
                 breadcrumb: "\(crumb) › \(L10n.text("多窗口场景"))",
                 iconAsset: iconAsset,
                 keywords: ([shortcut, room.keyword ?? "", "room", "场景", "工作区"] + room.uniqueApplicationNames).filter { !$0.isEmpty },
-                destination: .extensionPath([.module(.windows), .windowRooms], highlightID: "window-room-\(room.id.uuidString)")
+                destination: .extensionModule(.windows, highlightID: "window-room-\(room.id.uuidString)")
             ))
         }
         return items
@@ -428,7 +428,6 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
 
     func makeSubpageView(for route: SettingsExtensionRoute, app: AppModel, onBack: @escaping () -> Void) -> AnyView? {
         switch route {
-        case .windowRooms: AnyView(WindowRoomsSubpage(app: app, onBack: onBack))
         case .windowTilingCommands: AnyView(WindowTilingCommandsSubpage(app: app, onBack: onBack))
         default: nil
         }
@@ -436,7 +435,6 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
 
     func subpageTitle(for route: SettingsExtensionRoute) -> String? {
         switch route {
-        case .windowRooms: L10n.text("多窗口场景")
         case .windowTilingCommands: L10n.text("分屏指令与快捷键", table: .windowManagement)
         default: nil
         }

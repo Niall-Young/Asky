@@ -3,8 +3,7 @@
 "关闭" = "Fechar";
 "放大窗口" = "Expandir janela";
 "搜索分屏指令或名称" = "Buscar comandos de divisão ou nomes";
-"搜索场景或应用" = "Buscar cenários ou apps";
-"暂无场景" = "Nenhum cenário ainda";
+"%@ 的副本" = "Cópia de %@";
 "从当前窗口创建" = "Usar janelas abertas";
 "手动创建" = "Criar manualmente";
 "启用窗口分屏" = "Ativar divisão de janelas";

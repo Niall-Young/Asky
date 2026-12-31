@@ -161,7 +161,7 @@ enum AISettingsRegression {
             let current = app.preferences.windowRoom(id: room.id)!
             let row = WindowRoomSettingsRow(app: app, room: current, enabled: true, shortcutWidth: DSSizing.shortcutColumn,
                 onRestore: { preconditionFailure() }, onEdit: { preconditionFailure() }, onDelete: { preconditionFailure() })
-            guard case let .action(title, _, _, _, disabled, handler) = row.menuItems[2] else { preconditionFailure() }
+            guard case let .action(title, _, _, _, disabled, handler) = row.menuItems[3] else { preconditionFailure() }
             precondition(!disabled && title == expected)
             handler()
         }
@@ -585,7 +585,7 @@ enum AISettingsRegression {
         precondition(anchors.count == 2)
         let ordered = anchors.sorted { $0.convert($0.bounds, to: roomHost).minY < $1.convert($1.bounds, to: roomHost).minY }
         let menu = roomHost.isFlipped ? ordered[1] : ordered[0]
-        precondition(menu.itemTitles == [L10n.text("恢复"), L10n.text("编辑"), L10n.text("停用", table: .launcher), L10n.text("删除")])
+        precondition(menu.itemTitles == [L10n.text("恢复"), L10n.text("编辑"), L10n.text("复制"), L10n.text("停用", table: .launcher), L10n.text("删除")])
         menu.openMenu()
         try await settle(roomHost, 400)
         try save("03-window-rooms-single-row-and-menu")

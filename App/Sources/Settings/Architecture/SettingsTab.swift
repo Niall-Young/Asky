@@ -228,7 +228,7 @@ enum SettingsExtensionRoute: Hashable {
     case searchIncludedFolders
     case searchExcludedDirectories
     case clipboardExcludedApps
-    case windowRooms
+    case windowRooms // Legacy destination only. SettingsRouter opens the inline section.
     case windowTilingCommands
     case builtInWebSearch
 }
@@ -361,6 +361,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
 
     static func resolve(_ id: String) -> Self {
+        if ["windowRooms", "window-rooms", "windows-rooms"].contains(id) { return .windows }
         if id == "commands" { return .keywords }
         if id == "extensions" { return .plugins }
         if id == "shortcuts" { return .hotkey }

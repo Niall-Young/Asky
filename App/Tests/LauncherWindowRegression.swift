@@ -4621,18 +4621,18 @@ extension LauncherWindowRegression {
         await captured.start()
         try require(captured.canSave && captured.room.items.count == 1, "capture once, exclude full-screen windows")
         app.preferences.windowCommandHotKeys = [:]
+        app.preferences.windowRooms = []
+        try await renderWindowScene(WindowManagementSettingsView(app: app), size: CGSize(width: 568, height: 1460),
+                                    name: "window-empty")
+        app.preferences.windowRooms = [room, hidden]
         try await renderWindowScene(WindowManagementSettingsView(app: app), size: CGSize(width: 568, height: 1460),
                                     name: "window-settings", settings: app)
         let sample = VStack(spacing: DSSpacing.sectionGap) {
-            DSSectionCard {
-                ForEach(app.preferences.windowRooms) { record in
-                    WindowRoomSettingsRow(app: app, room: record, enabled: true,
-                        shortcutWidth: app.preferences.windowCommandColumnWidth, onRestore: {}, onEdit: {}, onDelete: {})
-                }
-            }
+            WindowRoomsSection(app: app)
             DSSectionCard { WindowCommandRows(app: app, commands: Array(WindowTilingCatalog.all.prefix(2))) }
         }
-        try await renderWindowScene(sample, size: CGSize(width: 520, height: 210), name: "room-rows")
+        try await renderWindowScene(sample, size: CGSize(width: 520, height: 370), name: "room-rows")
+        try checkRoomDuplication(app, room: room)
         model.setFilter(.windowManagement, query: "")
         try require(model.usesSplitResultLayout && model.selectedSplitResult?.target.identifier == room.id.uuidString,
                     "window management opens in split view with the first enabled room")
@@ -4740,6 +4740,33 @@ extension LauncherWindowRegression {
         }
     }
 
+    private static func checkRoomDuplication(_ app: AppModel, room: WindowRoom) throws {
+        let original = app.preferences.windowRooms
+        defer {
+            app.preferences.windowRooms = original
+            app.settingsRouter.triggerHighlight(nil)
+        }
+        let row = WindowRoomSettingsRow(app: app, room: room, enabled: true,
+            shortcutWidth: app.preferences.windowCommandColumnWidth, onRestore: {}, onEdit: {}, onDelete: {})
+        app.preferences.windowRooms[0].hotKey = .init(code: 18, modifiers: 256, label: "⌘ 1")
+        guard case let .action(_, _, _, _, false, duplicate) = row.menuItems[2] else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        duplicate()
+        duplicate()
+        let rooms = app.preferences.windowRooms
+        try require(rooms.count == 4 && Set(rooms.map(\.name)).count == 4 && Set(rooms.map(\.id)).count == 4,
+                    "duplicates need distinct names and IDs")
+        var itemIDs = Set(room.items.map(\.id))
+        for copy in rooms.suffix(2) {
+            try require(copy.keyword == nil && copy.hotKey == nil && itemIDs.isDisjoint(with: copy.items.map(\.id)),
+                        "duplicates must not share bindings or item IDs")
+            itemIDs.formUnion(copy.items.map(\.id))
+            try require(copy.items.map(\.placement) == room.items.map(\.placement), "duplicate lost window geometry")
+        }
+        try require(rooms[0].hotKey != nil && rooms[0].keyword == room.keyword, "duplicate mutated original")
+    }
+
     private static func renderWindowScene(_ view: some View, size: CGSize, name: String,
                                           settings: AppModel? = nil, draft: WindowRoomCaptureForm? = nil) async throws {
         let probe = DSActionProbe()
@@ -4762,6 +4789,27 @@ extension LauncherWindowRegression {
         host.cacheDisplay(in: host.bounds, to: image)
         try require(host.bounds.size == size && image.pixelsWide >= Int(size.width), "scene host size")
         let choices = tree(host).compactMap { $0 as? SettingsChoiceAnchorView }
+        if name == "window-empty" || name == "window-settings" {
+            let count = name == "window-empty" ? 0 : 2
+            guard let first = probe.frames[L10n.text("新建窗口场景")],
+                  let second = probe.frames[L10n.text("从当前窗口创建", table: .windowManagement)] else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            let cards = measurements["card"] ?? []
+            try require(first.height == 46 && second.height == 46 && second.minY == first.maxY &&
+                        cards.contains { $0.minY == first.minY && $0.height == CGFloat(2 + count) * 46 },
+                        "inline room card should only contain creation actions and rooms: \(first) \(second) \(cards)")
+            let menus = tree(host).compactMap { $0 as? SettingsMoreMenuAnchorView }
+                .filter { $0.itemTitles.first == L10n.text("恢复") }
+                .sorted { $0.convert($0.bounds, to: host).midY < $1.convert($1.bounds, to: host).midY }
+            try require(menus.count == count, "unexpected inline room menus")
+            for (index, menu) in menus.enumerated() {
+                let toggle = index == 0 ? L10n.text("停用", table: .launcher) : L10n.text("启用")
+                try require(menu.itemTitles == [L10n.text("恢复"), L10n.text("编辑"), L10n.text("复制"), toggle, L10n.text("删除")],
+                            "inline room menu: \(menu.itemTitles)")
+            }
+            print("PASS inline rooms=\(count) dark=\(dark) active=\(NSApp.isActive) keychain=\(Keychain.systemOperationCount)")
+        }
         if let settings {
             let slots = tree(host).compactMap { $0 as? HotKeyRecorderField }
             try require(measurements["resetEnabled"] == nil && measurements["resetDisabled"] == nil,

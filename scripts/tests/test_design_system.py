@@ -100,7 +100,7 @@ class DesignSystemTokenTests(unittest.TestCase):
         source = scripts.parent / "App/Sources"
         pages = source / "Settings/Pages/Extensions"
         for file, row in (("CommandsAndAliasesTable", "LauncherCatalogRow"),
-                          ("WindowRoomsSubpage", "WindowRoomSettingsRow")):
+                          ("WindowRoomsSection", "WindowRoomSettingsRow")):
             text = rules._swift_code((pages / (file + ".swift")).read_text())
             body = text.split("struct " + row, 1)[1].split("\n}", 1)[0]
             self.assertIn("DSCell(title:", body)
@@ -119,13 +119,16 @@ class DesignSystemTokenTests(unittest.TestCase):
         self.assertIn(".grayscale(", table)
         pages = source / "Settings/Pages"
         for name in ("Shortcuts/ShortcutsSettingsView", "Extensions/CommandsAndAliasesTable",
-                     "Extensions/WindowManagementSettingsView", "Extensions/WindowRoomsSubpage",
+                     "Extensions/WindowManagementSettingsView", "Extensions/WindowRoomsSection",
                      "Extensions/ContactsExtensionSettingsView", "DataAndMCP/ExternalMCPToolsSection"):
             with self.subTest(name=name):
                 self.assertIn(".dsCommandAppearance(enabled:", (pages / (name + ".swift")).read_text())
-        rooms = (pages / "Extensions/WindowRoomsSubpage.swift").read_text()
+        rooms = (pages / "Extensions/WindowRoomsSection.swift").read_text()
         self.assertIn("SettingsRowActions(items: menuItems", rooms)
         self.assertNotIn("DSCheckbox(", rooms)
+        self.assertIn("ForEach(app.preferences.windowRooms)", rooms)
+        self.assertNotIn("DSNavigationCell(", rooms)
+        self.assertNotIn("LauncherCatalogEmpty(", rooms)
 
     def test_minimum_text_size(self):
         for directory in ("DesignSystem/Tokens", "DesignSystem/Components", "Settings/Pages/Shortcuts", "Settings/Chrome"):

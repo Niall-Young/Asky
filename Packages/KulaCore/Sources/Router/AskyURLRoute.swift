@@ -37,7 +37,7 @@ public enum AskyURLSettingsTab: String, CaseIterable, Sendable, Equatable {
         case "contacts": self = .contacts
         case "snippets": self = .snippets
         case "calendar": self = .calendar
-        case "windows": self = .windows
+        case "windows", "windowrooms", "window-rooms", "windows-rooms": self = .windows
         case "calculator": self = .calculator
         case "mcp": self = .mcp
         case "usage": self = .usage

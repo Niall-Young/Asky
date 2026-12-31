@@ -1028,44 +1028,31 @@ enum SettingsInteractionRegression {
         let router = app.settingsRouter
         let inlineLists: [(SettingsTab, String)] = [
             (.search, L10n.text("包含的文件夹")), (.search, L10n.text("忽略规则")),
+            (.windows, L10n.text("新建窗口场景")),
             (.clipboard, L10n.text("添加排除应用"))
         ]
         for (page, title) in inlineLists {
             try await tab(page, app, root)
             try await wait(title) { router.extensionPath.isEmpty && element(title, root, byTitle: true) != nil }
         }
-        let routes: [(SettingsTab, String, SettingsExtensionRoute)] = [
-            (.windows, "window-management-rooms-entry", .windowRooms),
-            (.chrome, "built-in-web-search-entry", .builtInWebSearch)
-        ]
-        let controls: [SettingsExtensionRoute: String] = [
-            .windowRooms: "window-rooms-search-open",
-            .builtInWebSearch: "command-search-open"
-        ]
-        for (page, id, route) in routes {
-            try await tab(page, app, root)
-            try await click(id, root)
-            try await wait(id) { router.extensionPath == [route] }
-            try await checkSubpageHeader(root)
-            if let id = controls[route] {
-                try await checkHeader(id, root)
-            }
-            if route == .builtInWebSearch {
-                try await click("command-search-open", root)
-                try await type("GitHub", placeholder: L10n.text("搜索指令或名称"), in: root)
-                try await wait("GitHub filter") {
-                    let visible = views(NSTextField.self, root).filter { !$0.visibleRect.isEmpty }.map(\.stringValue)
-                    return visible.contains(app.commandKeyword("gh")) && !visible.contains(app.commandKeyword("go"))
-                }
-                try await click("command-search-clear", root)
-                try await wait("restored web commands") {
-                    views(NSTextField.self, root).contains { $0.stringValue == app.commandKeyword("go") && !$0.visibleRect.isEmpty }
-                }
-            }
-            try await click("settings-subpage-back", root)
-            try await wait("pop " + id) { router.extensionPath.isEmpty }
-            print("SUBPAGE \(id)")
+        try await tab(.chrome, app, root)
+        try await click("built-in-web-search-entry", root)
+        try await wait("built-in-web-search-entry") { router.extensionPath == [.builtInWebSearch] }
+        try await checkSubpageHeader(root)
+        try await checkHeader("command-search-open", root)
+        try await click("command-search-open", root)
+        try await type("GitHub", placeholder: L10n.text("搜索指令或名称"), in: root)
+        try await wait("GitHub filter") {
+            let visible = views(NSTextField.self, root).filter { !$0.visibleRect.isEmpty }.map(\.stringValue)
+            return visible.contains(app.commandKeyword("gh")) && !visible.contains(app.commandKeyword("go"))
         }
+        try await click("command-search-clear", root)
+        try await wait("restored web commands") {
+            views(NSTextField.self, root).contains { $0.stringValue == app.commandKeyword("go") && !$0.visibleRect.isEmpty }
+        }
+        try await click("settings-subpage-back", root)
+        try await wait("pop built-in-web-search-entry") { router.extensionPath.isEmpty }
+        print("SUBPAGE built-in-web-search-entry")
         try await tab(.systemActions, app, root)
         try await wait("inline menu bar selection") {
             element("reorder-add-" + L10n.text("菜单栏开关项", table: .systemActions), root) != nil && router.extensionPath.isEmpty

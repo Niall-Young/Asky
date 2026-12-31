@@ -4,77 +4,26 @@ import SwiftUI
 import Theme
 import ToolService
 
-struct WindowRoomsSubpage: View {
-    @Bindable var app: AppModel
-    let onBack: () -> Void
-    @State private var query = ""
-    @State private var creating = false
-
-    var body: some View {
-        SettingsPageScaffold(
-            search: .init(query: $query, prompt: L10n.text("搜索场景或应用", table: .windowManagement),
-                          identifier: "window-rooms-search"),
-            iconAction: SettingsPageIconAction(image: Image(mingCute: "plus"),
-                title: L10n.text("手动创建", table: .windowManagement),
-                identifier: "window-rooms-manual-add-button",
-                isDisabled: !app.preferences.windowManagementEnabled) { creating = true }) {
-            SettingsSubpageHeader(title: L10n.text("多窗口场景"), onBack: onBack)
-        } content: {
-            ScrollViewReader { proxy in
-                SettingsPageScrollView {
-                    WindowRoomsSection(app: app, query: $query, creating: $creating)
-                        .frame(maxWidth: DSSizing.readingWidth).frame(maxWidth: .infinity)
-                        .environment(\.settingsScrollProxy, proxy)
-                }
-            }
-        }
-        .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
-    }
-}
-
 struct WindowRoomsSection: View {
     @Bindable var app: AppModel
-    @Binding var query: String
-    var inline = false
-    var creating: Binding<Bool> = .constant(false)
     @State private var restoring: UUID?
     @State private var draft: WindowRoomCaptureForm?
     @Environment(\.colorScheme) private var scheme
     private var enabled: Bool { app.preferences.windowManagementEnabled }
 
-    private var filteredRooms: [WindowRoom] {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty else { return app.preferences.windowRooms }
-        return app.preferences.windowRooms.filter { room in
-            room.name.localizedStandardContains(term)
-                || room.keyword?.localizedStandardContains(term) == true
-                || room.hotKey?.label.localizedStandardContains(term) == true
-                || PinyinMatcher.matches(term, in: room.name)
-                || room.uniqueApplicationNames.contains { $0.localizedStandardContains(term) }
-        }
-    }
-
     var body: some View {
-        let rooms = filteredRooms
-        DSFormCardBlock(heading: inline ? L10n.text("多窗口场景") : nil) {
-            if inline {
-                DSAddActionCell(title: L10n.text("新建窗口场景")) {
-                    draft = WindowRoomCaptureForm(app: app, captureOnOpen: false)
-                }
+        DSFormCardBlock(heading: L10n.text("多窗口场景")) {
+            DSAddActionCell(title: L10n.text("新建窗口场景")) {
+                draft = WindowRoomCaptureForm(app: app, captureOnOpen: false)
             }
-            if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                DSAddActionCell(title: L10n.text("从当前窗口创建", table: .windowManagement),
-                                icon: "layout_4_line") {
-                    draft = WindowRoomCaptureForm(app: app)
-                }.accessibilityIdentifier("window-rooms-capture-button")
-                    .commandLinkMenu(app, .command, "window-room-capture")
+            .settingsHighlightTarget("windows-rooms", router: app.settingsRouter)
+            DSAddActionCell(title: L10n.text("从当前窗口创建", table: .windowManagement), icon: "layout_4_line") {
+                draft = WindowRoomCaptureForm(app: app)
             }
-            if rooms.isEmpty && !inline {
-                LauncherCatalogEmpty(message: app.preferences.windowRooms.isEmpty
-                    ? L10n.text("暂无场景", table: .windowManagement) : L10n.text("没有匹配的内容"))
-            }
+            .accessibilityIdentifier("window-rooms-capture-button")
+            .commandLinkMenu(app, .command, "window-room-capture")
             let width = app.preferences.windowCommandColumnWidth
-            ForEach(rooms) { room in
+            ForEach(app.preferences.windowRooms) { room in
                 WindowRoomSettingsRow(
                     app: app, room: room, enabled: enabled, shortcutWidth: width, restoring: restoring,
                     onRestore: { Task { await restoreRoomFromSettings(room) } },
@@ -84,20 +33,8 @@ struct WindowRoomsSection: View {
                 .commandLinkMenu(app, .windowRoom, room.id.uuidString)
                 .settingsHighlightTarget("window-room-\(room.id.uuidString)", router: app.settingsRouter)
             }
-            if inline {
-                DSNavigationCell(title: L10n.text("搜索场景或应用", table: .windowManagement),
-                                 detail: L10n.format("%d 项", rooms.count)) {
-                    app.settingsRouter.extensionPath.append(.windowRooms)
-                }.accessibilityIdentifier("window-management-rooms-entry")
-            }
         }
         .disabled(!enabled)
-        .onChange(of: creating.wrappedValue) { _, create in
-            if create {
-                creating.wrappedValue = false
-                draft = WindowRoomCaptureForm(app: app, captureOnOpen: false)
-            }
-        }
         .settingsDialog(isPresented: draft != nil) {
             if let draft {
                 WindowRoomEditorDialog(app: app, form: draft, onSave: save, close: { self.draft = nil })
@@ -109,7 +46,6 @@ struct WindowRoomsSection: View {
     private func save(_ room: WindowRoom) {
         app.preferences.upsertWindowRoom(room)
         draft = nil
-        query = ""
         app.settingsToast.showSuccess(
             String(format: NSLocalizedString("已保存场景「%@」", comment: ""), room.name)
         )
@@ -192,12 +128,31 @@ struct WindowRoomSettingsRow: View {
         .focused($focused)
     }
 
+    private func duplicate() {
+        guard var copy = app.preferences.windowRoom(id: room.id) else { return }
+        let base = L10n.format("%@ 的副本", table: .windowManagement, copy.name)
+        let names = Set(app.preferences.windowRooms.map(\.name))
+        copy.name = base
+        var suffix = 2
+        while names.contains(copy.name) {
+            copy.name = "\(base) \(suffix)"
+            suffix += 1
+        }
+        copy.id = UUID()
+        for index in copy.items.indices { copy.items[index].id = UUID() }
+        copy.keyword = nil
+        copy.hotKey = nil
+        app.preferences.upsertWindowRoom(copy)
+        app.settingsRouter.triggerHighlight("window-room-\(copy.id.uuidString)")
+    }
+
     var menuItems: [SettingsMoreMenuItem] {
         let title = room.isEnabled ? L10n.text("停用", table: .launcher) : L10n.text("启用")
         return [
             .action(L10n.text("恢复"), icon: "arrow.counterclockwise",
                     disabled: restoring != nil || !enabled || !room.isEnabled || room.items.isEmpty, onRestore),
             .action(L10n.text("编辑"), icon: "edit-3", onEdit),
+            .action(L10n.text("复制"), icon: "copy", duplicate),
             .action(title, icon: room.isEnabled ? "eye.slash" : "eye") {
                 guard let index = app.preferences.windowRooms.firstIndex(where: { $0.id == room.id }) else { return }
                 let current = app.preferences.windowRooms[index]
