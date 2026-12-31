@@ -28,6 +28,7 @@ final class ScreenshotCoordinator {
     let app: AppModel
     let agentWindow: AgentWindowController
     private let clipboard: ClipboardMonitor
+    let pinPasteboard: NSPasteboard
     private let hideLauncher: () -> Void
     var agentSelection: AgentCaptureSelection?
     var screenBusy: Bool {
@@ -63,6 +64,7 @@ final class ScreenshotCoordinator {
         app: AppModel,
         agentWindow: AgentWindowController,
         clipboard: ClipboardMonitor? = nil,
+        pinPasteboard: NSPasteboard = .general,
         checkScreenRecordingPermission: (@MainActor () async -> Bool)? = nil,
         captureDisplays: (@MainActor (Bool, Set<CGWindowID>) async throws -> [CapturedDisplayFrame])? = nil,
         resolveTargetExternalApp: (@MainActor (pid_t?) -> NSRunningApplication?)? = nil,
@@ -75,6 +77,7 @@ final class ScreenshotCoordinator {
         self.app = app
         self.agentWindow = agentWindow
         self.clipboard = clipboard ?? ClipboardMonitor(app: app)
+        self.pinPasteboard = pinPasteboard
         self.checkScreenRecordingPermission = checkScreenRecordingPermission
         self.captureDisplays = captureDisplays
         self.resolveTargetExternalApp = resolveTargetExternalApp
@@ -224,7 +227,9 @@ final class ScreenshotCoordinator {
                 try? await Task.sleep(for: .milliseconds(160))
             }
             guard !Task.isCancelled, self.overlayLaunchGeneration == generation else { return .cancelled }
-            guard await self.ensureScreenRecordingPermission() else { return .permissionDenied("screenRecording") }
+            if command != .pinFromClipboard {
+                guard await self.ensureScreenRecordingPermission() else { return .permissionDenied("screenRecording") }
+            }
             guard !Task.isCancelled, self.overlayLaunchGeneration == generation else { return .cancelled }
 
             guard self.app.preferences.screenshotEnabled else { return .featureDisabled(.screenshot) }
@@ -236,6 +241,8 @@ final class ScreenshotCoordinator {
                 await self.startSelectionOverlay(mode: .standard, generation: generation)
             case .ocr:
                 await self.startSelectionOverlay(mode: .ocrOnly, generation: generation)
+            case .pinFromClipboard:
+                return await self.pinClipboardImage()
             case .pin:
                 await self.startSelectionOverlay(mode: .pinOnly, generation: generation)
             case .fullScreen:
@@ -698,7 +705,7 @@ final class ScreenshotCoordinator {
     }
 
     private func readImageFromPasteboard() -> (image: CGImage, scale: CGFloat)? {
-        guard let image = NSImage(pasteboard: .general),
+        guard let image = NSImage(pasteboard: pinPasteboard),
               image.size.width > 0, image.size.height > 0,
               image.size.width.isFinite, image.size.height.isFinite,
               let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),

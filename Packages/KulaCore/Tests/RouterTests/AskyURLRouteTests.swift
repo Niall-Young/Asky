@@ -8,6 +8,12 @@ import Testing
         return AskyURLRoute.parse(url, terminalKeyword: terminalKeyword)
     }
 
+    @Test func pinFromClipboardRequiresScreenshotAndClipboardAccess() throws {
+        let route = try parse("asky://command/screenshotPinFromClipboard").get()
+        #expect(route.feature == .screenshot)
+        #expect(route.targetSource == .clipboard)
+    }
+
     // MARK: - Valid routes
 
     @Test func noteLinksAcceptOnlyLocalIdentifiers() throws {

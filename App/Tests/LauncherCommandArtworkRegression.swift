@@ -45,7 +45,9 @@ enum LauncherCommandArtworkRegression {
             names.insert(name)
         }
         // The two display-move commands reuse tiling artwork.
-        precondition(names.count == kinds.count - 2)
+        precondition(names.count == 153 && names.count == kinds.count - 2)
+        precondition(names.contains("Launcher-screenshotPinFromClipboard"))
+        precondition(ScreenshotCommand.allCommandIDs.count == 7)
         precondition(Kind.searchCommand("newChat").assetName == "Launcher-newChat")
         precondition(Kind.searchCommand("ai").assetName == "Launcher-ai")
         precondition(Kind.searchCommand("ai") == .ai)

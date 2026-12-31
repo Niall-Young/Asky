@@ -1620,7 +1620,7 @@ enum LauncherWindowRegression {
             previewRenderer.scale = CGFloat(scale)
             try require(previewRenderer.cgImage != nil, "PreviewActionBar must render at \(scale)x")
 
-            for kind in [ClipboardHistoryAction.preview, .copy, .revealInFinder, .pasteImage(.png), .pasteImage(.tiff),
+            for kind in [ClipboardHistoryAction.preview, .copy, .pinImage, .revealInFinder, .pasteImage(.png), .pasteImage(.tiff),
                          .copyColor(.hex), .copyColor(.rgba), .pasteKeepingOpen, .pastePlainText, .askAI, .delete, .clearAll] {
                 let iconRenderer = ImageRenderer(
                     content: LauncherActionIconView(icon: kind.actionIcon(destinationIcon: NSApp.applicationIconImage), size: 18)

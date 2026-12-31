@@ -53,7 +53,7 @@ Asky 支持 Codex、Claude Code、Cursor、OpenCode 2 和 Antigravity（`agy`）
 
 - **[记事本](docs/notepad.md)**：按 `⌥N` 呼出实时 Markdown 浮窗，支持代码高亮、任务列表、插图与全文检索。
 - **[文本片段](docs/snippets.md)**：富文本模板编辑器，支持标签筛选、动态占位符与全局别名自动展开。
-- **剪贴板历史**：本机保存文本、图片与文件，离线 OCR 让你凭截图文字找回原图，并按 PNG 或 TIFF 粘贴。
+- **剪贴板历史**：本机保存文本、图片与文件。通过离线 OCR 找回截图，按 PNG 或 TIFF 粘贴，或在「更多」中选择「贴图」置顶原图。
 - **截图与「截图问 AI」**：冻结多屏、窗口吸附与像素取色；支持长截图（`capl`）、贴图置顶（`capp`）、离线取字（`capo`）、标注美化，以及 `capa` 直接截窗带入 AI 对话。
 - **日历、窗口、系统与浏览器**：查看日程与会议倒计时；分屏与一键恢复窗口场景（Window Room）；原生液态玻璃菜单栏系统控制；免扩展本机只读搜索 Chrome、Safari、Dia 与 ego(lite) 的标签页、书签和近 90 天历史。
 
@@ -116,7 +116,7 @@ brew install --cask niall-young/asky/asky
 | 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索 |
 | 文本片段 | `sn` 搜索，`snc` 新建，`snm` 管理 |
 | 快速链接 | `ql` 搜索，`qlc` 新建 |
-| 截图工具 | `cap` 区域/窗口（放大镜按 `C` 取色），`capl` 长图，`capf` 全屏，`capo` 取字，`capp` 贴图（滚轮缩放、`⌥`+滚轮调透明），`capa` 截图问 AI |
+| 截图工具 | `cap` 区域/窗口（放大镜按 `C` 取色），`capl` 长图，`capf` 全屏，`capo` 取字，`capp` 贴图（滚轮缩放、`⌥`+滚轮调透明），`capcb` 从剪贴板贴图，`capa` 截图问 AI |
 | 日历与联系人 | `cal` 日程，`cals` 搜索，`caln` 新建；`contact` 搜索，`newcontact` 新建 |
 | 窗口管理 | `⌃⇧W` 或 `sw` 搜索窗口，`wm` 分屏与场景 |
 | 系统与浏览器 | `sa` 系统动作，`ss` 系统设置；`bm` 书签，`st` 标签页，`hy` 历史 |
@@ -213,7 +213,7 @@ Drop in screenshots or PDFs, or link the active window. Antigravity currently ac
 
 - **[Notepad](docs/notepad.md)**: Press `⌥N` for a floating live Markdown editor with syntax highlighting, task lists, embedded images, and full-text search.
 - **[Snippets](docs/snippets.md)**: Rich-text template editor with tag filtering, dynamic placeholders, and global alias expansion.
-- **Clipboard history**: Stores text, images, and files locally; find screenshots by text inside them via offline OCR and paste as PNG or TIFF.
+- **Clipboard history**: Store text, images, and files locally. Find screenshots with offline OCR, paste as PNG or TIFF, or choose More → Pin Image to keep the original on top.
 - **Screenshots & Ask AI**: Freeze all displays, snap to windows, and pick pixel colors; supports scrolling capture (`capl`), pinned overlays (`capp`), offline OCR (`capo`), annotations/backgrounds, and `capa` to send the active window straight into AI chat.
 - **Calendar, windows, system & browsers**: View upcoming events and meeting countdowns; tile windows and restore Window Rooms; control system actions from a native Liquid Glass menu bar panel; search Chrome, Safari, Dia, and ego(lite) tabs, bookmarks, and 90-day history locally with no extensions.
 
@@ -276,7 +276,7 @@ In the room editor in Settings or `wm`, choose **Add** to search by app name or 
 | Notepad | `⌥N` or `note` open, `nc` create, `ns` search |
 | Snippets | `sn` search, `snc` create, `snm` manage |
 | Quicklinks | `ql` search, `qlc` create |
-| Screenshots | `cap` region/window (`C` with loupe to pick color), `capl` scrolling, `capf` full screen, `capo` OCR, `capp` pin (scroll/pinch zoom, `⌥`+scroll opacity), `capa` ask AI |
+| Screenshots | `cap` region/window (`C` with loupe to pick color), `capl` scrolling, `capf` full screen, `capo` OCR, `capp` pin (scroll/pinch zoom, `⌥`+scroll opacity), `capcb` Pin from Clipboard, `capa` ask AI |
 | Calendar & Contacts | `cal` agenda, `cals` search, `caln` create; `contact` search, `newcontact` create |
 | Windows | `⌃⇧W` or `sw` search windows, `wm` tiling and Window Rooms |
 | System & Browsers | `sa` actions, `ss` settings; `bm` bookmarks, `st` tabs, `hy` history |

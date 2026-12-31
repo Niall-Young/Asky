@@ -63,6 +63,7 @@
     "line-squiggle": "custom/line-squiggle",
     "stop.fill": "filled/stop",
     "photo": "pic",
+    "image-plus": "custom/image-plus",
     "text.document": "document_2",
     "doc": "file",
     "doc.on.clipboard": "clipboard",
@@ -203,6 +204,7 @@
   "customIcons": {
     "mosaic": "App/Artwork/mosaic.svg",
     "focus": "App/Artwork/focus.svg",
+    "image-plus": "App/Artwork/image-plus.svg",
     "image-upscale": "App/Artwork/image-upscale.svg",
     "scan-text": "App/Artwork/scan-text.svg",
     "line-squiggle": "App/Artwork/line-squiggle.svg",

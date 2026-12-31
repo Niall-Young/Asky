@@ -424,6 +424,18 @@ public enum ClipboardAccess {
                         concealed: concealed, restoredFromHistory: restoredFromHistory)
     }
 
+    /// Pin one image without materializing text or mistaking Finder's file icon for the image.
+    public static func pinImageData(from board: NSPasteboard) async -> Data? {
+        guard let gate = gate(from: board), !gate.concealed else { return nil }
+        let urls = fileURLs(from: board)
+        guard board.changeCount == gate.changeCount else { return nil }
+        if urls.isEmpty { return currentImageData(matching: gate.changeCount, from: board) }
+        guard urls.count == 1, let url = urls.first, url.host == nil || url.host == "" || url.host == "localhost" else {
+            return nil
+        }
+        return await readImageFile(from: urls)
+    }
+
     /// Only materialize bitmap representations of the approved change, never file URLs or text.
     public static func currentImageData(matching revision: Int, from pasteboard: NSPasteboard = .general) -> Data? {
         guard let gate = gate(from: pasteboard), !gate.concealed, gate.changeCount == revision,

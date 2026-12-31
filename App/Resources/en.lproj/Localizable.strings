@@ -1481,6 +1481,8 @@
 "滚动截长图" = "Scrolling Screenshot";
 "截图取字" = "Screenshot OCR";
 "贴图" = "Pin Image";
+"从剪贴板贴图" = "Pin from Clipboard";
+"剪贴板中没有可用的图片" = "No image on the clipboard";
 "截图问 AI" = "Capture to Ask AI";
 "10 秒" = "10 seconds";
 "3 秒" = "3 seconds";

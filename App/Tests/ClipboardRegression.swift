@@ -2123,8 +2123,9 @@ enum ClipboardRegression {
         precondition(controller.actionKinds == colorActions,
                      "colors add a copy action per color format: \(controller.actionKinds)")
         reset(3)
-        precondition(controller.actionKinds == [.preview, .copy, .askAI, .delete, .clearAll],
-                     "image paste formats require a paste target")
+        precondition(controller.actionKinds == [.preview, .copy, .pinImage, .askAI, .delete, .clearAll],
+                     "pinning a history image does not require a paste target")
+        precondition(ClipboardHistoryAction.pinImage.actionIcon(destinationIcon: nil) == .glyph("image-plus"))
         let destination = NSImage(size: NSSize(width: 16, height: 16))
         for format in ClipboardImageFormat.allCases {
             let action = ClipboardHistoryAction.pasteImage(format)

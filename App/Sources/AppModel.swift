@@ -941,6 +941,7 @@ final class AppModel {
         ("screenshotScroll", "滚动截长图", "capl"),
         ("screenshotOCR", "截图取字", "capo"),
         ("screenshotPin", "贴图", "capp"),
+        ("screenshotPinFromClipboard", "从剪贴板贴图", "capcb"),
         ("screenshotAskAI", "截图问 AI", "capa"),
         ("windowPreviousDisplay", "切换到上一块屏幕", "prev"),
         ("windowNextDisplay", "切换到下一块屏幕", "next"),

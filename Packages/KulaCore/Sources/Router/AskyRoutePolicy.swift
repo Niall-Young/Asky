@@ -54,7 +54,7 @@ extension AskyURLRoute {
             case "quickLinks", "quicklink-create": .quicklinks
             case "shortcuts": .shortcuts
             case "newChat": .conversations
-            case "clipboard": .clipboard
+            case "clipboard", "screenshotPinFromClipboard": .clipboard
             default: nil
             }
         default: return nil

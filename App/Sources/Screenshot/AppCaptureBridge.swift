@@ -110,6 +110,40 @@ extension ScreenshotCoordinator: DesktopCaptureHost {
 
     func recognize(_ image: CaptureImage) async -> String? { await OCRHelperClient.recognizeImage(image.data) }
 
+    /// History pins always resolve the selected original, even if the pasteboard has since changed.
+    @discardableResult
+    func pinClipboardImage(historyID: String? = nil) async -> OpenRouteOutcome {
+        guard app.preferences.screenshotEnabled else { return .featureDisabled(.screenshot) }
+        let data: Data?
+        if let historyID {
+            data = try? await historyImage(itemRef: historyID)?.data
+        } else {
+            data = await ClipboardAccess.pinImageData(from: pinPasteboard)
+        }
+        let image = try? await captureWork { () -> CGImage? in
+            guard let data else { return nil }
+            let checked = try checkedImage(data)
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: max(checked.width, checked.height),
+                kCGImageSourceShouldCacheImmediately: true,
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }
+        guard !Task.isCancelled, app.preferences.screenshotEnabled,
+              historyID != nil || app.isSearchCommandEnabled(ScreenshotCommand.pinFromClipboard.rawValue) else { return .cancelled }
+        guard let image else {
+            let message = historyID == nil ? L10n.text("剪贴板中没有可用的图片") : L10n.text("原始图片已不可用")
+            WindowRoomHUD.shared.show(message, kind: .warning)
+            return .notFound
+        }
+        guard let task = pinManager.pin(image: image) else { return .cancelled }
+        let visible = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        return visible ? .opened : .cancelled
+    }
+
     func pin(_ image: CaptureImage) async -> Bool {
         guard let decoded = try? await captureWork({
             CGImageSourceCreateWithData(image.data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
