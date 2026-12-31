@@ -7,14 +7,15 @@ struct ScreenshotBarMetrics {
     let radius: CGFloat
     let inset: CGFloat
     let button: CGFloat
+    let icon: CGFloat
     var height: CGFloat { button + 2 * inset }
     var buttonRadius: CGFloat { DSRadius.concentric(outer: radius, inset: inset) }
     var shape: RoundedRectangle { DSRadius.shape(radius) }
     var buttonShape: RoundedRectangle { DSRadius.shape(buttonRadius) }
 
-    static let toolbar = Self(radius: DSRadius.xl, inset: DSSpacing.accessoryGap, button: DSSizing.headerButton)
-    static let inspector = Self(radius: DSRadius.xl, inset: DSSpacing.accessoryGap, button: DSSizing.iconButtonSize)
-    static let hoverBar = Self(radius: DSRadius.xl, inset: DSSpacing.xs, button: DSSizing.segmentHeight)
+    static let toolbar = Self(radius: DSRadius.xl, inset: DSSpacing.accessoryGap, button: DSSizing.headerButton, icon: 18)
+    static let inspector = Self(radius: DSRadius.xl, inset: DSSpacing.accessoryGap, button: DSSizing.iconButtonSize, icon: DSSizing.glyph)
+    static let hoverBar = Self(radius: DSRadius.xl, inset: DSSpacing.xs, button: DSSizing.segmentHeight, icon: DSSizing.cellIconSize)
 }
 
 extension ScreenshotAnnotationTool {
@@ -209,14 +210,14 @@ struct ScreenshotAnnotationToolbar: View {
                 .disabled(!session.document.canRedo)
 
             ScreenshotToolbarDivider()
-            if let onScroll {
-                ScreenshotToolbarIconButton(symbol: "scroll-capture", tooltip: L10n.text("滚动截长图"), action: onScroll)
-            }
             if let onBeautify {
                 ScreenshotToolbarIconButton(symbol: "magic-3", tooltip: L10n.text("美化"), selected: isBeautifyActive, action: onBeautify)
             }
             ScreenshotToolbarIconButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), selected: isOCRActive, action: onOCR)
             ScreenshotToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), shortcut: "P", action: onPin)
+            if let onScroll {
+                ScreenshotToolbarIconButton(symbol: "scroll-capture", tooltip: L10n.text("滚动截长图"), action: onScroll)
+            }
             ScreenshotToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
 
             ScreenshotToolbarDivider()
@@ -265,7 +266,7 @@ struct ScreenshotToolbarIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(mingCute: symbol, size: metrics.button == DSSizing.iconButtonSize ? DSSizing.glyph : DSSizing.cellIconSize)
+            Image(mingCute: symbol, size: metrics.icon)
                 .foregroundStyle(!enabled ? DSColor.Icon.disabled : isPrimary ? DSColor.Text.inverse : DSColor.Icon.primary)
                 .frame(width: metrics.button, height: metrics.button)
                 .background(fill, in: metrics.buttonShape)
@@ -275,6 +276,7 @@ struct ScreenshotToolbarIconButton: View {
         .buttonStyle(.pressScale)
         .onHover { hovered = $0 }
         .accessibilityLabel(Text(verbatim: tooltip))
+        .dsActionProbe(tooltip, action: action)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .screenshotTooltip(tooltip, shortcut: shortcut)
     }

@@ -42,6 +42,7 @@ private enum ScreenshotAnnotationRegression {
         checkPinBorderAndExternalHUD(offscreen: offscreen)
         try await checkOutputStore()
         checkFloatingSurfaceLegacyFallback()
+        try await checkToolbarActions()
         checkToolbarCursor()
         checkInspectorHeight()
         checkBeautifyPreview()
@@ -1035,13 +1036,25 @@ private enum ScreenshotAnnotationRegression {
                 panel.contentView = host
                 for _ in 0..<20 {
                     host.layoutSubtreeIfNeeded()
-                    if probe.frames["9:16"] != nil { break }
+                    if probe.frames["9:16"] != nil && probe.frames[ScreenshotBeautifyPosition.bottomRight.title] != nil { break }
                     try await Task.sleep(for: .milliseconds(15))
                 }
                 let names = ScreenshotCanvasAspectRatio.allCases.map { $0 == .auto ? L10n.text("自动") : $0.rawValue }
                 let frames = names.compactMap { probe.frames[$0] }
                 precondition(frames.count == names.count && frames.allSatisfy { $0.height == 28 })
                 precondition(abs(frames.first!.minX - 16) <= 0.5 && abs(frames.last!.maxX - rect.width + 16) <= 0.5)
+                let positions = ScreenshotBeautifyPosition.allCases
+                let cells = positions.compactMap { probe.frames[$0.title] }
+                precondition(cells.count == 9)
+                for (index, cell) in cells.enumerated() {
+                    precondition(cell.size == CGSize(width: 24, height: 24))
+                    precondition(cell.midX == cells[0].midX + CGFloat(index % 3) * 26)
+                    precondition(cell.midY == cells[0].midY + CGFloat(index / 3) * 26)
+                }
+                for position in positions {
+                    probe.actions[position.title]?()
+                    precondition(beauty.settings.position == position)
+                }
                 for ratio in ScreenshotCanvasAspectRatio.allCases {
                     probe.actions[ratio == .auto ? L10n.text("自动") : ratio.rawValue]?()
                     precondition(beauty.settings.aspectRatio == ratio)
@@ -1050,7 +1063,7 @@ private enum ScreenshotAnnotationRegression {
                 beauty.close()
             }
         }
-        print("PASS beautify 16 pt insets and all aspect ratios in both appearances with glass on/off")
+        print("PASS beautify 16 pt insets, 3×3 alignment controls and all aspect ratios in both appearances with glass on/off")
     }
 
     private static func checkBeautifyPreview() {
@@ -1293,6 +1306,61 @@ private enum ScreenshotAnnotationRegression {
             }
         }
         print("PASS screenshot floating surfaces keep frosted backdrop when Liquid Glass is OFF")
+    }
+
+    private static func checkToolbarActions() async throws {
+        let metrics = ScreenshotBarMetrics.toolbar
+        precondition(metrics.icon == 18 && metrics.button == 32 && metrics.height == 44)
+        for showScroll in [true, false] {
+            let probe = DSActionProbe()
+            let session = ScreenshotAnnotationSession(document: .init())
+            var invoked: [String] = []
+            let scroll: (() -> Void)? = showScroll ? { invoked.append("scroll") } : nil
+            let toolbar = ScreenshotAnnotationToolbar(
+                session: session, onScroll: scroll, onBeautify: {}, onOCR: {},
+                onPin: { invoked.append("pin") }, onAskAI: {}, onSave: {}, onCancel: {}, onCopy: {}
+            )
+            let host = NSHostingView(rootView: toolbar.fixedSize().background(DSColor.Background.canvas)
+                .environment(\.dsActionProbe, probe))
+            let panel = HiddenPanel(contentRect: CGRect(origin: .zero, size: host.fittingSize),
+                                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+            panel.contentView = host
+            let pinTitle = L10n.text("贴图置顶")
+            let scrollTitle = L10n.text("滚动截长图")
+            let titles = [L10n.text("美化"), L10n.text("提取文字"), pinTitle]
+                + (showScroll ? [scrollTitle] : []) + [L10n.text("问 Asky")]
+            for _ in 0..<20 {
+                host.layoutSubtreeIfNeeded()
+                if titles.allSatisfy({ probe.frames[$0] != nil }) { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            // Some unordered panels omit SwiftUI accessibility children. Always check the
+            // actual button frames and actions keyed by their accessibility labels as well.
+            func actionLabels(_ element: NSAccessibilityProtocol) -> [String] {
+                if element.accessibilityRole() == .button {
+                    return [element.accessibilityLabel() ?? element.accessibilityTitle()].compactMap { $0 }
+                }
+                let children = element.accessibilityChildren() ?? []
+                return children.compactMap { $0 as? NSAccessibilityProtocol }.flatMap { actionLabels($0) }
+            }
+            let labels = actionLabels(host)
+            if !labels.isEmpty {
+                precondition(labels.filter { titles.contains($0) || $0 == scrollTitle } == titles,
+                             "Unexpected accessible toolbar order: \(labels)")
+            }
+            let frames = titles.compactMap { probe.frames[$0] }
+            precondition(host.bounds.height == 44 && frames.count == titles.count)
+            precondition(frames.allSatisfy { $0.size == CGSize(width: 32, height: 32) && $0.midY == 22 })
+            for (left, right) in zip(frames, frames.dropFirst()) {
+                precondition(right.minX - left.maxX == 2, "Toolbar order or spacing changed")
+            }
+            precondition((probe.frames[scrollTitle] != nil) == showScroll)
+            probe.actions[pinTitle]?()
+            probe.actions[scrollTitle]?()
+            precondition(invoked == (showScroll ? ["pin", "scroll"] : ["pin"]))
+            precondition(!panel.isVisible && !NSApp.isActive && Keychain.systemOperationCount == 0)
+        }
+        print("PASS screenshot toolbar 18 pt icons, 44 pt bar, 2 pt spacing and Pin/Scroll action order")
     }
 
     private static func checkToolbarCursor() {
