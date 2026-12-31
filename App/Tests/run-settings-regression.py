@@ -172,7 +172,6 @@ if test_source in ("SettingsRegression.swift", "SettingsInteractionRegression.sw
 if "--settings-interactions" in sys.argv:
     test_files += [root / "App/Tests/SelectFocusRegression.swift",
                    root / "App/Tests/SettingsDocumentationRegression.swift",
-                   root / "App/Tests/OffscreenWindowRenderer.swift",
                    root / "App/Tests/MenuMorphRegression.swift",
                    root / "App/Tests/SettingsPrecisionRegression.swift",
                    root / "App/Tests/RaycastImportRegression.swift",
