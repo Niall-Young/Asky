@@ -5,6 +5,7 @@ import DirectActions
 import LocalStore
 @testable import AgentHost
 import ToolService
+import Theme
 
 extension SettingsInteractionRegression {
     private static func onboardingLaunch(_ home: URL) async throws {
@@ -350,6 +351,12 @@ extension SettingsInteractionRegression {
         window.backgroundColor = .clear
         window.appearance = NSAppearance(named: style == "dark" ? .darkAqua : .aqua)
         defer { window.close() }
+        let previous = DSSettingsMeasurement.record
+        var scene = CGRect.zero
+        DSSettingsMeasurement.record = { role, rect in
+            if role == "onboardingScene" { scene = rect }
+        }
+        defer { DSSettingsMeasurement.record = previous }
         let host = NSHostingView(rootView: OnboardingHeroStageView(app: app, step: step))
         host.sizingOptions = []
         host.frame = frame
@@ -364,6 +371,17 @@ extension SettingsInteractionRegression {
         guard let layer = host.layer, glassSizes(layer).isEmpty else {
             throw Failure("Unexpected Liquid Glass in frosted scene \(step)")
         }
+        // Measure the actual product view in global points, before the viewport
+        // mask. A compressed layout or scale transform must fail even if it bleeds.
+        let native = step == .ai
+            ? CGSize(width: WindowMetrics.agentInitialSize.width, height: WindowMetrics.agentInitialSize.height)
+            : CGSize(width: WindowMetrics.launcherWidth, height: LauncherLayout.expandedHeight)
+        let anchor = CGPoint(x: step == .welcome ? 494 : (step == .ai ? 664 : 592), y: step == .ai ? 60 : 84)
+        guard scene.size == native, scene.origin == anchor, scene.maxX >= frame.maxX + DSRadius.window,
+              (image.colorAt(x: image.pixelsWide - 1, y: 480)?.alphaComponent ?? 0) > 0.1 else {
+            throw Failure("Expected native \(step) \(native) at \(anchor) bleeding past the right edge, got \(scene)")
+        }
+        print("PASS \(step) \(style) frame=\(scene) scale=\(scene.width / native.width) bleed=\(scene.maxX - frame.maxX)")
         if step != .ai {
             guard let field = views(CompletionTextField.self, host).first, !field.isEditable,
                   field.font?.pointSize == LauncherLayout.inputFontSize,

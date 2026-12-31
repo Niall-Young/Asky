@@ -11,26 +11,17 @@ struct OnboardingHeroStageView: View {
 
     // Keep the production view in points. Clip overflow at the viewport edge
     // without resampling text, icons or single-pixel separators.
-    private var origin: CGFloat {
+    private func leading(in viewport: CGFloat) -> CGFloat {
         switch step {
         case .welcome: 494
-        case .ai: 576
+        // The narrower chat window needs its own inset to put its trailing
+        // corner beyond the canvas while preserving the native transcript width.
+        case .ai: viewport - WindowMetrics.agentInitialSize.width + DSRadius.window
         default: 592
         }
     }
 
     private var top: CGFloat { step == .ai ? 60 : 84 }
-
-    private func width(in viewport: CGFloat) -> CGFloat {
-        switch step {
-        case .ai: WindowMetrics.agentWidth
-        case .permissions, .ready:
-            // The split panes reflow at their native point size so the trailing
-            // filter and metadata remain visible. Never scale the rendered window.
-            min(DSLauncherSizing.width, max(584, viewport - origin - 24))
-        default: DSLauncherSizing.width
-        }
-    }
 
     var body: some View {
         GeometryReader { viewport in
@@ -38,9 +29,9 @@ struct OnboardingHeroStageView: View {
             let height = step == .ai ? viewport.size.height : min(viewport.size.height, top + DSLauncherSizing.expanded)
             OnboardingScene(app: app, step: step, playing: active && !reduceMotion && current)
                 .environment(\.dsGlassOverride, false)
-                .frame(width: width(in: viewport.size.width))
+                .frame(width: step == .ai ? WindowMetrics.agentInitialSize.width : DSLauncherSizing.width)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, origin)
+                .padding(.leading, leading(in: viewport.size.width))
                 .padding(.top, top)
                 .frame(width: viewport.size.width, height: height, alignment: .topLeading)
                 .mask {
@@ -135,7 +126,7 @@ private struct OnboardingFrostedWindow: ViewModifier {
     func body(content: Content) -> some View {
         let shape = DSRadius.shape(DSRadius.window)
         let dark = scheme == .dark
-        content.background {
+        content.dsGeometrySample("onboardingScene").background {
             ZStack {
                 if opaque || contrast == .increased {
                     shape.fill(SolidWindowPalette.windowBackground(scheme))
