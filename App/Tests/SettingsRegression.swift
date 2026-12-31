@@ -5723,7 +5723,8 @@ enum SettingsRegression {
             }
         }
         func checkSearch(_ id: String, prompt: String) async throws {
-            let trailingAction = id == "shortcut-search" ? SettingsMetrics.controlHeight + DSSpacing.sm : 0
+            // Shortcuts ends in its filter. All other searchable pages end in documentation.
+            let trailingAction = SettingsMetrics.controlHeight + DSSpacing.sm
             let right = content.bounds.width - SettingsMetrics.headerEdgeInset - trailingAction
             try await waitForSearch("search button \(id)") {
                 guard let button = searchButton, button.id == id else { return false }

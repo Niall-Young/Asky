@@ -19,6 +19,10 @@ def arguments(value):
 languages = ("en", "zh-Hans", "zh-Hant", "ja", "ko", "es", "fr", "pt")
 catalogs = {}
 errors = []
+# Validate the documentation-only German supplement without treating it as a full app language.
+supplement = root / "App/Resources/SettingsDocumentation-de.strings"
+if entry.findall(supplement.read_text()) != [("查看文档教程", "Dokumentation anzeigen")]:
+    errors.append("Missing or invalid German Settings documentation label")
 for language in languages:
     catalogs[language] = {}
     paths = list((root / "App/Resources" / (language + ".lproj")).glob("*.strings"))

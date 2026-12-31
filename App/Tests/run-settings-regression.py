@@ -171,6 +171,8 @@ if test_source in ("SettingsRegression.swift", "SettingsInteractionRegression.sw
     test_files.append(root / "App/Tests/ToastActionRegression.swift")
 if "--settings-interactions" in sys.argv:
     test_files += [root / "App/Tests/SelectFocusRegression.swift",
+                   root / "App/Tests/SettingsDocumentationRegression.swift",
+                   root / "App/Tests/OffscreenWindowRenderer.swift",
                    root / "App/Tests/MenuMorphRegression.swift",
                    root / "App/Tests/SettingsPrecisionRegression.swift",
                    root / "App/Tests/RaycastImportRegression.swift",
@@ -211,6 +213,8 @@ executable = bundle / "MacOS/SettingsRegression"
 shutil.copy2(binary, executable)
 shutil.copy2(products / "Asky.app/Contents/Resources/Assets.car", bundle / "Resources/Assets.car")
 shutil.copy2(products / "Asky.app/Contents/Resources/AskyNative.icns", bundle / "Resources/AskyNative.icns")
+if "--settings-interactions" in sys.argv:
+    shutil.copy2(products / "Asky.app/Contents/Resources/SettingsDocumentation-de.strings", bundle / "Resources")
 for localization in (products / "Asky.app/Contents/Resources").glob("*.lproj"):
     shutil.copytree(localization, bundle / "Resources" / localization.name, dirs_exist_ok=True)
 with (products / "Asky.app/Contents/Info.plist").open("rb") as source_plist:
