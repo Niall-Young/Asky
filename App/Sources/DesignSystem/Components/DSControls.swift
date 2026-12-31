@@ -2,7 +2,7 @@ import SwiftUI
 
 struct DSButton: View {
     enum Style: CaseIterable {
-        case secondary, primaryAccent, destructive, iconOnly, liquidGlassCircle, dialogCancel, dialogSubmit
+        case secondary, banner, primaryAccent, destructive, iconOnly, liquidGlassCircle, dialogCancel, dialogSubmit
         case alertSecondary, alertPrimary, alertDestructive
 
         var isAlert: Bool { self == .alertSecondary || self == .alertPrimary || self == .alertDestructive }
@@ -135,10 +135,16 @@ struct DSButton: View {
                 labels.frame(width: iconOnly ? iconSize : nil, height: iconOnly ? iconSize : style.height)
                     .frame(minWidth: style.isAlert ? 0 : nil, maxWidth: style.isAlert ? .infinity : nil)
                     .dsGeometrySample("button")
-                    .background { shape.fill(fill).dsElevation(style == .dialogSubmit ? .subtle : .none) }
+                    .background {
+                        if style == .banner {
+                            shape.fill(DSColor.Surface.bannerAction)
+                        } else {
+                            shape.fill(fill).dsElevation(style == .dialogSubmit ? .subtle : .none)
+                        }
+                    }
                     .overlay {
                         if visible { DSLoadingSheen().clipShape(shape) }
-                        if !visible && hovered && enabled && (style == .primaryAccent || style == .destructive) {
+                        if !visible && hovered && enabled && (style == .primaryAccent || style == .destructive || style == .banner) {
                             shape.fill(DSColor.Interaction.hover)
                         }
                     }

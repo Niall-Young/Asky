@@ -113,7 +113,7 @@ extension LocalShortcutsRegression {
             }
             let button = width("一键应用", .button) + 2 * DSSpacing.buttonInset
             let copy = max(width("一键应用推荐快捷键", .bannerTitle), width("为五项常用功能设置快捷键，省去逐条录制", .caption))
-            let available = size.width - 2 * DSSpacing.lg - 3 * DSSpacing.sm - 84 - 2 * DSSpacing.md - button
+            let available = size.width - 2 * DSSpacing.lg - 3 * DSSpacing.sm - 84 - DSSpacing.md - DSSpacing.xl - button
             precondition(copy <= available, "Truncated banner for \(language): \(copy) > \(available)")
         }
         print("PASS single-line banner labels in 8 locales")
@@ -132,8 +132,11 @@ extension LocalShortcutsRegression {
             let dark = appearance == "dark"
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             var cards = [CGRect]()
+            var thumbnail = CGRect.zero, copy = CGRect.zero
             DSSettingsMeasurement.record = { role, frame in
                 if role == "card" && frame.width > 0 { cards.append(frame) }
+                if role == "shortcut-banner-thumbnail" { thumbnail = frame }
+                if role == "shortcut-banner-copy" { copy = frame }
             }
             let probe = DSActionProbe()
             let view = ShortcutsSettingsView(app: app)
@@ -156,24 +159,35 @@ extension LocalShortcutsRegression {
             precondition(probe.actions[button] == nil && probe.mounts[button] == nil)
             app.preferences = SettingsPreferences()
             try await settle()
-            func capture(_ state: String) throws {
+            func save(_ image: NSBitmapImageRep, _ state: String) throws {
                 guard let path = ProcessInfo.processInfo.environment["ASKY_SHORTCUT_IMAGES"] else { return }
-                let image = try OffscreenWindowRenderer.capture(window)
                 let url = URL(filePath: path).appending(path: "shortcuts-banner-\(state)-\(appearance)@2x.png")
                 try image.representation(using: .png, properties: [:])!.write(to: url)
             }
-            try capture("preview")
+            let preview = try OffscreenWindowRenderer.capture(window)
+            try save(preview, "preview")
             guard let banner = cards.last(where: { $0.height == 66 }),
                   let next = cards.last(where: { $0.height == 92 }) else { fatalError("Missing cards \(cards)") }
             precondition(banner.minX == 16 && size.width - banner.maxX == 16 &&
                          next.minX == banner.minX && next.maxX == banner.maxX, "\(cards)")
-            print("PASS \(appearance) banner \(banner), next \(next), delta X = 0 pt")
+            let action = probe.frames[button]!
+            precondition(thumbnail.minX - banner.minX == 8 && thumbnail.minY - banner.minY == 8 &&
+                         banner.maxY - thumbnail.maxY == 8 && copy.width > 0 && action.minX - copy.maxX >= 20)
+            // Sample inside the leading padding so translated labels cannot affect the gradient check.
+            func gray(_ y: CGFloat) -> CGFloat {
+                let pixel = preview.colorAt(x: Int((action.minX + 7) * 2), y: Int(y * 2))!.usingColorSpace(.sRGB)!
+                precondition(abs(pixel.redComponent - pixel.blueComponent) < 0.025)
+                return pixel.greenComponent
+            }
+            let top = gray(action.minY + 3), middle = gray(action.midY), bottom = gray(action.maxY - 3)
+            precondition(top < middle && middle < bottom, "Expected dark to light: \(top), \(middle), \(bottom)")
+            print("PASS \(appearance) banner delta X = 0 pt, inset 8 pt, gap \(action.minX - copy.maxX) pt, gray \(top) to \(bottom)")
             probe.actions[button]!()
             try await settle()
             precondition(RecommendedShortcuts(in: app.preferences).isApplied && app.settingsToast.current?.kind == .success)
             precondition(probe.actions[button] == nil && cards.last(where: { $0.height == 92 })?.minY == banner.minY,
                          "Applied banner should leave no gap: \(cards.suffix(6))")
-            try capture("applied")
+            try save(OffscreenWindowRenderer.capture(window), "applied")
 
             func simulateApply() async throws {
                 app.settingsToast.dismiss()

@@ -5,15 +5,16 @@ struct RecommendedShortcutsBanner: View {
     @State private var pending: RecommendedShortcuts?
 
     var body: some View {
+        let inset = DSSpacing.sm
+        let thumbnail = DSRadius.shape(DSRadius.concentric(outer: DSRadius.xl, inset: inset))
         DSFormCardBlock {
             HStack(spacing: DSSpacing.md) {
                 Image("ShortcutsPresetBanner")
                     .resizable().interpolation(.high)
                     .frame(width: 84, height: 50)
-                    .clipShape(DSRadius.shape(DSRadius.md))
-                    .overlay {
-                        DSRadius.shape(DSRadius.md).strokeBorder(DSColor.Border.default, lineWidth: DSBorderWidth.hairline)
-                    }
+                    .clipShape(thumbnail)
+                    .overlay { thumbnail.strokeBorder(DSColor.Border.default, lineWidth: DSBorderWidth.hairline) }
+                    .dsGeometrySample("shortcut-banner-thumbnail")
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: DSSpacing.cellTextGap) {
                     DSLabel(L10n.text("一键应用推荐快捷键")).dsTextStyle(.bannerTitle)
@@ -21,12 +22,14 @@ struct RecommendedShortcutsBanner: View {
                         .dsTextStyle(.caption, color: DSColor.Text.secondary)
                 }
                 .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                DSButton(title: L10n.text("一键应用")) { apply() }
+                .dsGeometrySample("shortcut-banner-copy")
+                .padding(.trailing, DSSpacing.xl - DSSpacing.md)
+                DSButton(title: L10n.text("一键应用"), style: .banner) { apply() }
                     .fixedSize().disabled(pending != nil)
                     .dsActionProbe("apply-recommended-shortcuts") { apply() }
                     .accessibilityIdentifier("apply-recommended-shortcuts")
             }
-            .padding(DSSpacing.sm)
+            .padding(inset)
             .padding(.trailing, DSSpacing.sm)
         }
         .appDialog(L10n.text("应用推荐快捷键？"), isPresented: Binding(
