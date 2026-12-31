@@ -838,6 +838,71 @@ enum NotepadRegression {
         print("Notepad block, marker, caret, decoration and hit-test pixels passed in both appearances")
     }
 
+    // Exercise the mounted NSTextView and its textDidChange delegate, including
+    // the marked-text replacement used to commit a Chinese input candidate.
+    private static func checkNumberedHeadingReturn(_ editor: NotepadTextView, model: NotepadModel) throws {
+        guard let storage = editor.textStorage, editor.delegate != nil, let container = editor.textContainer,
+              let layout = editor.layoutManager as? NotepadLayoutManager else { throw CocoaError(.coderValueNotFound) }
+        enum Input: CaseIterable { case reopened, commit, unmark }
+        let insertion = NSRange(location: NSNotFound, length: 0)
+        let title = "罚款链接罚款链接"
+        func type(_ text: String) { editor.insertText(text, replacementRange: insertion) }
+        for level in 1...6 {
+            let prefix = String(repeating: "#", count: level) + " "
+            for number in ["1.", "1. "] {
+                for split in [4, title.count] {
+                    for input in Input.allCases {
+                        let heading = prefix + number + title
+                        if input != .reopened {
+                            editor.replaceEntireDocument("")
+                            for c in prefix + number { type(String(c)) }
+                            editor.setMarkedText("fa", selectedRange: NSRange(location: 2, length: 0),
+                                                 replacementRange: insertion)
+                            try require(editor.hasMarkedText(), "Missing marked text for \(heading)")
+                            if input == .commit {
+                                type(title)
+                            } else {
+                                editor.setMarkedText(title, selectedRange: NSRange(location: title.utf16.count, length: 0),
+                                                     replacementRange: insertion)
+                                editor.unmarkText()
+                            }
+                        } else {
+                            editor.replaceEntireDocument(heading)
+                        }
+                        let offset = number.utf16.count + split
+                        if input == .reopened || split < title.count {
+                            editor.setSelectedRange(NSRange(location: offset, length: 0))
+                        }
+                        try require(!editor.hasMarkedText() && editor.markdownString == heading &&
+                                    editor.markdown.blockStyle(at: 0, in: storage).headingLevel == level,
+                                    "Lost heading before Return: \(editor.markdownString), input=\(input)")
+                        editor.insertNewline(nil)
+                        let next = offset + 1
+                        try require(editor.selectedRange() == NSRange(location: next, length: 0) &&
+                                    editor.typingAttributes[.notepadBlock] as? NotepadBlockStyle == .body &&
+                                    editor.typingAttributes[.notepadListMarker] == nil,
+                                    "Return left a list marker in \(heading), offset=\(offset), input=\(input)")
+                        if split == title.count {
+                            let caret = editor.caretRect(NSRect(x: 0, y: 0, width: 1, height: 16))
+                            try require(layout.trailingEmptyBlock == .body && editor.explicitPendingBlock == .body &&
+                                        caret.minX == editor.textContainerOrigin.x + container.lineFragmentPadding,
+                                        "Empty body after \(heading) must not draw a marker or indent the caret: \(caret)")
+                        }
+                        type("正文")
+                        try require(editor.hasPendingEdit, "Editing must reach textDidChange")
+                        editor.flushPendingEdit()
+                        let expected = prefix + number + title.prefix(split) + "\n正文" + title.dropFirst(split)
+                        try require(editor.markdownString == expected && model.draftText == expected &&
+                                    editor.markdown.blockStyle(at: next, in: storage) == .body &&
+                                    storage.attribute(.notepadListMarker, at: next, effectiveRange: nil) == nil,
+                                    "Unexpected numbering after \(heading): \(model.draftText), input=\(input)")
+                    }
+                }
+            }
+        }
+        print("Mounted H1–H6 Return passed for spaced/unspaced numbers at mid/end, loaded, IME committed and unmarked")
+    }
+
     private static func checkInsertionIndicators(root: URL) async throws {
         let model = NotepadModel(store: try LocalStore(root: root))
         _ = try model.store.createNote(content: "笔记一")
@@ -848,13 +913,12 @@ enum NotepadRegression {
                                           styleMask: NotepadPanel.windowStyle, backing: .buffered, defer: false)
         let host = NSHostingView(rootView: NotepadView(model: model, deleteNote: { _ in })
             .frame(width: size.width, height: size.height).ignoresSafeArea())
-        host.sizingOptions = []
-        host.frame = NSRect(origin: .zero, size: size)
-        panel.contentView = WindowSurface.frostedContentView(host, cornerRadius: NotepadLayout.radius)
+        FrostedWindowChrome.install(host, in: panel)
         try await Task.sleep(for: .milliseconds(160))
         guard let editor = model.editor, let layout = editor.layoutManager else {
             throw NSError(domain: "NotepadRegression", code: 7)
         }
+        try checkNumberedHeadingReturn(editor, model: model)
         let originalScheme = editor.editorScheme
         editor.replaceEntireDocument("正文\n**第二段**")
         let selection = NSRange(location: 1, length: 4)
@@ -956,21 +1020,138 @@ enum NotepadRegression {
         }
     }
 
+    // Use production window factories. Compare the actual AppKit button bounds
+    // with SwiftUI layout frames, independently of the shared token values.
+    private static func compareWindowChrome(ai: AgentWindow, notes: NotepadPanel, frames: [String: CGRect],
+                                            scheme: ColorScheme) throws -> [NSBitmapImageRep] {
+        func buttons(in view: NSView) -> [GlassPointerButton] {
+            if let button = view as? GlassPointerButton { return [button] }
+            return view.subviews.flatMap { buttons(in: $0) }
+        }
+        func bounds(of button: NSButton, in surface: NSView) -> CGRect {
+            let rect = surface.convert(button.bounds, from: button)
+            return CGRect(x: rect.minX, y: surface.isFlipped ? rect.minY : surface.bounds.maxY - rect.maxY,
+                          width: rect.width, height: rect.height)
+        }
+        guard let chat = ai.contentView as? FrostedSurfaceContainerView,
+              let pad = notes.contentView as? FrostedSurfaceContainerView,
+              let aiMenu = frames["ai-menu"], let aiActions = frames["ai-actions"],
+              let menu = frames["menu"], let actions = frames["actions"],
+              let aiIcon = frames["ai-menu-icon"], let icon = frames["icon-notepad-actions"],
+              let closeFrame = frames["notepad-close-button"] else {
+            throw NSError(domain: "NotepadRegression", code: 21,
+                          userInfo: [NSLocalizedDescriptionKey: "Missing common chrome: \(frames)"])
+        }
+        let aiButtons = buttons(in: chat).sorted { bounds(of: $0, in: chat).minX < bounds(of: $1, in: chat).minX }
+        let noteButtons = buttons(in: pad).sorted { bounds(of: $0, in: pad).minX < bounds(of: $1, in: pad).minX }
+        try require(!ai.isVisible && !notes.isVisible && !NSApp.isActive && ai.hasShadow && notes.hasShadow &&
+                    chat.bounds == pad.bounds && aiMenu == menu && aiIcon == icon &&
+                    aiActions.height == actions.height && aiActions.minY == actions.minY &&
+                    aiActions.maxX == actions.maxX && aiButtons.count == 2 && noteButtons.count == 3 &&
+                    aiActions.width / 2 == actions.width / 3 && actions.width / 3 == closeFrame.width &&
+                    (aiButtons + noteButtons).allSatisfy { $0.image?.size == icon.size && $0.isEnabled },
+                    "AI vs Notes frame mismatch: \(frames)")
+        for (surface, controls) in [(chat, aiButtons), (pad, noteButtons)] {
+            for (index, button) in controls.reversed().enumerated() {
+                let slot = closeFrame.offsetBy(dx: -CGFloat(index) * closeFrame.width, dy: 0)
+                let actual = bounds(of: button, in: surface)
+                let center = CGPoint(x: button.bounds.midX, y: button.bounds.midY)
+                let hit = surface.hitTest(button.convert(center, to: surface.superview))
+                try require(actual == slot && hit === button,
+                            "Every native toolbar button must fill its slot and respond at its center: \(actual) vs \(slot)")
+            }
+        }
+        var shots: [NSBitmapImageRep] = []
+        for surface in [chat, pad] {
+            guard let root = surface.superview, let host = surface.hostedContent,
+                  let bitmap = root.bitmapImageRepForCachingDisplay(in: root.bounds) else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            for view in [root, surface, surface.effectView, surface.washView, host] {
+                try require(view.bounds == chat.bounds && view.layer?.cornerRadius == chat.layer?.cornerRadius &&
+                            view.layer?.cornerCurve == .circular && view.layer?.masksToBounds == true && view.layer?.borderWidth == 0,
+                            "AI / Notes masks must coincide: \(view)")
+            }
+            root.cacheDisplay(in: root.bounds, to: bitmap)
+            shots.append(bitmap)
+        }
+        for rect in [menu, closeFrame] {
+            let region = rect.insetBy(dx: 5, dy: 5)
+            let ink = shots.map { inkBounds($0, in: region, scheme: scheme) }
+            try require(!ink[0].isNull && ink[0] == ink[1], "Menu / power ink mismatch at \(rect): \(ink)")
+        }
+        // Compare the silhouette in both top corners all the way through the inner rim.
+        let scale = CGFloat(shots[0].pixelsWide) / chat.bounds.width
+        for y in 0..<Int(AgentLayout.radius * scale) {
+            for x in 0..<Int(AgentLayout.headerControlInset * scale) {
+                for edge in [x, shots[0].pixelsWide - 1 - x] {
+                    let alpha = shots.map { $0.colorAt(x: edge, y: y)?.alphaComponent }
+                    try require(alpha[0] != nil && alpha[0] == alpha[1], "Mask mismatch at (\(edge), \(y)): \(alpha)")
+                }
+            }
+        }
+        print("AI vs Notes Δradius=Δheight=Δinset=0 pt, menu=\(menu), actions=\(aiActions) / \(actions), icon=\(icon.size)")
+        return shots
+    }
+
+    private static func saveChromeAudit(_ shots: [NSBitmapImageRep]) throws {
+        let args = CommandLine.arguments
+        guard let index = args.firstIndex(of: "--chrome-audit-path"), index + 1 < args.count else { return }
+        let width = shots[0].size.width
+        let height = AgentLayout.headerHeight
+        let gap = GlassWindowLayout.contentInset
+        let size = CGSize(width: 2 * width + 3 * gap, height: 2 * height + 3 * gap)
+        guard let output = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
+                                            pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                                            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                            bytesPerRow: 0, bitsPerPixel: 0) else { throw CocoaError(.coderInvalidValue) }
+        output.size = size
+        guard let context = NSGraphicsContext(bitmapImageRep: output) else { throw CocoaError(.coderInvalidValue) }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = context
+        NSColor.gray.setFill()
+        CGRect(origin: .zero, size: size).fill()
+        for (i, bitmap) in shots.enumerated() {
+            try require(bitmap.pixelsWide == Int(width * 2), "Native 2× window capture required")
+            let rect = CGRect(x: gap + CGFloat(i % 2) * (width + gap), y: i < 2 ? height + 2 * gap : gap,
+                              width: width, height: height)
+            NSGraphicsContext.saveGraphicsState()
+            rect.clip()
+            bitmap.draw(in: CGRect(x: rect.minX, y: rect.maxY - bitmap.size.height, width: width, height: bitmap.size.height))
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        guard let png = output.representation(using: .png, properties: [:]) else { throw CocoaError(.coderInvalidValue) }
+        try png.write(to: URL(fileURLWithPath: args[index + 1]))
+    }
+
     private static func checkChrome(app: AppModel) async throws {
+        var shots: [NSBitmapImageRep] = []
         let original = SurfaceCompatibility.state.liquidGlassEnabled
         defer {
-            NotepadChromeMeasurement.record = nil
+            WindowChromeMeasurement.record = nil
             SurfaceCompatibility.state.liquidGlassEnabled = original
         }
         for scheme in [ColorScheme.light, .dark] {
             for glass in [false, true] {
                 SurfaceCompatibility.state.liquidGlassEnabled = glass
                 var frames: [String: CGRect] = [:]
-                NotepadChromeMeasurement.record = { frames[$0] = $1 }
+                WindowChromeMeasurement.record = { frames[$0] = $1 }
                 let controller = NotepadWindowController(app: app)
                 defer { controller.releaseIfHidden() }
                 let panel = controller.preparePanelForTesting()
                 panel.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                let ai = AgentWindowController.makeWindow(model: DSAIConversation(.window))
+                defer { ai.close() }
+                ai.appearance = panel.appearance
+                panel.setContentSize(ai.contentLayoutRect.size)
+                for window in [ai as NSWindow, panel] {
+                    WindowSurface.reconcile(window)
+                    window.contentView?.layoutSubtreeIfNeeded()
+                }
+                try await Task.sleep(for: .milliseconds(180))
+                let pair = try compareWindowChrome(ai: ai, notes: panel, frames: frames, scheme: scheme)
+                if glass { shots += pair }
                 panel.setContentSize(glass ? panel.minSize : NotepadWindowController.defaultSize)
                 WindowSurface.reconcile(panel)
                 panel.contentView?.layoutSubtreeIfNeeded()
@@ -987,12 +1168,12 @@ enum NotepadRegression {
                 let radius = DSRadius.window
                 try require(radius == 24 && radius == AgentLayout.radius && radius == LauncherLayout.shellCornerRadius &&
                             NotepadLayout.surface.cornerSize == CGSize(width: radius, height: radius) &&
-                            NotepadLayout.surface.style == .continuous,
-                            "The SwiftUI clip and inner rim must share the continuous window radius")
+                            NotepadLayout.surface.style == .circular,
+                            "The SwiftUI clip and inner rim must share the circular window radius")
                 for layerView in [frame, surface, surface.effectView, surface.washView, host] {
                     let layer = layerView.layer
                     try require(layerView.bounds.size == bounds.size && layer?.cornerRadius == radius &&
-                                layer?.cornerCurve == .continuous && layer?.masksToBounds == true && layer?.borderWidth == 0,
+                                layer?.cornerCurve == .circular && layer?.masksToBounds == true && layer?.borderWidth == 0,
                                 "All window layers must clip to the same curve, leaving the rim to SwiftUI: \(layerView)")
                 }
                 try require(!panel.isVisible && !NSApp.isActive && panel.hasShadow && !panel.isOpaque &&
@@ -1000,12 +1181,12 @@ enum NotepadRegression {
                             "The offscreen frosted workspace must retain its backing and system shadow")
                 let height = DSSizing.floatingToolbarHeight
                 try require(menu.size == CGSize(width: height, height: height) &&
-                            menu.midX == radius && menu.midY == radius &&
-                            actions.size == CGSize(width: 3 * height, height: height) &&
-                            bounds.width - actions.maxX == menu.minX && actions.midY == radius &&
+                            menu.minX == AgentLayout.headerControlInset && menu.minY == menu.minX &&
+                            actions.size == CGSize(width: 3 * DSAISizing.headerAction, height: height) &&
+                            bounds.width - actions.maxX == menu.minX && actions.midY == menu.midY &&
                             bar.height == height && abs(bar.midX - bounds.midX) <= 0.5 &&
-                            bar.minX >= menu.minX && bounds.height - bar.midY == radius,
-                            "Non-concentric Notes chrome in \(bounds), \(scheme), glass=\(glass): \(frames)")
+                            bar.minX >= menu.minX && bounds.height - bar.maxY == AgentLayout.composerBottomPadding,
+                            "Misaligned Notes chrome in \(bounds), \(scheme), glass=\(glass): \(frames)")
                 let buttons = frames.filter { $0.key.hasPrefix("notepad-") }.map(\.value)
                 let header = buttons.filter { $0.midY == menu.midY }.sorted { $0.minX < $1.minX }
                 let footer = buttons.filter { $0.midY == bar.midY }.sorted { $0.minX < $1.minX }
@@ -1067,6 +1248,7 @@ enum NotepadRegression {
                 print("Notes chrome passed \(scheme), glass=\(glass), native=\(WindowSurface.usesNativeGlass), buttons=\(buttons.count)")
             }
         }
+        try saveChromeAudit(shots)
     }
 
     /// Measure ink within a known button/row, excluding the frosted backdrop.
@@ -1134,8 +1316,8 @@ enum NotepadRegression {
         try require(!panel.styleMask.contains(.titled) && !panel.isOpaque && panel.backgroundColor == .clear,
                     "A system title bar or opaque window would cover the frosted surface")
         try require(panel.contentView?.layer?.cornerRadius == DSRadius.window &&
-                    panel.contentView?.layer?.cornerCurve == .continuous,
-                    "Notepad must share the continuous window shape")
+                    panel.contentView?.layer?.cornerCurve == .circular,
+                    "Notepad must share the circular window shape")
         guard let frosted = panel.contentView as? FrostedSurfaceContainerView else {
             throw NSError(domain: "NotepadRegression", code: 12,
                           userInfo: [NSLocalizedDescriptionKey: "Notepad must share the AI window's FrostedSurfaceContainerView"])
@@ -1397,8 +1579,8 @@ enum NotepadRegression {
             for mode in modes {
                 mode.configure()
                 var chrome: [String: CGRect] = [:]
-                NotepadChromeMeasurement.record = { chrome[$0] = $1 }
-                defer { NotepadChromeMeasurement.record = nil }
+                WindowChromeMeasurement.record = { chrome[$0] = $1 }
+                defer { WindowChromeMeasurement.record = nil }
                 let renderSize: NSSize
                 if mode.name == "blocks" {
                     renderSize = NSSize(width: NotepadWindowController.defaultSize.width,
@@ -1424,12 +1606,7 @@ enum NotepadRegression {
                         .ignoresSafeArea()
                         .environment(\.colorScheme, scheme)
                 )
-                host.sizingOptions = []
-                host.frame = NSRect(origin: .zero, size: renderSize)
-                renderWindow.contentView = WindowSurface.frostedContentView(host, cornerRadius: NotepadLayout.radius)
-                if let surface = renderWindow.contentView {
-                    WindowSurface.updateCorners(of: surface, radius: NotepadLayout.radius, circular: false)
-                }
+                FrostedWindowChrome.install(host, in: renderWindow)
                 try await Task.sleep(for: .milliseconds(160))
                 renderWindow.contentView?.layoutSubtreeIfNeeded()
                 guard let view = renderWindow.contentView?.superview,
@@ -1556,8 +1733,8 @@ enum NotepadRegression {
                                 "Top-left actions menu button must be reachable: \(String(describing: leftHit))")
 
                     for index in 0..<3 {
-                        let offset = DSRadius.window + CGFloat(index) * NotepadLayout.headerControlSize
-                        let point = NSPoint(x: view.bounds.width - offset, y: view.bounds.height - DSRadius.window)
+                        let offset = NotepadLayout.headerControlInset + (CGFloat(index) + 0.5) * FrostedWindowChrome.actionWidth
+                        let point = NSPoint(x: view.bounds.width - offset, y: leftButtonPoint.y)
                         let hit = view.hitTest(point)
                         try require(hit === host || hit?.isDescendant(of: host) == true,
                                     "Header right-side action must be reachable: \(String(describing: hit))")
@@ -1565,7 +1742,7 @@ enum NotepadRegression {
                     let dragFrame = descendant(WindowSnapDragArea.DragView.self, in: host).map { $0.convert($0.bounds, to: host) } ?? .zero
                     try require(dragFrame.width > 0
                                 && dragFrame.minX >= NotepadLayout.headerControlInset + NotepadLayout.headerControlSize - 0.5
-                                && dragFrame.maxX <= host.bounds.width - NotepadLayout.headerControlInset - 3 * NotepadLayout.headerControlSize + 0.5,
+                                && dragFrame.maxX <= host.bounds.width - NotepadLayout.headerControlInset - 3 * FrostedWindowChrome.actionWidth + 0.5,
                                 "Dragging the title must sit between left menu and right 3 buttons: \(dragFrame)")
                     try require(dragFrame.height >= NotepadLayout.editorInset - 1,
                                 "Header drag area must span the full top chrome inset (including top padding): \(dragFrame)")

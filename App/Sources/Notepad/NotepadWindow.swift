@@ -65,10 +65,9 @@ final class NotepadPanel: NSPanel {
 }
 
 enum NotepadLayout {
-    static let headerControlSize = DSSizing.floatingToolbarHeight
-    static let radius = DSRadius.window
-    static let surface = DSRadius.shape(radius)
-    static let headerControlInset = radius - headerControlSize / 2
+    static let headerControlSize = FrostedWindowChrome.controlSize
+    static let headerControlInset = FrostedWindowChrome.inset
+    static let surface = FrostedWindowChrome.shape
     static let editorInset = headerControlInset + headerControlSize + DSSpacing.md
     static let readingInset = DSSpacing.xl
 }
@@ -244,12 +243,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         .ignoresSafeArea()
 
         let host = NSHostingView(rootView: rootView)
-        host.sizingOptions = []
-        host.frame = NSRect(origin: .zero, size: initialRect.size)
-        panel.contentView = WindowSurface.frostedContentView(host, cornerRadius: NotepadLayout.radius)
-        if let surface = panel.contentView {
-            WindowSurface.updateCorners(of: surface, radius: NotepadLayout.radius, circular: false)
-        }
+        FrostedWindowChrome.install(host, in: panel)
         self.panel = panel
         return panel
     }
@@ -272,7 +266,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
             isApplyingFrame = false
         }
         if let surface = panel.contentView {
-            WindowSurface.updateCorners(of: surface, radius: NotepadLayout.radius, circular: false)
+            FrostedWindowChrome.updateCorners(of: surface)
         }
         NSApp.activate(ignoringOtherApps: true)
         panel.level = .floating

@@ -30,6 +30,20 @@ struct AgentHeaderMenuItem: Identifiable {
     let action: () -> Void
 }
 
+struct WindowHeaderMenuIcon: View {
+    let symbol: String
+    let measurement: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Image(mingCute: symbol, size: FrostedWindowChrome.iconSize)
+            .measureWindowChrome(measurement)
+            .foregroundStyle(ThemeColor.kIcon.color(for: scheme))
+            .frame(width: FrostedWindowChrome.controlSize, height: FrostedWindowChrome.controlSize)
+            .contentShape(Circle())
+    }
+}
+
 /// The menu trigger and its list share one top-leading anchor with unified smooth glass motion.
 struct AgentHeaderMenu: View {
     let items: [AgentHeaderMenuItem]
@@ -40,7 +54,6 @@ struct AgentHeaderMenu: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var scheme
 
     static let triggerSize: CGFloat = AgentLayout.headerControlSize
     static let menuWidth: CGFloat = AgentMenuLayout.width
@@ -84,10 +97,7 @@ struct AgentHeaderMenu: View {
         let triggerShape = Circle()
         let targetWidth = showing ? Self.menuWidth : Self.triggerSize
         let targetHeight = showing ? menuHeight : Self.triggerSize
-        let surfaceShape = RoundedRectangle(
-            cornerRadius: showing ? AgentMenuLayout.cornerRadius : Self.triggerSize / 2,
-            style: .continuous
-        )
+        let surfaceShape = showing ? menuShape : FrostedWindowChrome.menuShape
         Group {
             if #available(macOS 26, *), useNativeLiquidGlass {
                 GlassEffectContainer {
@@ -171,10 +181,7 @@ struct AgentHeaderMenu: View {
             focusedIndex = nil
             setShowing(true)
         } label: {
-            Image(mingCute: "line.2.horizontal", size: 20)
-                .foregroundStyle(ThemeColor.kIcon.color(for: scheme))
-                .frame(width: Self.triggerSize, height: Self.triggerSize)
-                .contentShape(Circle())
+            WindowHeaderMenuIcon(symbol: "line.2.horizontal", measurement: "ai-menu-icon")
         }
         .buttonStyle(PressTrackingButtonStyle(isPressed: $isTriggerPressed))
         .focusable(false)

@@ -2,29 +2,6 @@ import AppKit
 import Contracts
 import SwiftUI
 
-#if DEBUG
-@MainActor
-enum NotepadChromeMeasurement {
-    static var record: ((String, CGRect) -> Void)?
-}
-#endif
-
-private extension View {
-    @ViewBuilder func measureNotepadChrome(_ part: String) -> some View {
-        #if DEBUG
-        if let record = NotepadChromeMeasurement.record {
-            onGeometryChange(for: CGRect.self) { $0.frame(in: .named("notepad-window")) } action: {
-                record(part, $0)
-            }
-        } else {
-            self
-        }
-        #else
-        self
-        #endif
-    }
-}
-
 struct NotepadView: View {
     @Bindable var model: NotepadModel
     let deleteNote: (String) -> Void
@@ -70,7 +47,7 @@ struct NotepadView: View {
         .overlay(alignment: .bottom) {
             if !model.showingPostDeleteEmptyState {
                 formattingBar
-                    .measureNotepadChrome("format")
+                    .measureWindowChrome("format")
                     .padding(.horizontal, NotepadLayout.headerControlInset)
                     .padding(.bottom, NotepadLayout.headerControlInset)
                     .frame(maxWidth: .infinity, minHeight: NotepadLayout.headerControlSize + NotepadLayout.headerControlInset, alignment: .bottom)
@@ -100,7 +77,7 @@ struct NotepadView: View {
                         let rect = menu.frame(in: geometry.size)
                         menu
                             .frame(width: rect.width, height: rect.height)
-                            .measureNotepadChrome("picker")
+                            .measureWindowChrome("picker")
                             .contentShape(.rect)
                             .actionArrowCursor()
                             .id(picker)
@@ -156,7 +133,6 @@ struct NotepadView: View {
                 value: model.toast
             )
         }
-        .coordinateSpace(name: "notepad-window")
         .clipShape(NotepadLayout.surface)
         .frostedWindowBackground(in: NotepadLayout.surface)
     }
@@ -168,14 +144,14 @@ struct NotepadView: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 0) {
             headerMenuButton
-                .measureNotepadChrome("menu")
+                .measureWindowChrome("menu")
                 .padding(.top, NotepadLayout.headerControlInset)
                 .padding(.leading, NotepadLayout.headerControlInset)
             WindowSnapDragArea(placement: nil)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
             headerActions
-                .measureNotepadChrome("actions")
+                .measureWindowChrome("actions")
                 .padding(.top, NotepadLayout.headerControlInset)
                 .padding(.trailing, NotepadLayout.headerControlInset)
         }
@@ -214,7 +190,7 @@ struct NotepadView: View {
                               close()
                           })
         }
-        .modifier(GlassToolbarCapsule(hoveredIndex: headerHovered, itemCount: 3, followsLiquidGlassSetting: true))
+        .modifier(GlassToolbarCapsule(hoveredIndex: headerHovered, itemCount: 3))
     }
 
     private var formattingBar: some View {
@@ -321,7 +297,7 @@ private struct NotepadListMenuButton: View {
             aboveTriggerGap: DSSpacing.sm,
             followsLiquidGlassSetting: true
         )
-        .measureNotepadChrome("notepad-format-list-menu")
+        .measureWindowChrome("notepad-format-list-menu")
         .environment(\.settingsMoreMenuMotion, .quick)
         .onHover { inside in
             hovered = inside
@@ -340,6 +316,30 @@ private struct NotepadListMenuButton: View {
     }
 }
 
+/// Match the AI toolbar's native image cell while keeping each Notes action
+/// independently anchored for its shortcut tooltip and the note picker.
+private struct NotepadHeaderAction: NSViewRepresentable {
+    let symbol: String
+    let action: () -> Void
+
+    @MainActor final class Coordinator: NSObject {
+        var action: () -> Void
+        init(_ action: @escaping () -> Void) { self.action = action }
+        @objc func activate(_ sender: NSButton) { action() }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(action) }
+
+    func makeNSView(context: Context) -> GlassPointerButton {
+        FrostedWindowChrome.makeAction(target: context.coordinator, action: #selector(Coordinator.activate(_:)))
+    }
+
+    func updateNSView(_ button: GlassPointerButton, context: Context) {
+        context.coordinator.action = action
+        button.image = MingCute.image(symbol, size: FrostedWindowChrome.iconSize)
+    }
+}
+
 private struct NotepadButton: View {
     enum Role { case standard, format }
 
@@ -353,24 +353,41 @@ private struct NotepadButton: View {
     @State private var hovered = false
     @State private var showTip = false
 
-    private var iconSize: CGFloat { role == .standard ? 20 : 16 }
-    private var buttonWidth: CGFloat { role == .standard ? NotepadLayout.headerControlSize : 28 }
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var menuIcon: some View {
+        WindowHeaderMenuIcon(symbol: symbol, measurement: "icon-" + identifier)
+    }
 
     var body: some View {
-        Button(action: action) {
+        Group {
             if circular {
-                Image(mingCute: symbol, size: iconSize)
-                    .foregroundStyle(DSColor.Icon.primary)
-                    .frame(width: buttonWidth, height: NotepadLayout.headerControlSize)
-                    .interactiveGlassSurface(in: Circle(), followsLiquidGlassSetting: true)
+                Button(action: action) {
+                    if #available(macOS 26, *), SurfaceCompatibility.usesNativeGlassControl(
+                        reduceTransparency: reduceTransparency, contrast: contrast
+                    ) {
+                        GlassEffectContainer {
+                            menuIcon.interactiveGlassSurface(in: FrostedWindowChrome.menuShape)
+                        }
+                    } else {
+                        menuIcon.interactiveGlassSurface(in: Circle())
+                    }
+                }
+                .buttonStyle(.pressScale)
+            } else if role == .standard {
+                NotepadHeaderAction(symbol: symbol, action: action)
+                    .frame(width: FrostedWindowChrome.actionWidth, height: NotepadLayout.headerControlSize)
             } else {
-                Image(mingCute: symbol, size: iconSize)
-                    .foregroundStyle(DSColor.Icon.primary)
-                    .frame(width: buttonWidth, height: NotepadLayout.headerControlSize)
-                    .contentShape(Rectangle())
+                Button(action: action) {
+                    Image(mingCute: symbol, size: 16)
+                        .foregroundStyle(DSColor.Icon.primary)
+                        .frame(width: DSAISizing.tool, height: NotepadLayout.headerControlSize)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressScale)
             }
         }
-        .buttonStyle(.pressScale)
         .onHover { inside in
             hovered = inside
             onHoverChanged(inside)
@@ -388,7 +405,7 @@ private struct NotepadButton: View {
         }
         .accessibilityLabel(tooltip)
         .accessibilityIdentifier(identifier)
-        .measureNotepadChrome(identifier)
+        .measureWindowChrome(identifier)
     }
 }
 

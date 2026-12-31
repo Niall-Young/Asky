@@ -6,9 +6,9 @@ import Theme
 import ToolService
 
 enum AgentLayout {
-    static let radius = DSRadius.window
-    static let headerControlSize = DSAISizing.headerControl
-    static let headerControlInset = DSAISizing.chromeInset
+    static let radius = FrostedWindowChrome.radius
+    static let headerControlSize = FrostedWindowChrome.controlSize
+    static let headerControlInset = FrostedWindowChrome.inset
     static let avatarDiameter = DSAISizing.avatar
     static let avatarTopInset = DSAISizing.avatarInset
     static let avatarTagHeight = DSAISizing.nameplate
