@@ -52,29 +52,6 @@ enum FrostedWindowChrome {
     }
 }
 
-#if DEBUG
-@MainActor
-enum WindowChromeMeasurement {
-    static var record: ((String, CGRect) -> Void)?
-}
-#endif
-
-extension View {
-    @ViewBuilder func measureWindowChrome(_ part: String) -> some View {
-        #if DEBUG
-        if let record = WindowChromeMeasurement.record {
-            onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                record(part, $0)
-            }
-        } else {
-            self
-        }
-        #else
-        self
-        #endif
-    }
-}
-
 /// Surface geometry and active-tint settings preserved when a window swaps
 /// between native Liquid Glass and the legacy material container at runtime.
 struct WindowSurfaceConfiguration {

@@ -2,6 +2,29 @@ import AppKit
 import SwiftUI
 import Theme
 
+#if DEBUG
+@MainActor
+enum WindowChromeMeasurement {
+    static var record: ((String, CGRect) -> Void)?
+}
+#endif
+
+extension View {
+    @ViewBuilder func measureWindowChrome(_ part: String) -> some View {
+        #if DEBUG
+        if let record = WindowChromeMeasurement.record {
+            onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                record(part, $0)
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+
 /// Debug previews exercise the pre-26 appearance without changing the host OS.
 @MainActor
 enum SurfaceCompatibility {
