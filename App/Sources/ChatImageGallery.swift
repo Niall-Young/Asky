@@ -211,9 +211,9 @@ private struct ChatImageTile: View {
             } else {
                 VStack(spacing: 8) {
                     if failed {
-                        Image(mingCute: "photo", size: 24)
-                        Text("图片加载失败").font(.system(size: 12))
-                        Button("重试") { retry += 1 }.buttonStyle(.pressless).underline()
+                        DSFeedback(message: L10n.text("图片加载失败"), actions: [
+                            .init(title: L10n.text("重试")) { retry += 1 }
+                        ])
                     } else { ProgressView().controlSize(.small) }
                 }
                 .foregroundStyle(ThemeColor.kTextSubtle)

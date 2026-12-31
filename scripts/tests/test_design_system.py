@@ -194,6 +194,30 @@ class DesignSystemTokenTests(unittest.TestCase):
         self.assertFalse(self.check('DSButton(title: title, style: .iconOnly, icon: glyph) {}'))
         self.assertFalse(self.check('DSButton(title: title, loading: busy) {}'))
 
+    def test_feedback_actions_and_geometry(self):
+        for code in (
+            'struct QuickActionBubble { var status: some View { Text(message) } }',
+            'struct QuickActionBubble { var status: some View { DSFeedback().background(Capsule()) } }',
+            'struct ErrorBanner { Text(message + " · " + retry) }',
+            'struct CustomToast { Text("•"); Button(title, action: retry) }',
+            'struct WindowRoomHUD { let radius = min(size.width, size.height) / 2 }',
+            'class QuickActionRunner { updateCorners(radius: shell, circular: true) }',
+            'struct QuickActionBubble { var body: some View { DSFeedback().background(Capsule()) } }',
+            'struct ToastAction { Button(title) {}.underline() }',
+        ):
+            with self.subTest(code=code):
+                self.assertTrue(self.check(code, "QuickActions"))
+        self.assertFalse(self.check("""
+            struct QuickActionBubble {
+                var status: some View { DSFeedback(message: message) } // ·
+                var preview: some View { icon.contentShape(Capsule()) }
+            }
+        """, "QuickActions"))
+        source = scripts.parent / "App/Sources"
+        for name in ("QuickActions/QuickActionBubble.swift", "ClipboardStatusToast.swift",
+                     "DesignSystem/Storybook/DSComponentGallery.swift"):
+            self.assertRegex(rules._swift_code((source / name).read_text()), r"\bDSFeedback\s*\(")
+
     def test_launcher_styles(self):
         path = "DesignSystem/Launcher"
         for code in ("Color.blue", ".font(.system(size: 14.5))", "DINish.bold(36)",

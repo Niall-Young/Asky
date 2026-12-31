@@ -9,6 +9,13 @@ import SwiftUI
 enum QuickActionsRegression {
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        if CommandLine.arguments.contains("--offscreen") {
+            precondition(!NSApp.isActive && Keychain().isIsolated)
+            _ = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                                       object: NSApp, queue: .main) { _ in
+                preconditionFailure("Offscreen feedback test activated the application")
+            }
+        }
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
@@ -55,6 +62,7 @@ enum QuickActionsRegression {
         reopened.preferences.quickActions.delete(item.id)
         launcher.query = item.name
         precondition(!launcher.results.contains { $0.target.identifier == item.id })
+        try await checkRecovery(reopened)
         try await checkDeletion(reopened, launcher, root: root)
         reopened.preferences.quickActions.enabled = false
         launcher.query = "快速操作"
@@ -62,8 +70,8 @@ enum QuickActionsRegression {
         try checkKeyboard()
         checkDiff()
         try checkBubbles()
-        precondition(Keychain.systemOperationCount == 0)
-        print("Quick Actions regression passed, system Keychain operations=0")
+        precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+        print("Quick Actions regression passed, isActive=false, system Keychain operations=0")
     }
 
     private final class Selection: QuickActionSelection {
@@ -86,6 +94,40 @@ enum QuickActionsRegression {
         precondition(!runner.running && runner.message.isEmpty)
         precondition(selection.text == (replace ? "Rewritten" : "Original"))
         precondition(replace ? !runner.isActive : runner.result == "Rewritten")
+    }
+
+    private static func checkRecovery(_ app: AppModel) async throws {
+        let runner = app.quickActionRunner
+        let initial = SurfaceCompatibility.state.liquidGlassEnabled
+        defer {
+            runner.dismiss()
+            SurfaceCompatibility.state.liquidGlassEnabled = initial
+        }
+        for glass in [false, true] {
+            SurfaceCompatibility.state.liquidGlassEnabled = glass
+            var mounted: QuickActionPanel?
+            let client = NativeModelClient(transport: { _, _ in NativeCompletion(text: "") })
+            runner.runOffscreen(QuickAction(preset: .rewrite), selection: Selection(), app: app, client: client) {
+                mounted = $0
+            }
+            guard let panel = mounted else { preconditionFailure("No quick action panel") }
+            for _ in 0..<2 {
+                precondition(runner.running && runner.message.isEmpty)
+                for _ in 0..<200 {
+                    panel.contentView?.layoutSubtreeIfNeeded()
+                    if !runner.running && panel.frame.height > 40 { break }
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                let metrics = "quick recovery glass=\(glass) size=\(panel.frame.size)"
+                precondition(!runner.message.isEmpty && runner.keyboard.actions == [.quickRetry, .settings], metrics)
+                precondition(panel.frame.height > 40 && panel.frame.width == 380, metrics)
+                precondition(panel.contentView?.layer?.cornerRadius == 16 && panel.contentView?.layer?.cornerCurve == .continuous, metrics)
+                precondition(!NSApp.isActive && !panel.isVisible && !panel.isKeyWindow && Keychain.systemOperationCount == 0)
+                print("PASS", metrics)
+                runner.perform(.quickRetry)
+            }
+            runner.dismiss()
+        }
     }
 
     private static func checkDeletion(_ app: AppModel, _ model: LauncherModel, root: URL) async throws {
@@ -297,15 +339,20 @@ enum QuickActionsRegression {
                                            result: result, message: message, running: running, keyboard: keys,
                                            changes: changes, comparing: changes != nil,
                                            focused: name == "long" ? .quickCopy : nil)
-            let size = QuickActionBubble.fittingSize(of: bubble, result: result)
+            let size = QuickActionBubble.fittingSize(of: bubble)
             let ideal = NSHostingController(rootView: bubble).sizeThatFits(in: visible.size)
             precondition(size.width >= ideal.width && size.height >= 40 && size.height < 320)
             if !result.isEmpty { precondition(size.width == 380 && ideal.width == size.width) }
             if name == "loading" { precondition((60...61).contains(size.width) && size.height == 40) }
             if name == "empty" {
-                let text = Text(message).font(.system(size: 13)).fixedSize()
+                let text = DSLabel(message).dsTextStyle(.feedback).fixedSize()
                 let textSize = SurfacePanel.fittingSize(of: text, maxWidth: visible.width)
-                precondition(size.width == textSize.width + 32 && size.height == 40)
+                precondition(abs(size.width - textSize.width - 58) <= 1 && size.height == 40)
+            }
+            if name == "settings" {
+                let fromLoading = NSHostingController(rootView: bubble).sizeThatFits(in: CGSize(width: 60, height: 40))
+                precondition(size.width <= 380 && size.height >= 74 && fromLoading.height == ideal.height,
+                             "Quick settings fitted=\(size) ideal=\(ideal) fromLoading=\(fromLoading)")
             }
             if name == "short" { precondition(size.height < 140) }
             if name == "wrapped" { precondition((140...180).contains(size.height)) }
@@ -321,7 +368,11 @@ enum QuickActionsRegression {
                 precondition(QuickActionBubble.screen(for: offscreen) == nil)
             }
             let panel = QuickActionPanel()
-            panel.setSurface(bubble, size: size, cornerRadius: QuickActionBubble.radius)
+            let corners = QuickActionBubble.corners(size: size, result: result)
+            panel.setSurface(bubble, size: size, cornerRadius: corners.radius, circular: corners.circular)
+            if name == "settings" {
+                precondition(panel.contentView?.layer?.cornerCurve == .continuous && corners.radius == 16)
+            }
             precondition(panel.canBecomeKey && panel.styleMask.contains(.nonactivatingPanel))
             precondition(!panel.styleMask.contains(.titled) && !panel.isVisible)
             if #available(macOS 26, *), WindowSurface.usesNativeGlass {
@@ -330,7 +381,7 @@ enum QuickActionsRegression {
             if name == "short" && !CommandLine.arguments.contains("--offscreen") {
                 let compensated = QuickActionBubble(runner: runner, action: action, result: result, message: message,
                                                     running: running, keyboard: keys, matchesActiveAppearance: true)
-                precondition(QuickActionBubble.fittingSize(of: compensated, result: result) == size)
+                precondition(QuickActionBubble.fittingSize(of: compensated) == size)
                 var synced: [Bool] = []
                 panel.onActiveAppearanceChange = { synced.append($0) }
                 panel.show(keepingFocusOn: nil)

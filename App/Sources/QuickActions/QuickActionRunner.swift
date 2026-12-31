@@ -307,8 +307,9 @@ final class QuickActionRunner {
         let wantsActiveCompensation = selection?.keepFocused != nil
         matchesActiveAppearance = wantsActiveCompensation
         let content = QuickActionContent(runner: self)
-        let size = QuickActionBubble.fittingSize(of: content, result: result)
-        panel.setSurface(content, size: size, cornerRadius: QuickActionBubble.radius)
+        let size = QuickActionBubble.fittingSize(of: content)
+        let corners = QuickActionBubble.corners(size: size, result: result)
+        panel.setSurface(content, size: size, cornerRadius: corners.radius, circular: corners.circular)
         panel.matchesActiveAppearance = wantsActiveCompensation
         self.panel = panel
         resize(to: size)
@@ -330,7 +331,8 @@ final class QuickActionRunner {
         let frame = QuickActionBubble.frame(size: size, anchor: anchor, visible: screen.visibleFrame)
         if panel.frame != frame { panel.setFrame(frame, display: false) }
         if let surface = panel.contentView {
-            WindowSurface.updateCorners(of: surface, radius: QuickActionBubble.radius, circular: true)
+            let corners = QuickActionBubble.corners(size: frame.size, result: result)
+            WindowSurface.updateCorners(of: surface, radius: corners.radius, circular: corners.circular)
         }
         panel.invalidateShadow()
     }

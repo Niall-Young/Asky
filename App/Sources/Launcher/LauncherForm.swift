@@ -142,13 +142,14 @@ struct LauncherFormLayout<Content: View>: View {
             .zIndex(1)
 
             content.alignHorizontalFormLabels()
+            if let error {
+                DSFeedback(message: error)
+                    .padding(.horizontal, GlassWindowLayout.contentInset)
+            }
 
             HStack(spacing: 8) {
                 LauncherAppMenuTriggerPlaceholder()
                 Spacer(minLength: 12)
-                if let error {
-                    Text(error).font(.system(size: 12)).foregroundStyle(ThemeColor.kTextNegative).lineLimit(2)
-                }
                 HStack(spacing: 8) {
                     Button(action: cancel) {
                         LauncherActionLabel(title: cancelTitle, shortcut: "Esc", tableName: "Localizable")

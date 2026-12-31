@@ -1362,12 +1362,10 @@ struct PinStatusLabel: View {
     let text: String
 
     var body: some View {
-        Text(text)
-            .textStyle(.resultPrimary)
-            .foregroundStyle(ThemeColor.kText)
+        DSLabel(text).dsTextStyle(.feedback)
             .fixedSize()
             .statusToastLayout()
-            .nativeGlassBackground(in: Capsule(style: .circular), followsLiquidGlassSetting: true,
+            .nativeGlassBackground(in: DSRadius.Feedback.compact.shape, followsLiquidGlassSetting: true,
                                    matchesActiveAppearance: true)
     }
 }

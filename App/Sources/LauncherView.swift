@@ -297,8 +297,7 @@ struct LauncherView: View {
                 LauncherResultListView(model: model, maxHeight: maxShellHeight - inputHeight - presentation.statusHeight)
             }
             if let s = model.status {
-                Text(s).font(.system(size: 14)).foregroundStyle(ThemeColor.kTextSubtle)
-                    .lineLimit(2)
+                DSFeedback(message: s, kind: .neutral, messageStyle: .feedback)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, GlassWindowLayout.contentInset)
                     .padding(.top, 8)

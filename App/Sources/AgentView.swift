@@ -165,7 +165,6 @@ struct AgentView: View {
                 if let toast = model.runtime?.toast {
                     ClipboardStatusToast(message: toast.message, kind: toast.kind)
                         .background(AgentToastFrameProbe().allowsHitTesting(false))
-                        .shadow(color: .black.opacity(colorScheme == .dark ? 0.36 : 0.12), radius: 12, x: 0, y: 4)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("agent-status-toast")
                         .padding(.top, AgentLayout.toastTopInset)
