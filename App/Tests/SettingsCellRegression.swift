@@ -664,6 +664,18 @@ enum SettingsCellRegression {
         verify("entryButton", leading: false)
         precondition(frames["card", default: []].count >= 4)
         frames.removeAll()
+        _ = try await snapshot("contacts-alignment", scheme, ContactsExtensionSettingsView(app: app)
+            .frame(width: width, height: 680))
+        guard let add = frames["entryButton"]?.last,
+              let createTitle = frames["iconTitle"]?.first(where: { $0.midY == add.midY }),
+              let openTitle = frames["iconTitle"]?.first(where: { $0.midY == add.midY + DSSizing.cellSingleHeight }),
+              let appIcon = frames["artwork"]?.first(where: { $0.midY == openTitle.midY }) else {
+            preconditionFailure("Missing Contacts quick action artwork or title")
+        }
+        precondition(appIcon.size == CGSize(width: DSSizing.cellIconSize, height: DSSizing.cellIconSize))
+        precondition(appIcon.minX == left + DSSpacing.cardRowHorizontalPadding && openTitle.minX == createTitle.minX)
+
+        frames.removeAll()
         let permissions = PermissionSettingsModel()
         permissions.states[.calendar] = .authorized
         let controls = VStack(spacing: DSSpacing.sectionGap) {

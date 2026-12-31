@@ -169,15 +169,26 @@ private struct DSRowAction<Content: View>: View {
     }
 }
 
-struct DSNavigationCell: View {
+struct DSNavigationCell<Artwork: View>: View {
     let title: String
-    var detail: String?
-    var icon: String?
+    let detail: String?
+    let icon: String?
+    let artwork: () -> Artwork
     let action: () -> Void
+
+    init(title: String, detail: String? = nil, icon: String? = nil,
+         @ViewBuilder artwork: @escaping () -> Artwork = { EmptyView() },
+         action: @escaping () -> Void) {
+        self.title = title
+        self.detail = detail
+        self.icon = icon
+        self.artwork = artwork
+        self.action = action
+    }
 
     var body: some View {
         DSRowAction(action: action) {
-            DSCell(title: title, icon: icon) {
+            DSCell(title: title, icon: icon, artwork: artwork) {
                 HStack(spacing: DSSpacing.sm) {
                     if let detail { DSLabel(detail).dsTextStyle(.cellTitle, color: DSColor.Text.tertiary) }
                     Image(mingCute: "chevron.right", size: DSSizing.glyph)
