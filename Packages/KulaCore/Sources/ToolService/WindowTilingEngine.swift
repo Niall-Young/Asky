@@ -18,8 +18,8 @@ public struct WindowTilingAnchor: Equatable, Sendable {
     public static let centered = Self(horizontal: .center, vertical: .center)
 
     func fitted(_ size: CGSize, in slot: CGRect, bounds: CGRect) -> CGRect {
-        let frame = size == slot.size ? slot : WindowTilingEngine.clamped(place(size, in: slot), into: bounds)
-        return WindowTilingEngine.rounded(frame)
+        if size == slot.size { return slot }
+        return WindowTilingEngine.rounded(WindowTilingEngine.clamped(place(size, in: slot), into: bounds))
     }
 
     public func place(_ size: CGSize, in slot: CGRect) -> CGRect {
@@ -523,7 +523,8 @@ public enum WindowTilingEngine {
     }
 
     public static func canvas(_ visible: CGRect, gap: CGFloat) -> CGRect {
-        rounded(visible.insetBy(dx: gap, dy: gap))
+        // Preserve exact visible edges, including fractional points on scaled displays.
+        gap == 0 ? visible : rounded(visible.insetBy(dx: gap, dy: gap))
     }
 
     public static func sanitizedGap(_ gap: CGFloat, in visible: CGRect) -> CGFloat {

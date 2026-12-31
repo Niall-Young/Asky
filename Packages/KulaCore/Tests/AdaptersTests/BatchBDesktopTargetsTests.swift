@@ -234,7 +234,8 @@ struct BatchBDesktopTargetsTests {
         await f.install()
         let list = await f.call("window_list", [:])
         let id = try #require(list.output?["windows"]?.arrayValue?.last?["id"])
-        #expect(list.output?["tilingCommands"]?.arrayValue?.count == 37)
+        let commands = try #require(list.output?["tilingCommands"]?.arrayValue)
+        #expect(commands.map { $0["id"]?.stringValue } == WindowTilingCommandID.allCases.map(\.rawValue))
         for cmd in WindowTilingCommandID.allCases {
             let r = await f.call("asky_windows", ["action": "tile", "command": .string(cmd.rawValue), "windowRef": id])
             #expect(r.status == .completed)

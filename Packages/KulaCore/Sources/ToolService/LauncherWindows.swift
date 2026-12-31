@@ -176,8 +176,6 @@ enum AXWindowHelper {
         return { AXUIElementSetAttributeValue(application, enhancedUIAttribute, kCFBooleanTrue) }
     }
 
-    /// Read back the accepted size before positioning. A fixed-width window
-    /// belongs against the requested edge even when the tile is wider.
     static func writeFrame(
         _ target: CGRect, to window: AXUIElement, current: CGRect,
         canResize: Bool, destinationBounds: CGRect,
@@ -192,28 +190,33 @@ enum AXWindowHelper {
             return frame(of: window) ?? current
         }
 
-        let roundedTarget = LauncherWindowDisplayLayout.rounded(target)
-        if current.size != roundedTarget.size { _ = setSize(roundedTarget.size, on: window) }
-        let accepted = frame(of: window) ?? roundedTarget
-        let first = anchor.fitted(accepted.size, in: roundedTarget, bounds: destinationBounds)
-        if first.origin != accepted.origin && !setPosition(first.origin, on: window) {
-            _ = setSize(current.size, on: window)
+        return writeResizableFrame(target, current: current, bounds: destinationBounds, anchor: anchor,
+            setPosition: { setPosition($0, on: window) }, setSize: { setSize($0, on: window) },
+            readFrame: { frame(of: window) })
+    }
+
+    static func writeResizableFrame(
+        _ target: CGRect, current: CGRect, bounds: CGRect, anchor: WindowTilingAnchor,
+        setPosition: (CGPoint) -> Bool, setSize: (CGSize) -> Bool, readFrame: () -> CGRect?
+    ) -> CGRect? {
+        // Growing from the old origin can clip the size to the remaining space.
+        // Retry once from the target origin even when already on the destination display.
+        var actual = current
+        for _ in 0..<2 {
+            if actual.origin != target.origin && !setPosition(target.origin) { return nil }
+            if actual.size != target.size { _ = setSize(target.size) }
+            guard let measured = readFrame() else { return nil }
+            actual = measured
+            if actual.size == target.size { break }
+        }
+        // Only a persistent size constraint should change the requested anchor.
+        let fitted = anchor.fitted(actual.size, in: target, bounds: bounds)
+        guard actual.origin != fitted.origin else { return actual }
+        guard setPosition(fitted.origin) else {
+            if actual.size != current.size { _ = setSize(current.size) }
             return nil
         }
-        // Only retry on a display transfer, where the previous screen may
-        // have constrained the first resize, or if moving changed the size.
-        var actual = frame(of: window) ?? first
-        let transferred = !destinationBounds.contains(CGPoint(x: current.midX, y: current.midY))
-        if actual.size != roundedTarget.size && (transferred || actual.size != accepted.size) {
-            _ = setSize(roundedTarget.size, on: window)
-            actual = frame(of: window) ?? actual
-        }
-        let final = anchor.fitted(actual.size, in: roundedTarget, bounds: destinationBounds)
-        if abs(actual.minX - final.minX) > clampTolerance || abs(actual.minY - final.minY) > clampTolerance {
-            _ = setPosition(final.origin, on: window)
-            actual = frame(of: window) ?? actual
-        }
-        return actual
+        return readFrame()
     }
 
     static func requestFullScreen(_ wanted: Bool, on window: AXUIElement) -> FullScreenRequest? {

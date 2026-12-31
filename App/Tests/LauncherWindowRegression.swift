@@ -4566,6 +4566,27 @@ enum LauncherWindowRegression {
 }
 
 extension LauncherWindowRegression {
+    private static func checkMaximizeMargins(_ preferences: SettingsPreferences, edge: CGFloat) throws {
+        let options = preferences.windowTilingOptions
+        let primary = WindowTilingEngine.Screen(id: 1, frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                                               visibleFrame: CGRect(x: 0, y: 25, width: 1440, height: 820))
+        let secondary = WindowTilingEngine.Screen(id: 2, frame: CGRect(x: -1920, y: -180, width: 1920, height: 1080),
+                                                 visibleFrame: CGRect(x: -1920, y: -155, width: 1920, height: 1055))
+        var frame = secondary.visibleFrame.insetBy(dx: 200, dy: 100)
+        for command in [WindowTilingCommandID.nextDisplay, .previousDisplay, .maximize] {
+            guard let placement = WindowTilingEngine.placement(for: .init(
+                command: command, windowFrame: frame, screens: [primary, secondary],
+                gap: CGFloat(options.gap), screenGap: CGFloat(options.screenGap), cycle: options.cycle,
+                wrapsDisplays: options.wrapsDisplays, keepsProportions: options.keepsProportions
+            )) else { throw CocoaError(.coderValueNotFound) }
+            try require(placement.screenID == (command == .nextDisplay ? primary.id : secondary.id),
+                        "Display round trip selected the wrong screen")
+            frame = placement.frame
+        }
+        try require(frame == secondary.visibleFrame.insetBy(dx: edge, dy: edge),
+                    "Maximize should apply only the configured screen margin")
+    }
+
     private static func checkWindowLayouts() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -4597,12 +4618,18 @@ extension LauncherWindowRegression {
             let matches = model.matchWindowCommandsAndRooms(for: query, pinyinQuery: PinyinMatcher.normalizeQuery(query))
             try require(!matches.isEmpty, "Missing tiling query " + query)
         }
+        try checkMaximizeMargins(app.preferences, edge: 0)
+        var innerOnly = app.preferences
+        innerOnly.windowGap = 10
+        try checkMaximizeMargins(innerOnly, edge: 0)
         let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data(#"{"windowGap":12}"#.utf8))
         try require(legacy.windowScreenGap == 12, "preserve legacy margins")
+        try checkMaximizeMargins(legacy, edge: 12)
         app.preferences.windowGap = 8
         app.preferences.windowScreenGap = 18
         let restored = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
         try require(restored.windowGap == 8 && restored.windowScreenGap == 18, "independent margins must persist")
+        try checkMaximizeMargins(restored, edge: 18)
 
         let room = WindowRoom(name: "Design", items: [
             WindowRoomItem(bundleIdentifier: "com.apple.Safari", applicationName: "Safari", placement: .preset(.leftHalf)),
@@ -4626,6 +4653,8 @@ extension LauncherWindowRegression {
         await captured.start()
         await captured.start()
         try require(captured.canSave && captured.room.items.count == 1, "capture once, exclude full-screen windows")
+        // A fresh profile may have no assigned key to exercise the hover-clear control.
+        GlobalHotKeySlot.windowSearch.write(GlobalHotKeySlot.windowSearch.defaultShortcut, into: &app.preferences)
         app.preferences.windowCommandHotKeys = [:]
         app.preferences.windowRooms = []
         try await renderWindowScene(WindowManagementSettingsView(app: app), size: CGSize(width: 568, height: 1460),
@@ -4847,6 +4876,10 @@ extension LauncherWindowRegression {
             try await checkSelection(0, nil)
             preset.selectItem(at: 1)
             try await checkSelection(1, .rectangle)
+            let maximize = settings.preferences.windowHotKey(for: .maximize)
+            try require(maximize?.code == UInt32(kVK_Return) && maximize?.modifiers == UInt32(controlKey | optionKey)
+                        && settings.preferences.windowHotKey(for: .makeLarger)?.code == UInt32(kVK_ANSI_Equal),
+                        "Control-Option-Return must maximize independently of incremental resizing")
             let rectangleKeys = settings.preferences.windowCommandHotKeys
             preset.selectItem(at: 0)
             try await checkSelection(0, nil)
