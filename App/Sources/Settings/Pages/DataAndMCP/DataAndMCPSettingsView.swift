@@ -54,7 +54,10 @@ struct DataAndMCPSettingsView: View {
             }
         }
         .environment(\.mcpApplicationPaths, applicationPaths)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            guard pageHeight != height else { return }
+            pageHeight = height
+        }
     }
 
     private func back() {

@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 struct BackupSettingsView: View {
     @Bindable var app: AppModel
     @State private var exporting = false
-    @State private var exportSections = BackupSection.all
+    @State private var exportSections = BackupSection.exportableAll
     @State private var pinnedExclusion: String?
 
     var body: some View {
@@ -22,7 +22,7 @@ struct BackupSettingsView: View {
                         alignment: .leading,
                         spacing: DSSpacing.none
                     ) {
-                        ForEach(BackupSection.allCases) { section in
+                        ForEach(BackupSection.exportable) { section in
                             BackupToggle(section: section, selection: $exportSections)
                         }
                     }
@@ -530,7 +530,7 @@ struct BackupExportHeader: View {
             ZStack(alignment: .trailing) {
                 Text(L10n.text("全选")).hidden()
                 Text(L10n.text("取消全选")).hidden()
-                SettingsDialogLink.backupSelectAll(selection: $selection, available: BackupSection.all)
+                SettingsDialogLink.backupSelectAll(selection: $selection, available: BackupSection.exportableAll)
             }
             .font(Font(DSTypography.Token.body.font))
             .fixedSize()

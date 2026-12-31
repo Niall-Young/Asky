@@ -1245,7 +1245,9 @@ enum SettingsInteractionRegression {
         defer { SettingsFileSelectionFixture.url = nil }
         try await click("general-export-configuration", root)
         let preview = try ConfigurationBackupService.previewImport(fromFileAt: url, currentApp: app)
-        guard preview.backup.availableSections == BackupSection.all else { throw Failure("Export selection") }
+        // The export picker no longer offers retired Script Commands (#180 / PR #199).
+        guard preview.backup.availableSections == BackupSection.exportableAll,
+              !preview.summaryItems.contains(where: { $0.id == .scriptCommands }) else { throw Failure("Export selection") }
         let originalAppearance = app.preferences.appearance
         let originalBrowser = app.webSearchBrowserID
         for partial in [true, false] {

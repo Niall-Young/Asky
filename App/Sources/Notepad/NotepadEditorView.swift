@@ -324,6 +324,12 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
 
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting stillSelectingFlag: Bool) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelectingFlag)
+        // AppKit copies `typingAttributes` from the character before the caret. On a brand-new empty
+        // trailing line that is still the preceding block, so the caret would first be measured with
+        // the previous block's font and only shrink later, when `textViewDidChangeSelection`
+        // resolves the attributes. Resolve them here so the very first frame already has the final
+        // caret rect. Other positions read the block style straight from the text storage.
+        if isOnEmptyTrailingLine(selectedRange()) { updateMarkdownSelection() }
         alignInsertionIndicator()
     }
 

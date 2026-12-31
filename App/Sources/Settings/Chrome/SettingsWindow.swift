@@ -414,7 +414,22 @@ private final class SettingsSplitViewController: NSSplitViewController {
         addSplitViewItem(detailItem)
     }
 
+    /// SwiftUI delivers the navigation and title callbacks while it is still laying out the
+    /// hosting views. Touching the window chrome there re-enters that layout pass, so coalesce
+    /// every request onto the next main-queue turn instead.
+    private var chromeUpdatePending = false
+
     func updateChrome() {
+        guard !chromeUpdatePending else { return }
+        chromeUpdatePending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.chromeUpdatePending = false
+            self.applyChrome()
+        }
+    }
+
+    private func applyChrome() {
         guard let window = view.window else { return }
         // Only Agent owns a local path. Other pages can leave animated headers
         // mounted briefly after a new destination has become active.

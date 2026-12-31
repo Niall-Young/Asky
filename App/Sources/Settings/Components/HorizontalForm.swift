@@ -33,7 +33,11 @@ private struct HorizontalFormScope: ViewModifier {
             .environment(\.isHorizontalForm, true)
             .environment(\.singleColumnLabelWidth, singleColumn ? width : nil)
             .labeledContentStyle(AlignedLabeledContentStyle(width: width, singleColumn: singleColumn))
-            .onGeometryChange(for: CGFloat.self) { max(0, $0.size.width - 2 * inset) } action: { available = $0 }
+            .onGeometryChange(for: CGFloat.self) { max(0, $0.size.width - 2 * inset) } action: { width in
+                // `width` feeds the label column below, so a repeated callback must not write again.
+                guard available != width else { return }
+                available = width
+            }
             .onPreferenceChange(FormLabelWidth.self) { ideal = $0 }
             // A nested group (in particular each editor column) owns its measurements.
             .transformPreference(FormLabelWidth.self) { $0 = 0 }

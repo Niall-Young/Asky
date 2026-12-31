@@ -270,7 +270,17 @@ enum ConfigurationBackupRegression {
     }
 
     private static func checkBackupSelection() throws {
-        for available in [BackupSection.all, [.general, .models]] {
+        // Script Commands retired in #180 / PR #199: the export picker must not offer it any more.
+        try require(BackupSection.retired == [.scriptCommands], "retired sections must stay limited to Script Commands")
+        try require(BackupSection.exportable == BackupSection.allCases.filter { $0 != .scriptCommands },
+                    "the export picker must list every section except the retired ones, in allCases order")
+        try require(BackupSection.exportableAll == BackupSection.all.subtracting(BackupSection.retired),
+                    "select-all must cover exactly the exportable sections")
+        try require(!BackupSection.exportable.contains(.scriptCommands) &&
+                    BackupSection.exportable.count == BackupSection.allCases.count - BackupSection.retired.count,
+                    "the export picker must drop exactly the retired sections and keep every other row")
+
+        for available in [BackupSection.all, BackupSection.exportableAll, [.general, .models]] {
             var selected: Set<BackupSection> = [.general]
             let binding = Binding(get: { selected }, set: { selected = $0 })
             for expected in [available, [], available] {
@@ -621,6 +631,23 @@ enum ConfigurationBackupRegression {
         try require(exportedText.contains("https://api.openai.com/v1"), "sanitized baseURL must be preserved")
 
         try require(!exportedText.contains("never-export-this"), "MCP credential leaked")
+
+        // 2b. The export picker never writes retired Script Commands, while a complete export
+        // (rollback snapshot) still carries them so locally kept legacy data can be restored.
+        let pickerData = try ConfigurationBackupService.exportData(from: sourceApp, exportedAt: fixedDate,
+                                                                  appVersion: "1.2.3", sections: BackupSection.exportableAll)
+        let pickerRoot = try JSONSerialization.jsonObject(with: pickerData) as! [String: Any]
+        try require(pickerRoot["scriptCommands"] == nil, "the export picker must not write retired script commands")
+        try require(!((pickerRoot["preferences"] as! [String: Any]).keys.contains("scriptAliases")) &&
+                    !((pickerRoot["preferences"] as! [String: Any]).keys.contains("scriptHotKeys")),
+                    "retired script bindings leaked into the picker export")
+        try require((pickerRoot["sections"] as! [String]).sorted() == BackupSection.exportable.map(\.rawValue).sorted(),
+                    "the picker export must declare exactly the exportable sections")
+        let pickerBackup = try ConfigurationBackupCodec.decodeAndValidate(pickerData)
+        try require(pickerBackup.availableSections == BackupSection.exportableAll, "picker export sections must round-trip")
+        try require(!ConfigurationBackupService.buildSummary(for: pickerBackup).contains { $0.id == .scriptCommands },
+                    "the import preview of a picker export must not list retired Script Commands")
+        try require(exportedText.contains("\"scriptCommands\""), "a complete export must still carry script commands for rollback")
         let fresh = try AppModel(root: baseTemp.appending(path: "new-store"))
         let fullPreview = try ConfigurationBackupService.previewImport(from: exportedData, sourceFileName: "all.json", currentApp: fresh)
         try ConfigurationBackupService.applyImport(fullPreview.backup, mode: .replace, into: fresh,

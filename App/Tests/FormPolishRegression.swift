@@ -351,6 +351,21 @@ extension ScriptCommandsRegression {
         return frames
     }
 
+    /// Inline `DSSelect` triggers in a dialog cell append a `-DSSpacing.xs` trailing compensation for
+    /// the chevron's side bearing, so their anchor frame overhangs the visible content edge by that
+    /// amount. Field-styled triggers draw their chrome on the anchor bounds, so the frame edge is
+    /// already the visible one. Only the inline trigger samples the `select` geometry role, which is
+    /// what tells the two apart.
+    private static func visibleTrailingEdges(_ window: NSWindow, inlineTriggers: [CGRect]) -> [CGFloat] {
+        let root = window.contentView!
+        return descendants(SettingsChoiceAnchorView.self, in: root)
+            .map { $0.convert($0.bounds, to: root) }.sorted { $0.minY < $1.minY }
+            .map { frame in
+                let inline = inlineTriggers.contains { abs($0.maxX - frame.maxX) <= 0.5 && abs($0.midY - frame.midY) <= 0.5 }
+                return inline ? frame.maxX - DSSpacing.xs : frame.maxX
+            }
+    }
+
     @Observable final class Visibility { var expanded = false }
 
     private static func checkDialogKeys(_ app: AppModel) async throws {
@@ -842,13 +857,20 @@ extension ScriptCommandsRegression {
             NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             app.preferences.appearance = scheme == .dark ? "dark" : "light"
             let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false, clipboardTextProvider: { "" })
+            // `dsGeometrySample` only samples while a recorder is installed, so install it before mounting.
+            let previousRecord = DSSettingsMeasurement.record
+            var inlineTriggers: [CGRect] = []
+            DSSettingsMeasurement.record = { role, rect in if role == "select" { inlineTriggers.append(rect) } }
             let dialog = mount(VStack(spacing: 12) {
                 SettingsSubpageHeader(title: L10n.text("模型"), onBack: {}).frame(height: SettingsMetrics.headerHeight)
                 ModelProfileEditorDialog(app: app, initialProfileID: nil, onSaved: { _ in }, close: {})
             }, scheme, width: 584, height: 530)
             defer { dialog.close() }
             _ = try await snapshot(dialog)
-            let dialogX = choices(dialog, edge: \.maxX).map(\.maxX)
+            DSSettingsMeasurement.record = previousRecord
+            let dialogX = visibleTrailingEdges(dialog, inlineTriggers: inlineTriggers)
+            precondition(!inlineTriggers.isEmpty && dialogX.count >= 2 && dialogX.allSatisfy { abs($0 - dialogX[0]) <= 0.5 },
+                         "Unaligned controls \(dialogX)")
             let resize = try await checkResize(scheme)
             print("GEOMETRY", language, scheme, dialogX, resize)
             try await checkOtherColumns(model, scheme: scheme)
