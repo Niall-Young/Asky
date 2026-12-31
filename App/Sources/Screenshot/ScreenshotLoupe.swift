@@ -1,19 +1,20 @@
 import AppKit
 import CoreText
 import ScreenshotCore
+import SwiftUI
 import ToolService
 
 /// Both readouts use the canvas's unflipped, display-local coordinates.
 @MainActor
 final class ScreenshotLoupe {
     private typealias Text = ScreenshotOverlayTextRenderer
-    private static let value = Text.Style(size: 13, weight: .semibold)
-    private static let numbers = Text.Style(size: 11.5, weight: .medium)
-    private static let dimensions = Text.Style(size: 12, weight: .semibold)
-    private static let hint = Text.Style(size: 11, weight: .regular).line(L10n.text("复制色值"))
-    private static let key = Text.Style(size: 11, weight: .semibold).line("C")
+    private static let numbers = Text.Style(.caption)
+    private static let hint = Text.Style(.caption).line(L10n.text("复制色值"))
+    private static let key = Text.Style(.kbd).line("C")
+    private static let radius = DSRadius.xxl
+    private static let badgeRadius = DSRadius.md
     private static let cell: CGFloat = 10
-    private static let footer: CGFloat = 62
+    private static let footer = 2 * DSTypography.Token.caption.lineHeight + 2 * DSSpacing.sm + DSSpacing.xs
     private static let shadowInset: CGFloat = 12
     private let columns: Int
     private let grid: CGPath
@@ -40,17 +41,17 @@ final class ScreenshotLoupe {
         case .hsla: "hsla(359.99, 99.99%, 99.99%, 1)"
         }
         let coordinates = Self.coordinates(x: displaySize.width, y: displaySize.height)
-        let width = max(190, Self.value.line(example).size.width + 52,
-                        coordinates.size.width + Self.hint.size.width + 2 * 13 + 25 + 14)
+        let width = max(190, Self.numbers.line(example).size.width + 52,
+                        coordinates.size.width + Self.hint.size.width + 2 * DSSpacing.md + DSSizing.keycap + DSSpacing.accessoryGap + DSSpacing.md)
         columns = Int(ceil(width / Self.cell)) | 1
         size = CGSize(width: CGFloat(columns) * Self.cell, height: 11 * Self.cell + Self.footer)
-        background = Self.makeBackground(size, radius: 14)
+        background = Self.makeBackground(size, radius: Self.radius)
         let lines = CGMutablePath()
         for x in 1..<columns {
-            lines.addRect(CGRect(x: CGFloat(x) * Self.cell, y: 0, width: 0.5, height: 11 * Self.cell))
+            lines.addRect(CGRect(x: CGFloat(x) * Self.cell, y: 0, width: DSBorderWidth.hairline, height: 11 * Self.cell))
         }
         for y in 1..<11 {
-            lines.addRect(CGRect(x: 0, y: CGFloat(y) * Self.cell, width: CGFloat(columns) * Self.cell, height: 0.5))
+            lines.addRect(CGRect(x: 0, y: CGFloat(y) * Self.cell, width: CGFloat(columns) * Self.cell, height: DSBorderWidth.hairline))
         }
         grid = lines
     }
@@ -81,7 +82,7 @@ final class ScreenshotLoupe {
     }
 
     private static func path(_ rect: CGRect, radius: CGFloat) -> CGPath {
-        CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        DSRadius.shape(radius).path(in: rect).cgPath
     }
 
     // The shadow blur dominates drawing time. Rasterize just the invariant backing once per
@@ -100,8 +101,8 @@ final class ScreenshotLoupe {
 
     private static func backing(_ ctx: CGContext, path: CGPath) {
         ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -3), blur: 10, color: CGColor(gray: 0, alpha: 0.26))
-        ctx.setFillColor(CGColor(gray: 0.10, alpha: 1))
+        DSElevation.screenshotReadout(in: ctx)
+        ctx.setFillColor(DSColor.Overlay.screenshotBacking)
         ctx.addPath(path)
         ctx.fillPath()
         ctx.restoreGState()
@@ -117,12 +118,11 @@ final class ScreenshotLoupe {
     }
 
     private static func rim(_ ctx: CGContext, box: CGRect, radius: CGFloat, tone: ScreenshotFrost.Tone) {
-        for (inset, gray, alpha): (CGFloat, CGFloat, CGFloat) in [
-            (-0.25, 0, tone == .dark ? 0.38 : 0.23), (0.25, 1, tone == .dark ? 0.34 : 0.64)
-        ] {
+        let half = DSBorderWidth.hairline / 2
+        for (inset, color) in [(-half, tone.palette.border), (half, tone.palette.rim)] {
             ctx.addPath(path(box.insetBy(dx: inset, dy: inset), radius: radius - inset))
-            ctx.setStrokeColor(CGColor(gray: gray, alpha: alpha))
-            ctx.setLineWidth(0.5)
+            ctx.setStrokeColor(color)
+            ctx.setLineWidth(DSBorderWidth.hairline)
             ctx.strokePath()
         }
     }
@@ -136,7 +136,7 @@ final class ScreenshotLoupe {
 
         ctx.saveGState()
         defer { ctx.restoreGState() }
-        let outline = Self.path(box, radius: 14)
+        let outline = Self.path(box, radius: Self.radius)
         if let background {
             ctx.draw(background, in: box.insetBy(dx: -Self.shadowInset, dy: -Self.shadowInset))
         } else {
@@ -163,7 +163,7 @@ final class ScreenshotLoupe {
         ctx.addRect(CGRect(x: preview.width / 2 - 5, y: preview.height / 2 - 5, width: 10, height: 10))
         ctx.clip(using: .evenOdd)
         ctx.addPath(grid)
-        ctx.setFillColor(CGColor(gray: 0.46, alpha: 0.27))
+        ctx.setFillColor(DSColor.Overlay.screenshotGrid)
         ctx.fillPath()
         ctx.restoreGState()
         ctx.translateBy(x: preview.width / 2, y: preview.height / 2)
@@ -176,17 +176,18 @@ final class ScreenshotLoupe {
             target.addLine(to: CGPoint(x: 0, y: sign * 20))
         }
         ctx.setLineCap(.round)
-        for (width, gray): (CGFloat, CGFloat) in [(2, 0), (1, 1)] {
+        for (width, color) in [(2 * DSBorderWidth.regular, DSColor.Overlay.screenshotTarget),
+                               (DSBorderWidth.regular, DSColor.Overlay.screenshotEdge)] {
             ctx.addPath(target)
-            ctx.setStrokeColor(CGColor(gray: gray, alpha: gray == 0 ? 0.85 : 1))
+            ctx.setStrokeColor(color)
             ctx.setLineWidth(width)
             ctx.strokePath()
         }
         ctx.restoreGState()
-        ctx.setFillColor(tone.ink(0.28))
-        ctx.fill(CGRect(x: footer.minX, y: footer.maxY - 0.5, width: footer.width, height: 0.5))
+        ctx.setFillColor(tone.palette.border)
+        ctx.fill(CGRect(x: footer.minX, y: footer.maxY - DSBorderWidth.hairline, width: footer.width, height: DSBorderWidth.hairline))
         drawReadout(ctx, box: box, pointer: pointer, sample: sample, tone: tone)
-        Self.rim(ctx, box: box, radius: 14, tone: tone)
+        Self.rim(ctx, box: box, radius: Self.radius, tone: tone)
     }
 
     private static func coordinates(x: CGFloat, y: CGFloat) -> Text.MeasuredLine {
@@ -195,45 +196,48 @@ final class ScreenshotLoupe {
 
     private func drawReadout(_ ctx: CGContext, box: CGRect, pointer: CGPoint,
                              sample: SampledRGB, tone: ScreenshotFrost.Tone) {
-        let left = box.minX + 13
-        let right = box.maxX - 13
-        let swatch = CGRect(x: left, y: box.minY + 34, width: 17, height: 17)
-        ctx.addPath(Self.path(swatch, radius: 5))
+        let left = box.minX + DSSpacing.md
+        let right = box.maxX - DSSpacing.md
+        let lineCenter = DSSpacing.sm + DSTypography.Token.caption.lineHeight / 2
+        let swatch = CGRect(x: left, y: box.minY + Self.footer - lineCenter - DSSizing.cellIconSize / 2,
+                            width: DSSizing.cellIconSize, height: DSSizing.cellIconSize)
+        ctx.addPath(Self.path(swatch, radius: DSRadius.xs))
         ctx.setFillColor(CGColor(srgbRed: CGFloat(sample.red) / 255, green: CGFloat(sample.green) / 255,
                                  blue: CGFloat(sample.blue) / 255, alpha: 1))
-        ctx.setStrokeColor(tone.ink(0.44))
-        ctx.setLineWidth(0.5)
+        ctx.setStrokeColor(tone.palette.border)
+        ctx.setLineWidth(DSBorderWidth.hairline)
         ctx.drawPath(using: .fillStroke)
         let color = ScreenColor(red: sample.red, green: sample.green, blue: sample.blue)
-        Self.value.line(color.formatted(format)).draw(ctx, x: swatch.maxX + 8, midY: swatch.midY, color: tone.ink)
-        let midY = box.minY + 18
+        Self.numbers.line(color.formatted(format)).draw(ctx, x: swatch.maxX + 8, midY: swatch.midY, color: tone.palette.primary)
+        let midY = box.minY + lineCenter
         Self.coordinates(x: pointer.x, y: frame.screenFrame.height - pointer.y)
-            .draw(ctx, x: left, midY: midY, color: tone.ink(0.90))
+            .draw(ctx, x: left, midY: midY, color: tone.palette.secondary)
         let hintX = right - Self.hint.size.width
-        let keycap = CGRect(x: hintX - 25, y: midY - 8, width: 19, height: 16)
-        ctx.addPath(Self.path(keycap, radius: 4))
-        ctx.setFillColor(CGColor(gray: 1, alpha: tone == .dark ? 0.09 : 0.31))
-        ctx.setStrokeColor(tone.ink(0.30))
+        let keycap = CGRect(x: hintX - DSSizing.keycap - DSSpacing.accessoryGap, y: midY - DSSizing.keycap / 2,
+                            width: DSSizing.keycap, height: DSSizing.keycap)
+        ctx.addPath(Self.path(keycap, radius: DSRadius.keycap))
+        ctx.setFillColor(tone.palette.wash)
+        ctx.setStrokeColor(tone.palette.keycap)
         ctx.drawPath(using: .fillStroke)
-        Self.key.draw(ctx, x: keycap.midX - Self.key.size.width / 2, midY: midY, color: tone.ink)
-        Self.hint.draw(ctx, x: hintX, midY: midY, color: tone.ink(0.90))
+        Self.key.draw(ctx, x: keycap.midX - Self.key.size.width / 2, midY: midY, color: tone.palette.primary)
+        Self.hint.draw(ctx, x: hintX, midY: midY, color: tone.palette.secondary)
     }
 
     func drawBadge(_ ctx: CGContext, dimensions: String, label: String,
                    rect: CGRect, bounds: CGRect, avoiding loupe: CGRect?) {
-        let value = Self.dimensions.line(dimensions)
+        let value = Self.numbers.line(dimensions)
         let safe = bounds.insetBy(dx: 10, dy: 10)
         let maxLabel = min(220, safe.width - value.size.width - 42)
         let context = Self.numbers.line(label, limit: maxLabel)
         let gap: CGFloat = context.size.width > 0 ? 18 : 0
-        let size = CGSize(width: value.size.width + context.size.width + gap + 24, height: 27)
+        let size = CGSize(width: value.size.width + context.size.width + gap + 24, height: value.size.height + 2 * DSSpacing.xs)
         let box = Self.badgeRect(size: size, rect: rect, safe: safe, avoiding: loupe)
         ctx.saveGState()
         defer { ctx.restoreGState() }
         if badgeShadow?.size != size {
-            badgeShadow = (size, Self.makeBackground(size, radius: 13.5))
+            badgeShadow = (size, Self.makeBackground(size, radius: Self.badgeRadius))
         }
-        let outline = Self.path(box, radius: 13.5)
+        let outline = Self.path(box, radius: Self.badgeRadius)
         if let shadow = badgeShadow?.image {
             ctx.draw(shadow, in: box.insetBy(dx: -Self.shadowInset, dy: -Self.shadowInset))
         } else {
@@ -244,14 +248,14 @@ final class ScreenshotLoupe {
         ctx.clip()
         let tone = glass(ctx, in: box, cutout: rect, previous: &badgeTone)
         ctx.restoreGState()
-        Self.rim(ctx, box: box, radius: 13.5, tone: tone)
+        Self.rim(ctx, box: box, radius: Self.badgeRadius, tone: tone)
         let x = box.maxX - 12 - value.size.width
         if gap > 0 {
-            context.draw(ctx, x: box.minX + 12, midY: box.midY, color: tone.ink(0.90))
-            ctx.setFillColor(tone.ink(0.25))
-            ctx.fill(CGRect(x: x - 9, y: box.midY - 6, width: 0.5, height: 12))
+            context.draw(ctx, x: box.minX + 12, midY: box.midY, color: tone.palette.secondary)
+            ctx.setFillColor(tone.palette.border)
+            ctx.fill(CGRect(x: x - 9, y: box.midY - 6, width: DSBorderWidth.hairline, height: 12))
         }
-        value.draw(ctx, x: x, midY: box.midY, color: tone.ink)
+        value.draw(ctx, x: x, midY: box.midY, color: tone.palette.primary)
     }
 
     static func badgeRect(size: CGSize, rect: CGRect, safe: CGRect, avoiding loupe: CGRect?) -> CGRect {

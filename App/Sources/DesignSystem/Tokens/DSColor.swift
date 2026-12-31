@@ -100,6 +100,13 @@ enum DSColor {
             let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             return CGColor(gray: 0, alpha: dark ? 0.52 : 0.36)
         }
+        // Neutral chrome over arbitrary captured pixels must retain contrast in either appearance.
+        static let screenshotShade = Color.black
+        static var annotationGuide: CGColor { NSColor.systemBlue.withAlphaComponent(0.65).cgColor }
+        static let screenshotGrid = CGColor(gray: 0.46, alpha: 0.27)
+        static let screenshotTarget = CGColor(gray: 0, alpha: 0.85)
+        static let screenshotHandleBorder = CGColor(gray: 0, alpha: 0.45)
+        static let screenshotBacking = CGColor(gray: 0.10, alpha: 1)
         static let screenshotEdge = CGColor(gray: 1, alpha: 1)
         static let screenshotKeyline = CGColor(gray: 0, alpha: 0.60)
 

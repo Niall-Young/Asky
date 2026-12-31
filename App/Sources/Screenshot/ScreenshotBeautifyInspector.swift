@@ -1,7 +1,6 @@
 import AppKit
 import ScreenshotCore
 import SwiftUI
-import Theme
 
 struct ScreenshotBeautifyInspector: View {
     @Bindable var beauty: ScreenshotBeautifySession
@@ -9,7 +8,7 @@ struct ScreenshotBeautifyInspector: View {
     @State private var group: Group = .gradients
     @State private var controlsReady = false
     @State private var hovered: ScreenshotBackdropStyle?
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 5)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: DSSpacing.xs), count: 5)
 
     private enum Group: CaseIterable {
         case gradients, wallpapers, colors, custom
@@ -27,24 +26,22 @@ struct ScreenshotBeautifyInspector: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Text(L10n.text("美化")).font(.system(size: 13, weight: .semibold))
+                DSLabel(L10n.text("美化")).dsTextStyle(.body)
                 Spacer()
-                InspectorButton(title: L10n.text("重置"), symbol: "arrow.counterclockwise") {
+                DSButton(title: L10n.text("重置")) {
                     beauty.reset()
                     group = .gradients
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            Divider()
+            .padding(.horizontal, DSSpacing.lg)
+            .padding(.vertical, DSSpacing.md)
+            Divider().padding(.horizontal, DSSpacing.lg)
             if controlsReady {
                 controls
             } else {
                 Spacer(minLength: 0)
             }
         }
-        .foregroundStyle(ThemeColor.kText)
-        .font(.system(size: 12))
         .onAppear { syncGroup() }
         .task {
             // Submit the stage and panel frame before mounting the swatches,
@@ -61,11 +58,11 @@ struct ScreenshotBeautifyInspector: View {
 
     private var controls: some View {
         AskyScrollView {
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: DSSpacing.sm) {
                 segments(Group.allCases, selection: $group) { $0.title }
                 library
                 Divider()
-                Text(L10n.text("画布比例")).fontWeight(.medium)
+                sectionTitle(L10n.text("画布比例"))
                 segments(ScreenshotCanvasAspectRatio.allCases, selection: $beauty.settings.aspectRatio) {
                     $0 == .auto ? L10n.text("自动") : $0.rawValue
                 }
@@ -81,7 +78,7 @@ struct ScreenshotBeautifyInspector: View {
                     }
                 }
             }
-            .padding(14)
+            .padding(DSSpacing.lg)
         }
     }
 
@@ -95,21 +92,18 @@ struct ScreenshotBeautifyInspector: View {
     }
 
     private func segments<T: Hashable>(_ values: [T], selection: Binding<T>, title: @escaping (T) -> String) -> some View {
-        HStack(spacing: 2) {
-            ForEach(values, id: \.self) { value in
-                InspectorButton(title: title(value), selected: selection.wrappedValue == value, expands: true) {
-                    selection.wrappedValue = value
-                }
-            }
+        let control = DSSegmentedControl(selection: selection, options: values.map { ($0, title($0)) }, style: .compact)
+        return ViewThatFits(in: .horizontal) {
+            control
+            AskyScrollView(.horizontal) { control.fixedSize() }
+                .frame(height: DSSizing.segmentHeight)
         }
-        .padding(3)
-        .background(RoundedRectangle(cornerRadius: 9).fill(ThemeColor.kInteractionHover).opacity(0.45))
     }
 
     @ViewBuilder private var library: some View {
         switch group {
         case .gradients:
-            LazyVGrid(columns: columns, spacing: 3) {
+            LazyVGrid(columns: columns, spacing: DSSpacing.xs) {
                 ForEach(ScreenshotGradientPreset.allCases, id: \.self) { preset in
                     swatch(.gradient(preset), title: preset.title) {
                         artwork { ScreenshotBeautifyRenderer.drawGradient(preset.colors, in: $0, rect: $1) }
@@ -118,7 +112,7 @@ struct ScreenshotBeautifyInspector: View {
             }
         case .wallpapers:
             sectionTitle(L10n.text("桌面与系统壁纸"))
-            LazyVGrid(columns: columns, spacing: 3) {
+            LazyVGrid(columns: columns, spacing: DSSpacing.xs) {
                 photo(.desktopWallpaper(blurred: false), title: L10n.text("桌面壁纸"))
                 photo(.desktopWallpaper(blurred: true), title: L10n.text("柔焦桌面壁纸"))
                 ForEach(beauty.store.systemWallpapers) { wallpaper in
@@ -126,7 +120,7 @@ struct ScreenshotBeautifyInspector: View {
                 }
             }
             sectionTitle(L10n.text("内置精选"))
-            LazyVGrid(columns: columns, spacing: 3) {
+            LazyVGrid(columns: columns, spacing: DSSpacing.xs) {
                 ForEach(ScreenshotBackdropStore.bundled, id: \.self) { id in
                     photo(.bundledWallpaper(id: id), title: wallpaperTitle(id))
                 }
@@ -137,7 +131,7 @@ struct ScreenshotBeautifyInspector: View {
                 }
             }
         case .colors:
-            LazyVGrid(columns: columns, spacing: 3) {
+            LazyVGrid(columns: columns, spacing: DSSpacing.xs) {
                 ForEach([0xffffff, 0xf2f3f5, 0xd7dbe4, 0x22242c, 0xf8d9cc, 0xffedbb, 0xc9eadd, 0xc9e4ff, 0xdcd4ff, 0xf7d1e3], id: \.self) { hex in
                     let color = ScreenshotRGBColor(hex: hex)
                     swatch(.solid(color), title: color.hexString) { Color(cgColor: color.cgColor) }
@@ -158,10 +152,12 @@ struct ScreenshotBeautifyInspector: View {
                     }
                 }
             }
-            ColorPicker(L10n.text("自定义颜色"), selection: customColor, supportsOpacity: false)
+            ColorPicker(selection: customColor, supportsOpacity: false) {
+                DSLabel(L10n.text("自定义颜色")).dsTextStyle(.body)
+            }
         case .custom:
-            InspectorButton(title: L10n.text("上传图片"), symbol: "plus", expands: true, action: chooseImage)
-            LazyVGrid(columns: columns, spacing: 3) {
+            DSButton(title: L10n.text("上传图片"), action: chooseImage)
+            LazyVGrid(columns: columns, spacing: DSSpacing.xs) {
                 ForEach(beauty.store.ids, id: \.self) { id in
                     photo(.customImage(id: id), title: L10n.text("图片"))
                 }
@@ -170,7 +166,7 @@ struct ScreenshotBeautifyInspector: View {
     }
 
     private func sectionTitle(_ title: String) -> some View {
-        Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(ThemeColor.kTextSubtle)
+        DSLabel(title).dsTextStyle(.sectionHeader, color: DSColor.Text.tertiary)
     }
 
     private var blur: Binding<Double> {
@@ -242,7 +238,7 @@ struct ScreenshotBeautifyInspector: View {
     private func swatch<Content: View>(_ style: ScreenshotBackdropStyle, title: String,
                                        @ViewBuilder content: () -> Content) -> some View {
         let selected = beauty.backdrop == style
-        let shape = RoundedRectangle(cornerRadius: 8)
+        let shape = DSRadius.shape(DSRadius.sm)
         return Button {
             var settings = beauty.settings
             settings.backdrop = style
@@ -253,14 +249,18 @@ struct ScreenshotBeautifyInspector: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
                 .clipShape(shape)
-                .overlay(shape.strokeBorder(ThemeColor.kBorder))
-                .padding(3)
-                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(ThemeColor.kText, lineWidth: 1.5)
-                    .opacity(selected ? 1 : hovered == style ? 0.5 : 0))
+                .overlay(shape.strokeBorder(DSColor.Border.default, lineWidth: DSBorderWidth.hairline))
+                .padding(DSSpacing.xxs)
+                .overlay {
+                    DSRadius.shape(DSRadius.md)
+                        .strokeBorder(selected ? DSColor.Icon.primary : hovered == style ? DSColor.Border.strong : .clear,
+                                      lineWidth: DSBorderWidth.focus)
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
         .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .screenshotTooltip(title)
         .overlay(alignment: .topTrailing) {
             if case .customImage(let id) = style, hovered == style {
@@ -268,9 +268,10 @@ struct ScreenshotBeautifyInspector: View {
                     do { try beauty.store.remove(id) }
                     catch { WindowRoomHUD.shared.show(L10n.text("删除背景图片失败"), kind: .error) }
                 } label: {
-                    Image(mingCute: "xmark", size: 10)
+                    Image(mingCute: "xmark", size: DSSizing.glyph)
+                        .foregroundStyle(DSColor.Icon.primary)
                         .frame(width: 20, height: 20)
-                        .interactiveGlassSurface(in: Circle(), followsLiquidGlassSetting: true)
+                        .interactiveGlassSurface(in: DSRadius.shape(DSRadius.sm), followsLiquidGlassSetting: true)
                 }
                 .buttonStyle(.pressScale)
                 .screenshotTooltip(L10n.text("删除"))
@@ -314,16 +315,13 @@ extension ScreenshotBeautifyPosition {
 
 private struct BeautifyPositionPicker: View {
     @Binding var selection: ScreenshotBeautifyPosition
-    @Environment(\.colorScheme) private var scheme
     @State private var hovered: ScreenshotBeautifyPosition?
     private let columns = Array(repeating: GridItem(.fixed(32), spacing: 2), count: 3)
 
     var body: some View {
-        let selectionFill = ThemeColor.kBackgroundTagSelected.color(for: scheme)
-        let neutral = ThemeColor.kText.color(for: scheme)
         HStack(alignment: .top) {
-            Text(L10n.text("位置")).fontWeight(.medium)
-                .padding(.top, 4)
+            DSLabel(L10n.text("位置")).dsTextStyle(.body)
+                .padding(.top, DSSpacing.xxs)
             Spacer()
             LazyVGrid(columns: columns, spacing: 2) {
                 ForEach(ScreenshotBeautifyPosition.allCases, id: \.self) { position in
@@ -331,14 +329,17 @@ private struct BeautifyPositionPicker: View {
                     Button {
                         selection = position
                     } label: {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(selected ? neutral : neutral.opacity(0.55))
+                        DSRadius.shape(DSRadius.xs)
+                            .fill(selected ? DSColor.Icon.primary : DSColor.Icon.tertiary)
                             .frame(width: 11, height: 7)
                             .frame(width: 22, height: 13, alignment: position.anchor)
-                            .frame(width: 32, height: 20)
-                            .background(RoundedRectangle(cornerRadius: 5).fill(
-                                selected ? selectionFill : neutral.opacity(hovered == position ? 0.1 : 0.035)
-                            ))
+                            .frame(width: DSSizing.formInputHeight, height: DSSizing.buttonHeight)
+                            .background {
+                                DSRadius.shape(DSRadius.sm)
+                                    .fill(selected ? DSColor.Surface.segment :
+                                            hovered == position ? DSColor.Interaction.hover : .clear)
+                                    .dsElevation(selected ? .subtle : .none)
+                            }
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.pressless)
@@ -349,8 +350,8 @@ private struct BeautifyPositionPicker: View {
                 }
             }
             .frame(width: 100)
-            .padding(4)
-            .background(RoundedRectangle(cornerRadius: 9).fill(ThemeColor.kInteractionHover.opacity(0.45)))
+            .padding(DSSpacing.xxs)
+            .background(DSColor.Surface.controlFill, in: DSRadius.shape(DSRadius.md))
         }
     }
 }
@@ -360,9 +361,6 @@ private struct BeautifySlider: View {
     @Binding var value: Double
     let maximum: Double
     let step: Double
-    @State private var hovered = false
-    @Environment(\.isEnabled) private var isEnabled
-    private let diameter: CGFloat = 13
 
     init(_ title: String, _ value: Binding<Double>, _ maximum: Double, step: Double = 1) {
         self.title = title
@@ -371,57 +369,20 @@ private struct BeautifySlider: View {
         self.step = step
     }
 
-    private var displayValue: String {
-        step == 1 ? String(Int(value.rounded())) : value.formatted(.percent.precision(.fractionLength(0...1)))
-    }
-
-    private func update(_ proposed: Double) {
-        guard isEnabled else { return }
-        let snapped = min(maximum, max(0, (proposed / step).rounded() * step))
-        if snapped != value { value = snapped }
-    }
-
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(title)
-                Spacer()
-                Text(displayValue).monospacedDigit().foregroundStyle(ThemeColor.kTextSubtle)
-            }
-            GeometryReader { proxy in
-                let travel = max(1, proxy.size.width - diameter)
-                let offset = travel * min(1, max(0, value / maximum))
-                ZStack(alignment: .leading) {
-                    Capsule().fill(ThemeColor.kBorder).frame(height: 4)
-                    Capsule().fill(ThemeColor.kText.opacity(0.85))
-                        .frame(width: offset + diameter / 2, height: 4)
-                    Circle()
-                        .fill(.white)
-                        .overlay(Circle().strokeBorder(ThemeColor.kBorder, lineWidth: 1))
-                        .shadow(color: .black.opacity(0.22), radius: 1.5, y: 1)
-                        .frame(width: diameter, height: diameter)
-                        .overlay(Circle().inset(by: -1.5).stroke(ThemeColor.kText.opacity(hovered ? 0.15 : 0), lineWidth: 2))
-                        .offset(x: offset)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onHover { hovered = $0 && isEnabled }
-                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                    update((drag.location.x - diameter / 2) / travel * maximum)
-                })
-            }
-            .frame(height: 18)
+        // The shared slider works in steps. Keep the document and renderer in their original units.
+        let steps = Binding<Int>(
+            get: { Int((value / step).rounded()) },
+            set: { value = min(maximum, max(0, Double($0) * step)) }
+        )
+        HStack(spacing: DSSpacing.sm) {
+            DSLabel(title).dsTextStyle(.body).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            DSSlider(value: steps, range: 0...Int((maximum / step).rounded()), unit: step == 1 ? "" : "%")
+                .frame(width: 156)
+                .accessibilityLabel(title)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(displayValue)
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: update(value + step)
-            case .decrement: update(value - step)
-            @unknown default: break
-            }
-        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
@@ -448,41 +409,6 @@ private struct WallpaperThumbnail: View {
         .task(id: Request(style: style, revision: revision)) {
             image = await ScreenshotBackdropStore.shared.image(for: style, screen: screen, thumbnail: true)
         }
-    }
-}
-
-private struct InspectorButton: View {
-    let title: String
-    var symbol: String?
-    var selected = false
-    var expands = false
-    let action: () -> Void
-    @State private var hovered = false
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let showHover = hovered && enabled
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if let symbol { Image(mingCute: symbol, size: 13) }
-                Text(title).lineLimit(1).minimumScaleFactor(0.75)
-            }
-            .font(.system(size: symbol == nil ? 11 : 12, weight: .medium))
-            .padding(.horizontal, symbol == nil ? 1 : 6)
-            .frame(maxWidth: expands ? .infinity : nil)
-            .frame(height: symbol == nil ? 23 : 28)
-            .background {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(selected ? ThemeColor.kBackgroundTagSelected : ThemeColor.kInteractionHover)
-                    .opacity(selected || showHover ? 1 : symbol != nil ? 0.75 : 0)
-            }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressScale)
-        .onHover { hovered = $0 }
-        .screenshotTooltip(title)
     }
 }
 

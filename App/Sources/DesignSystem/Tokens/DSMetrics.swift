@@ -3,7 +3,7 @@ import SwiftUI
 enum DSRadius {
     static let none: CGFloat = 0, xs: CGFloat = 4, sm: CGFloat = 6, md: CGFloat = 8
     static let lg: CGFloat = 10, xl: CGFloat = 12, xxl: CGFloat = 16
-    static let window: CGFloat = 24
+    static let window: CGFloat = 24, annotationText: CGFloat = 5
 
     static func concentric(outer: CGFloat, inset: CGFloat, minRadius: CGFloat = xs) -> CGFloat {
         max(minRadius, outer - inset)

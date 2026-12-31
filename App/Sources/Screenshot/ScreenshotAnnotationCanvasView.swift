@@ -271,8 +271,8 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
         }
         ctx.restoreGState()
         if let field, editing?.style.textBackground == false {
-            ctx.setStrokeColor(NSColor.systemBlue.withAlphaComponent(0.65).cgColor)
-            ctx.setLineWidth(1)
+            ctx.setStrokeColor(DSColor.Overlay.annotationGuide)
+            ctx.setLineWidth(DSBorderWidth.regular)
             ctx.setLineDash(phase: 0, lengths: [4, 3])
             ctx.stroke(field.frame.insetBy(dx: -0.5, dy: -0.5))
         }
@@ -296,7 +296,7 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
             ctx.restoreGState()
             if creating { return }
         }
-        ctx.setFillColor(ScreenshotAnnotationColor.white.cgColor)
+        ctx.setFillColor(DSColor.Overlay.screenshotEdge)
         func drawHandle(_ point: CGPoint) {
             let dot = CGRect(x: point.x - 4 * unit, y: point.y - 4 * unit, width: 8 * unit, height: 8 * unit)
             ctx.fillEllipse(in: dot)
@@ -509,7 +509,8 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
         let inset = NSSize(width: ScreenshotAnnotation.textPaddingX * scale,
                            height: ScreenshotAnnotation.textPaddingY * scale)
         if field.textContainerInset != inset { field.textContainerInset = inset }
-        if item.style.textBackground { field.layer?.cornerRadius = 5 * scale }
+        // Match the annotation renderer's image-space radius even at fractional zoom.
+        if item.style.textBackground { field.layer?.cornerRadius = DSRadius.annotationText * scale }
         item.text = field.string
         let rect = item.textRect
         let width = min(bounds.width, max(item.start == item.end ? 28 : 0, rect.width * scale))

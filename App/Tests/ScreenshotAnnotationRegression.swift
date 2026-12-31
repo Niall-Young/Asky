@@ -20,6 +20,7 @@ private enum ScreenshotAnnotationRegression {
         precondition(!NSApp.isActive && Keychain().isIsolated)
         checkWindowSelection()
         checkSelectionContrast()
+        checkReadoutStyle()
         checkWindowOutline()
         checkPinOpacity()
         let symbols: [ScreenshotAnnotationTool: String] = [
@@ -44,6 +45,7 @@ private enum ScreenshotAnnotationRegression {
         checkToolbarCursor()
         checkInspectorHeight()
         checkBeautifyPreview()
+        try await checkBeautifyControls()
         checkTransparentWindow()
         checkSelection()
         checkBeautifyTransition()
@@ -149,6 +151,22 @@ private enum ScreenshotAnnotationRegression {
         canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: start))
         precondition(results[4].0 == nil && results[4].1 == nil && !panel.isVisible)
         print("PASS own and external windows, floating and popup highlights, 120 moves per case without enumeration, click, display clipping, drag and reversal")
+    }
+
+    private static func checkReadoutStyle() {
+        let style = ScreenshotOverlayTextRenderer.Style(.caption)
+        let first = style.line("1111 × 1111")
+        let last = style.line("8888 × 8888")
+        precondition(first.size.height == 20 && first.size == last.size)
+        let label = style.line("Asky – 这是一个很长的窗口名称.png", limit: 90)
+        precondition(label.size.width > 0 && label.size.width <= 90 && label.size.height == 20)
+        for tone in [ScreenshotFrost.Tone.light, .dark] {
+            let ink = NSColor(cgColor: tone.palette.primary)!.usingColorSpace(.sRGB)!
+            let secondary = NSColor(cgColor: tone.palette.secondary)!.usingColorSpace(.sRGB)!
+            precondition(ink.alphaComponent > secondary.alphaComponent)
+            precondition(tone == .dark ? ink.redComponent > 0.9 : ink.redComponent < 0.1)
+        }
+        print("PASS screenshot 12/20 pt monospaced digits, truncation and both readout polarities")
     }
 
     private static func checkSelectionContrast() {
@@ -761,6 +779,8 @@ private enum ScreenshotAnnotationRegression {
         }
         let imageLayer = layer.sublayers?.first { $0.contents != nil && $0.minificationFilter == .trilinear }
         let stroke = layer.sublayers?.first { $0.borderWidth == 2 }
+        precondition(imageLayer?.cornerCurve == .continuous && stroke?.cornerCurve == .continuous)
+        precondition(imageLayer?.cornerRadius == DSRadius.window && stroke?.cornerRadius == imageLayer?.cornerRadius)
         precondition(imageLayer?.contents as AnyObject? === whiteImage && stroke?.borderColor?.alpha == 0.9)
         borderPanel.onKeyChange?(true)
         precondition(imageLayer?.contents as AnyObject? === whiteImage && stroke?.borderColor?.alpha == 1)
@@ -847,7 +867,7 @@ private enum ScreenshotAnnotationRegression {
             precondition(extClose.frame.intersects(panel.frame) && !panel.frame.contains(extClose.frame),
                          "External close button must straddle top-right corner of \(smallRect)")
             precondition(!extToolbar.frame.intersects(extClose.frame), "External toolbar and close must not overlap")
-            precondition((120...130).contains(extToolbar.frame.width), "Unexpected toolbar width \(extToolbar.frame.width)")
+            precondition(extToolbar.frame.width == 116, "Unexpected toolbar width \(extToolbar.frame.width)")
 
             guard let extToolbarContent = extToolbar.contentView else { preconditionFailure("Missing external toolbar") }
             guard let anchor = moreAnchor(in: extToolbarContent) else { preconditionFailure("Missing external More button") }
@@ -856,7 +876,7 @@ private enum ScreenshotAnnotationRegression {
                 for (cx, cy) in [(0, 0), (toolbarRep.pixelsWide - 1, 0), (0, toolbarRep.pixelsHigh - 1),
                                  (toolbarRep.pixelsWide - 1, toolbarRep.pixelsHigh - 1)] {
                     let alpha = toolbarRep.colorAt(x: cx, y: cy)?.alphaComponent ?? 1
-                    precondition(alpha < 0.05, "External toolbar corner (\(cx),\(cy)) must stay transparent (unclipped capsule), got alpha \(alpha)")
+                    precondition(alpha < 0.05, "External toolbar corner (\(cx),\(cy)) must stay transparent (continuous glass), got alpha \(alpha)")
                 }
             }
             anchor.openMenu()
@@ -954,6 +974,8 @@ private enum ScreenshotAnnotationRegression {
             let colors = view.selectedTextAttributes
             precondition(colors[.backgroundColor] as? NSColor == NSColor(SolidWindowPalette.actionFill(scheme)))
             precondition(colors[.foregroundColor] as? NSColor == NSColor(SolidWindowPalette.actionForeground(scheme)))
+            let paragraph = view.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+            precondition(paragraph?.minimumLineHeight == 22 && paragraph?.maximumLineHeight == 22)
             precondition(view.font?.pointSize == 14 && view.selectedRange() == NSRange(location: 6, length: 2))
         }
         precondition(ocr.preferredSelectedCopyText == "世界" && ocr.fullText == "Hello 世界\nSecond")
@@ -988,6 +1010,47 @@ private enum ScreenshotAnnotationRegression {
         precondition(ocr.marqueeNormalizedRect == nil && ocr.boxedText == "Hello 世界")
         precondition(!panel.isVisible)
         print("PASS screenshot OCR panel switching, geometry, marquee, selectable text and copy priority")
+    }
+
+    private static func checkBeautifyControls() async throws {
+        let rect = CGRect(x: 0, y: 0, width: 312, height: 760)
+        let context = CGContext(data: nil, width: 240, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let source = ScreenshotArtwork(image: context.makeImage()!, viewport: CGRect(x: 0, y: 0, width: 240, height: 120),
+                                       document: .init())
+        let saved = SurfaceCompatibility.state.liquidGlassEnabled
+        defer { SurfaceCompatibility.state.liquidGlassEnabled = saved }
+        for enabled in [false, true] {
+            SurfaceCompatibility.state.liquidGlassEnabled = enabled
+            for scheme in [ColorScheme.light, .dark] {
+                let panel = HiddenPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                                        backing: .buffered, defer: true)
+                let beauty = ScreenshotBeautifySession(source: source, initialPanel: .beautify)
+                let canvas = ScreenshotAnnotationCanvasView(artwork: source, inOverlay: false)
+                let probe = DSActionProbe()
+                let host = NSHostingView(rootView: ScreenshotBeautifyInspector(beauty: beauty, canvas: canvas)
+                    .frame(width: rect.width, height: rect.height)
+                    .nativeGlassBackground(in: DSRadius.shape(DSRadius.window), followsLiquidGlassSetting: true)
+                    .environment(\.colorScheme, scheme).environment(\.dsActionProbe, probe))
+                panel.contentView = host
+                for _ in 0..<20 {
+                    host.layoutSubtreeIfNeeded()
+                    if probe.frames["9:16"] != nil { break }
+                    try await Task.sleep(for: .milliseconds(15))
+                }
+                let names = ScreenshotCanvasAspectRatio.allCases.map { $0 == .auto ? L10n.text("自动") : $0.rawValue }
+                let frames = names.compactMap { probe.frames[$0] }
+                precondition(frames.count == names.count && frames.allSatisfy { $0.height == 28 })
+                precondition(abs(frames.first!.minX - 16) <= 0.5 && abs(frames.last!.maxX - rect.width + 16) <= 0.5)
+                for ratio in ScreenshotCanvasAspectRatio.allCases {
+                    probe.actions[ratio == .auto ? L10n.text("自动") : ratio.rawValue]?()
+                    precondition(beauty.settings.aspectRatio == ratio)
+                }
+                precondition(!panel.isVisible && !NSApp.isActive && Keychain.systemOperationCount == 0)
+                beauty.close()
+            }
+        }
+        print("PASS beautify 16 pt insets and all aspect ratios in both appearances with glass on/off")
     }
 
     private static func checkBeautifyPreview() {
@@ -1158,31 +1221,46 @@ private enum ScreenshotAnnotationRegression {
 
         SurfaceCompatibility.state.liquidGlassEnabled = false
 
-        // 1. Screenshot selection overlay toolbar (Capsule SurfacePanel)
+        let toolbar = ScreenshotBarMetrics.toolbar
+        let inspector = ScreenshotBarMetrics.inspector
+        for metrics in [toolbar, inspector, .hoverBar] {
+            precondition(metrics.radius - metrics.inset == metrics.buttonRadius)
+        }
         let session = ScreenshotAnnotationSession(document: .init())
         session.activate(.rectangle)
-        let toolbarView = ScreenshotAnnotationToolbar(
-            session: session,
-            onBeautify: {}, onOCR: {}, onPin: {}, onAskAI: {}, onSave: {}, onCancel: {}, onCopy: {}
-        )
-        .windowSurfaceBackground(in: Capsule())
-        let toolbarProbe = NSHostingView(rootView: toolbarView)
-        toolbarProbe.layoutSubtreeIfNeeded()
-        let toolbarSize = CGSize(width: max(240, ceil(toolbarProbe.fittingSize.width)),
-                                 height: max(46, ceil(toolbarProbe.fittingSize.height)))
-        let toolbarPanel = SurfacePanel()
-        toolbarPanel.setSurface(toolbarView, size: toolbarSize, cornerRadius: toolbarSize.height / 2, circular: true, glass: true)
-        assertLegacyBackdrop(toolbarPanel, expectedRadius: toolbarSize.height / 2, circular: true, label: "ScreenshotToolbar")
-
-        // 2. Screenshot annotation inspector (Capsule SurfacePanel)
-        let inspectorView = ScreenshotAnnotationInspector(session: session)
-            .windowSurfaceBackground(in: Capsule())
-        let inspectorProbe = NSHostingView(rootView: inspectorView)
-        inspectorProbe.layoutSubtreeIfNeeded()
-        let inspectorSize = inspectorProbe.fittingSize
-        let inspectorPanel = SurfacePanel()
-        inspectorPanel.setSurface(inspectorView, size: inspectorSize, cornerRadius: inspectorSize.height / 2, circular: true, glass: true)
-        assertLegacyBackdrop(inspectorPanel, expectedRadius: inspectorSize.height / 2, circular: true, label: "ScreenshotInspector")
+        func barPanel<V: View>(_ view: V, metrics: ScreenshotBarMetrics, label: String) -> SurfacePanel {
+            let content = view.windowSurfaceBackground(in: metrics.shape)
+            let probe = NSHostingView(rootView: content)
+            probe.layoutSubtreeIfNeeded()
+            let size = probe.fittingSize
+            precondition(size.height == metrics.height, "\(label) unexpected size \(size)")
+            let panel = SurfacePanel()
+            panel.setSurface(content, size: size, cornerRadius: metrics.radius, glass: true)
+            assertLegacyBackdrop(panel, expectedRadius: metrics.radius, circular: false, label: label)
+            return panel
+        }
+        let toolbarPanel = barPanel(ScreenshotAnnotationToolbar(
+            session: session, onScroll: {}, onBeautify: {}, onOCR: {}, onPin: {},
+            onAskAI: {}, onSave: {}, onCancel: {}, onCopy: {}
+        ), metrics: toolbar, label: "ScreenshotToolbar")
+        let inspectorPanel = barPanel(ScreenshotAnnotationInspector(session: session),
+                                      metrics: inspector, label: "ScreenshotInspector")
+        let state = ScreenshotScrollState()
+        let scroll = ScreenshotScrollToolbarView(captureOnly: false, state: state, onToggleAutoScroll: {},
+            onReset: {}, onEdit: {}, onPin: {}, onSave: {}, onCancel: {}, onFinish: {})
+        let scrollPanel = barPanel(scroll, metrics: toolbar, label: "ScrollToolbar")
+        state.pixelWidth = 3840
+        state.pixelHeight = 32000
+        for phase in ScreenshotScrollState.Phase.allCases {
+            state.phase = phase
+            let size = NSHostingView(rootView: scroll).fittingSize
+            precondition(size.height == toolbar.height && size.width <= scrollPanel.frame.width)
+        }
+        let preview = ScreenshotScrollPreviewView(state: state)
+            .windowSurfaceBackground(in: DSRadius.shape(DSRadius.popover))
+        let previewPanel = SurfacePanel()
+        previewPanel.setSurface(preview, size: CGSize(width: 184, height: 240), cornerRadius: DSRadius.popover, glass: true)
+        assertLegacyBackdrop(previewPanel, expectedRadius: DSRadius.popover, circular: false, label: "ScrollPreview")
 
         // 3. Screenshot instant tooltip (rounded SurfacePanel)
         let tooltipPanel = ScreenshotTooltipPresenter.shared.presentSurfaceForTesting(text: "矩形", shortcut: "R")
@@ -1194,32 +1272,31 @@ private enum ScreenshotAnnotationRegression {
         barePanel.setSurface(Text(verbatim: "Bare").padding(8), size: CGSize(width: 80, height: 32), cornerRadius: 12, glass: true)
         assertLegacyBackdrop(barePanel, expectedRadius: 12, circular: false, label: "BareGlassSurfacePanel")
 
-        // 5. Toggle Liquid Glass ON -> OFF live via WindowSurface.reconcile
-        SurfaceCompatibility.state.liquidGlassEnabled = true
-        for (panel, radius, circular, label) in [
-            (toolbarPanel, toolbarSize.height / 2, true, "ScreenshotToolbar"),
-            (inspectorPanel, inspectorSize.height / 2, true, "ScreenshotInspector"),
-            (tooltipPanel, TooltipBubble.cornerRadiusWithShortcut, false, "ScreenshotTooltip"),
-            (barePanel, CGFloat(12), false, "BareGlassSurfacePanel"),
-        ] {
-            WindowSurface.reconcile(panel)
-            assertNativeGlass(panel, expectedRadius: radius, circular: circular, label: label)
-        }
-        SurfaceCompatibility.state.liquidGlassEnabled = false
-        for (panel, radius, circular, label) in [
-            (toolbarPanel, toolbarSize.height / 2, true, "ScreenshotToolbar"),
-            (inspectorPanel, inspectorSize.height / 2, true, "ScreenshotInspector"),
-            (tooltipPanel, TooltipBubble.cornerRadiusWithShortcut, false, "ScreenshotTooltip"),
-            (barePanel, CGFloat(12), false, "BareGlassSurfacePanel"),
-        ] {
-            WindowSurface.reconcile(panel)
-            assertLegacyBackdrop(panel, expectedRadius: radius, circular: circular, label: label)
+        let surfaces = [
+            (toolbarPanel, toolbar.radius, "ScreenshotToolbar"),
+            (inspectorPanel, inspector.radius, "ScreenshotInspector"),
+            (scrollPanel, toolbar.radius, "ScrollToolbar"),
+            (previewPanel, DSRadius.popover, "ScrollPreview"),
+            (tooltipPanel, TooltipBubble.cornerRadiusWithShortcut, "ScreenshotTooltip"),
+            (barePanel, CGFloat(12), "BareGlassSurfacePanel"),
+        ]
+        for enabled in [true, false] {
+            SurfaceCompatibility.state.liquidGlassEnabled = enabled
+            for (panel, radius, label) in surfaces {
+                WindowSurface.reconcile(panel)
+                if WindowSurface.usesNativeGlass {
+                    assertNativeGlass(panel, expectedRadius: radius, circular: false, label: label)
+                } else {
+                    assertLegacyBackdrop(panel, expectedRadius: radius, circular: false, label: label)
+                }
+                precondition(!panel.isVisible && !NSApp.isActive && Keychain.systemOperationCount == 0)
+            }
         }
         print("PASS screenshot floating surfaces keep frosted backdrop when Liquid Glass is OFF")
     }
 
     private static func checkToolbarCursor() {
-        let bar = CGRect(x: -1100, y: 300, width: 800, height: 46)
+        let bar = CGRect(x: -1100, y: 300, width: 800, height: ScreenshotBarMetrics.toolbar.height)
         func usesArrow(_ x: CGFloat, _ y: CGFloat, inspector: CGRect? = nil) -> Bool {
             ScreenshotSelectionOverlaySession.toolbarContains(CGPoint(x: x, y: y), toolbar: bar, inspector: inspector)
         }
@@ -1230,8 +1307,8 @@ private enum ScreenshotAnnotationRegression {
             }
         }
         precondition(!usesArrow(bar.maxX + 0.5, bar.midY))
-        for y in [bar.minY - 42 - 6, bar.maxY + 6] {
-            let inspector = CGRect(x: bar.minX + 10, y: y, width: 260, height: 42)
+        for y in [bar.minY - 36 - 6, bar.maxY + 6] {
+            let inspector = CGRect(x: bar.minX + 10, y: y, width: 260, height: 36)
             for row in stride(from: min(bar.midY, inspector.midY), through: max(bar.midY, inspector.midY), by: 0.5) {
                 precondition(usesArrow(inspector.midX, row, inspector: inspector))
             }
@@ -1249,9 +1326,9 @@ private enum ScreenshotAnnotationRegression {
             let inspector = ScreenshotAnnotationInspector(session: session)
             let overlay = NSHostingView(rootView: inspector)
             let editor = NSHostingView(rootView: inspector
-                .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
+                .nativeGlassBackground(in: ScreenshotBarMetrics.inspector.shape, followsLiquidGlassSetting: true)
                 .opacity(session.showsInspector ? 1 : 0))
-            precondition(overlay.fittingSize.height == 42 && editor.fittingSize.height == 42,
+            precondition(overlay.fittingSize.height == 36 && editor.fittingSize.height == 36,
                          "Unexpected inspector height for \(String(describing: session.tool))")
         }
         for tool in ScreenshotAnnotationTool.allCases {
@@ -1260,38 +1337,41 @@ private enum ScreenshotAnnotationRegression {
             if tool == .roundedRectangle {
                 // SwiftUI does not expose button accessibility children in an unordered panel.
                 // Compare the rendered selection for each preset with a non-preset radius.
-                func pixels(_ radius: CGFloat) -> [UInt8] {
+                func pixels(_ radius: CGFloat, _ scheme: ColorScheme) -> [UInt8] {
                     session.modify { $0.cornerRadius = radius }
                     let inspector = ScreenshotAnnotationInspector(session: session)
-                    let host = NSHostingView(rootView: inspector.fixedSize().background(Color.white)
-                        .environment(\.colorScheme, .light))
+                    let host = NSHostingView(rootView: inspector.fixedSize().background(DSColor.Background.canvas)
+                        .environment(\.colorScheme, scheme))
                     let panel = HiddenPanel(contentRect: CGRect(origin: .zero, size: host.fittingSize),
                                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
                     panel.contentView = host
                     host.layoutSubtreeIfNeeded()
                     let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
                     host.cacheDisplay(in: host.bounds, to: rep)
-                    precondition(!panel.isVisible && host.bounds.height == 42)
+                    precondition(!panel.isVisible && host.bounds.height == 36)
                     let width = Int(host.bounds.width)
-                    let context = CGContext(data: nil, width: width, height: 42,
+                    let context = CGContext(data: nil, width: width, height: 36,
                                             bitsPerComponent: 8, bytesPerRow: width * 4,
                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
                     context.draw(rep.cgImage!, in: host.bounds)
                     let bytes = context.data!.assumingMemoryBound(to: UInt8.self)
-                    return (0..<(width * 42)).map { bytes[$0 * 4] }
+                    return (0..<(width * 36)).map { bytes[$0 * 4] }
                 }
-                let baseline = pixels(11)
-                let width = baseline.count / 42
-                for (index, radius) in [0, 8, 14, 24, 36].enumerated() {
-                    let selected = pixels(CGFloat(radius))
-                    let center = width - 9 - 13 - (4 - index) * 27
-                    let changed = baseline.indices.filter { baseline[$0] != selected[$0] }
-                    precondition(changed.count > 100 && changed.allSatisfy { abs($0 % width - center) <= 14 },
-                                 "Expected only the radius \(radius) button to highlight")
-                    check()
+                for scheme in [ColorScheme.light, .dark] {
+                    let baseline = pixels(11, scheme)
+                    let width = baseline.count / 36
+                    for (index, radius) in [0, 8, 14, 24, 36].enumerated() {
+                        let selected = pixels(CGFloat(radius), scheme)
+                        let center = width - 6 - 12 - (4 - index) * 26
+                        // Independent captures can differ by one sRGB level on antialiased edges.
+                        let changed = baseline.indices.filter { abs(Int(baseline[$0]) - Int(selected[$0])) > 1 }
+                        precondition(changed.count > 100 && changed.allSatisfy { abs($0 % width - center) <= 13 },
+                                     "Expected only the radius \(radius) button to highlight in \(scheme)")
+                        check()
+                    }
                 }
-                print("PASS screenshot corner radius inspector presets and 42 pt height")
+                print("PASS screenshot corner radius inspector presets and 36 pt height")
             }
             if tool == .mosaic {
                 session.modify { $0.brush = true }

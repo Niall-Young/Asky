@@ -72,7 +72,7 @@ private struct ScreenshotEditorScrim: View {
     let beauty: ScreenshotBeautifySession
 
     var body: some View {
-        Color.black.opacity(beauty.scrimOpacity)
+        DSColor.Overlay.screenshotShade.opacity(beauty.scrimOpacity)
     }
 }
 
@@ -581,14 +581,14 @@ private struct ScreenshotEditorContent: View {
                 ViewThatFits(in: .horizontal) {
                     tools
                     AskyScrollView(.horizontal) { tools.fixedSize() }
-                        .frame(height: 44)
+                        .frame(height: ScreenshotBarMetrics.toolbar.height)
                 }
                 .opacity(beauty.isPresented ? 1 : 0)
                 .offset(y: beauty.isPresented ? 0 : -10)
                 BeautifyStage(canvas: canvas, beauty: beauty, ocr: ocr, originScreenRect: originScreenRect, screenFrame: screenFrame)
                 // Reserve the inspector height even for tools with no options.
                 ScreenshotAnnotationInspector(session: canvas.session)
-                    .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
+                    .nativeGlassBackground(in: ScreenshotBarMetrics.inspector.shape, followsLiquidGlassSetting: true)
                     .opacity(beauty.isPresented && beauty.panelMode != .ocr && canvas.session.showsInspector ? 1 : 0)
                     .offset(y: beauty.isPresented ? 0 : 10)
             }
@@ -603,15 +603,18 @@ private struct ScreenshotEditorContent: View {
                 }
                 .frame(width: 312)
                 .frame(maxHeight: .infinity)
-                .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 16), followsLiquidGlassSetting: true)
+                .clipShape(DSRadius.shape(DSRadius.window))
+                .nativeGlassBackground(in: DSRadius.shape(DSRadius.window), followsLiquidGlassSetting: true)
                 .offset(x: beauty.isPresented ? 0 : 340)
                 .opacity(beauty.isPresented ? 1 : 0)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.88), value: beauty.panelMode)
-        .padding(16)
+        .padding(DSSpacing.lg)
         .padding(safeInsets)
+        // Keep the full-screen scrim outside the workspace clip, including the menu bar seam.
+        .clipShape(DSRadius.shape(DSRadius.window))
         .background(ScreenshotEditorScrim(beauty: beauty))
         .allowsHitTesting(!beauty.isReturning)
         .onAppear {
@@ -637,7 +640,7 @@ private struct ScreenshotEditorContent: View {
             onCancel: onCancel,
             onCopy: { onExport(.copy) }
         )
-        .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
+        .nativeGlassBackground(in: ScreenshotBarMetrics.toolbar.shape, followsLiquidGlassSetting: true)
     }
 }
 
@@ -695,10 +698,11 @@ struct BeautifyStage: View {
             }
             .overlay {
                 if !settings.isActive {
-                    Rectangle().strokeBorder(.white.opacity(beauty.isPresented ? 0.3 : 0)).allowsHitTesting(false)
+                    Rectangle().strokeBorder(DSColor.Border.glassRim, lineWidth: DSBorderWidth.hairline)
+                        .opacity(beauty.isPresented ? 1 : 0).allowsHitTesting(false)
                 }
             }
-            .shadow(color: .black.opacity(settings.isActive || !beauty.isPresented ? 0 : 0.28), radius: 12, y: 4)
+            .dsElevation(settings.isActive || !beauty.isPresented ? .none : .menu)
             .scaleEffect(beauty.isPresented ? 1 : collapsed.scale, anchor: anchor)
             .offset(beauty.isPresented ? .zero : collapsed.offset)
             .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
@@ -832,7 +836,7 @@ struct BeautifyPreview<Content: View>: View {
             let path = shape.path(in: rect)
             for (y, radius, opacity) in [(ambient, blur, 0.50), (contact, blur * 0.24, 0.29)] {
                 var pass = context
-                pass.addFilter(.shadow(color: .black.opacity(strength * opacity), radius: radius * scale * layout.renderScale * 0.5,
+                pass.addFilter(.shadow(color: DSColor.Overlay.screenshotShade.opacity(strength * opacity), radius: radius * scale * layout.renderScale * 0.5,
                                        y: y * scale * layout.renderScale, options: .shadowOnly))
                 if let image {
                     pass.drawLayer { layer in
@@ -840,7 +844,7 @@ struct BeautifyPreview<Content: View>: View {
                         layer.draw(image, in: rect)
                     }
                 } else {
-                    pass.fill(path, with: .color(.black))
+                    pass.fill(path, with: .color(DSColor.Overlay.screenshotShade))
                 }
             }
         }

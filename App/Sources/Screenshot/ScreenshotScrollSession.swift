@@ -7,7 +7,6 @@ import os
 import ScreenCaptureKit
 import ScreenshotCore
 import SwiftUI
-import Theme
 import ToolService
 
 enum ScreenshotScrollOutcome {
@@ -201,7 +200,7 @@ final class ScreenshotScrollSession {
             onCancel: { [weak self] in self?.cancel() },
             onFinish: { [weak self] in self?.finish(.copy) }
         )
-        .windowSurfaceBackground(in: Capsule())
+        .windowSurfaceBackground(in: ScreenshotBarMetrics.toolbar.shape)
 
         let panel = SurfacePanel()
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
@@ -211,13 +210,13 @@ final class ScreenshotScrollSession {
         let probe = NSHostingView(rootView: content)
         probe.layoutSubtreeIfNeeded()
         let fitting = probe.fittingSize
-        let size = CGSize(width: max(360, ceil(fitting.width) + 12), height: max(46, ceil(fitting.height)))
+        let size = CGSize(width: ceil(fitting.width), height: ScreenshotBarMetrics.toolbar.height)
         let origin = ScreenshotCropGeometry.toolbarOrigin(
             for: selectionInScreen,
             toolbarSize: size,
             within: screenFrame
         )
-        panel.setSurface(content, size: size, cornerRadius: size.height / 2, circular: true, glass: true)
+        panel.setSurface(content, size: size, cornerRadius: ScreenshotBarMetrics.toolbar.radius, glass: true)
         panel.setFrameOrigin(origin)
         panel.orderFrontRegardless()
         toolbarPanel = panel
@@ -244,7 +243,7 @@ final class ScreenshotScrollSession {
         let originY = min(max(screenFrame.minY + margin + 56, desiredY), screenFrame.maxY - panelHeight - margin)
 
         let content = ScreenshotScrollPreviewView(state: state)
-            .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .windowSurfaceBackground(in: DSRadius.shape(DSRadius.popover))
 
         let panel = SurfacePanel()
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
@@ -253,7 +252,7 @@ final class ScreenshotScrollSession {
         panel.setSurface(
             content,
             size: CGSize(width: panelWidth, height: panelHeight),
-            cornerRadius: 14,
+            cornerRadius: DSRadius.popover,
             circular: false,
             glass: true
         )
@@ -790,15 +789,15 @@ private final class ScreenshotScrollBorderView: NSView {
         let targetRect = bounds.insetBy(dx: selectionInset, dy: selectionInset)
         // Draw frame just outside the capture rect so the border never obscures edge pixels.
         let strokeRect = targetRect.insetBy(dx: -1.5, dy: -1.5)
-        let accent = NSColor.controlAccentColor
+        let accent = DSColor.Overlay.screenshotEdge
 
         ctx.saveGState()
-        ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.35).cgColor)
-        ctx.setLineWidth(4)
+        ctx.setStrokeColor(DSColor.Overlay.screenshotKeyline)
+        ctx.setLineWidth(3 * DSBorderWidth.regular)
         ctx.stroke(strokeRect)
 
-        ctx.setStrokeColor(accent.withAlphaComponent(0.95).cgColor)
-        ctx.setLineWidth(2)
+        ctx.setStrokeColor(accent)
+        ctx.setLineWidth(DSBorderWidth.regular)
         ctx.setLineDash(phase: 0, lengths: [8, 5])
         ctx.stroke(strokeRect)
         ctx.restoreGState()
@@ -807,8 +806,8 @@ private final class ScreenshotScrollBorderView: NSView {
         let cornerLen: CGFloat = min(14, min(targetRect.width, targetRect.height) * 0.2)
         let cornerRect = targetRect.insetBy(dx: -2, dy: -2)
         ctx.saveGState()
-        ctx.setStrokeColor(accent.cgColor)
-        ctx.setLineWidth(2.5)
+        ctx.setStrokeColor(accent)
+        ctx.setLineWidth(2 * DSBorderWidth.regular)
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
 
@@ -830,29 +829,24 @@ private final class ScreenshotScrollBorderView: NSView {
 
 // MARK: - Live Preview Panel View
 
-private struct ScreenshotScrollPreviewView: View {
+struct ScreenshotScrollPreviewView: View {
     let state: ScreenshotScrollState
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Text(L10n.text("实时预览"))
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(ThemeColor.kText)
-                Spacer(minLength: 4)
-                if !state.dimensionText.isEmpty {
-                    Text(verbatim: state.dimensionText)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(ThemeColor.kTextSubtle)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DSSpacing.xs) {
+                    title
+                    Spacer(minLength: DSSpacing.xs)
+                    dimensions
                 }
+                VStack(alignment: .leading, spacing: DSSpacing.none) { title; dimensions }
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.horizontal, DSSpacing.md)
+            .padding(.vertical, DSSpacing.sm)
 
-            Rectangle()
-                .fill(ThemeColor.kBorder)
-                .frame(height: 1)
+            Rectangle().fill(DSColor.Border.default).frame(height: DSBorderWidth.hairline)
 
             ScrollViewReader { proxy in
                 AskyScrollView {
@@ -862,19 +856,17 @@ private struct ScreenshotScrollPreviewView: View {
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
                                 .frame(maxWidth: .infinity)
-                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .clipShape(DSRadius.shape(DSRadius.sm))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .strokeBorder(ThemeColor.kBorder, lineWidth: 0.75)
+                                    DSRadius.shape(DSRadius.sm)
+                                        .strokeBorder(DSColor.Border.default, lineWidth: DSBorderWidth.thin)
                                 )
                         } else {
                             VStack(spacing: 6) {
                                 Image(mingCute: "scroll-capture", size: 22)
-                                    .foregroundStyle(ThemeColor.kTextSubtle)
-                                Text(L10n.text("向下滚动以开始拼接"))
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(ThemeColor.kTextSubtle)
-                                    .multilineTextAlignment(.center)
+                                    .foregroundStyle(DSColor.Icon.secondary)
+                                DSLabel(L10n.text("向下滚动以开始拼接"))
+                                    .dsTextStyle(.caption, color: DSColor.Text.secondary, alignment: .center)
                             }
                             .frame(maxWidth: .infinity, minHeight: 160)
                         }
@@ -891,11 +883,19 @@ private struct ScreenshotScrollPreviewView: View {
         }
         .actionArrowCursor()
     }
+
+    private var title: some View { DSLabel(L10n.text("实时预览")).dsTextStyle(.caption) }
+
+    @ViewBuilder private var dimensions: some View {
+        if !state.dimensionText.isEmpty {
+            DSLabel(state.dimensionText).dsTextStyle(.caption, color: DSColor.Text.secondary).monospacedDigit()
+        }
+    }
 }
 
 // MARK: - Floating Scroll Control Toolbar
 
-private struct ScreenshotScrollToolbarView: View {
+struct ScreenshotScrollToolbarView: View {
     let captureOnly: Bool
     let state: ScreenshotScrollState
     let onToggleAutoScroll: () -> Void
@@ -910,48 +910,32 @@ private struct ScreenshotScrollToolbarView: View {
         state.phase == .scrollTooFast || state.phase == .reachedLimit
     }
 
+    private func status(_ text: String, dimensions: String) -> some View {
+        HStack(spacing: DSSpacing.accessoryGap) {
+            Circle()
+                .fill(isWarning ? DSColor.Icon.warning : DSColor.Icon.secondary)
+                .frame(width: DSSpacing.accessoryGap, height: DSSpacing.accessoryGap)
+            DSLabel(text).dsTextStyle(.caption, color: isWarning ? DSColor.Text.warning : DSColor.Text.primary)
+            if !dimensions.isEmpty {
+                DSLabel(dimensions).dsTextStyle(.caption, color: DSColor.Text.secondary).monospacedDigit()
+            }
+        }.lineLimit(1)
+    }
+
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: DSSpacing.xxs) {
             ZStack(alignment: .leading) {
                 ForEach(ScreenshotScrollState.Phase.allCases, id: \.self) { phase in
-                    HStack(spacing: 6) {
-                        Circle().frame(width: 7, height: 7)
-                        Text(phase.statusText)
-                            .font(.system(size: 12, weight: .medium))
-                            .lineLimit(1)
-                        Text(verbatim: "9999 × 99999")
-                            .font(.system(size: 11, weight: .regular))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                    }
-                    .hidden()
-                    .accessibilityHidden(true)
+                    status(phase.statusText, dimensions: "99999 × 99999").hidden().accessibilityHidden(true)
                 }
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(isWarning ? AnyShapeStyle(ThemeColor.kWarning) : AnyShapeStyle(ThemeColor.kTextLink))
-                        .frame(width: 7, height: 7)
-                    Text(state.statusText)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(isWarning ? AnyShapeStyle(ThemeColor.kWarning) : AnyShapeStyle(ThemeColor.kText))
-                        .lineLimit(1)
-                    if !state.dimensionText.isEmpty {
-                        Text(verbatim: state.dimensionText)
-                            .font(.system(size: 11, weight: .regular))
-                            .monospacedDigit()
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .lineLimit(1)
-                    }
-                }
+                status(state.statusText, dimensions: state.dimensionText)
             }
-            .padding(.leading, 6)
-            .padding(.trailing, 4)
+            .padding(.horizontal, DSSpacing.accessoryGap)
 
-            ScrollToolbarDivider()
+            ScreenshotToolbarDivider()
 
             ScreenshotToolbarIconButton(
                 symbol: state.isAutoScrolling ? "stop.fill" : "arrow.down",
-                iconSize: state.isAutoScrolling ? 14 : 17,
                 tooltip: state.isAutoScrolling ? L10n.text("停止自动滚动") : L10n.text("自动滚动"),
                 selected: state.isAutoScrolling,
                 action: onToggleAutoScroll
@@ -962,7 +946,7 @@ private struct ScreenshotScrollToolbarView: View {
                 action: onReset
             )
 
-            ScrollToolbarDivider()
+            ScreenshotToolbarDivider()
 
             if !captureOnly {
                 ScreenshotToolbarIconButton(symbol: "line-squiggle", tooltip: L10n.text("标注与编辑"), action: onEdit)
@@ -972,20 +956,10 @@ private struct ScreenshotScrollToolbarView: View {
             ScreenshotToolbarIconButton(symbol: "xmark", tooltip: L10n.text("取消"), shortcut: "Esc", action: onCancel)
             ScreenshotToolbarIconButton(symbol: "checkmark", tooltip: captureOnly ? L10n.text("完成") : L10n.text("完成并复制"), shortcut: "↵", isPrimary: true, action: onFinish)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
+        .padding(ScreenshotBarMetrics.toolbar.inset)
         .actionArrowCursor()
         .onHover { hovering in
             if hovering { NSCursor.arrow.set() }
         }
-    }
-}
-
-private struct ScrollToolbarDivider: View {
-    var body: some View {
-        Rectangle()
-            .fill(ThemeColor.kBorder)
-            .frame(width: 1, height: 20)
-            .padding(.horizontal, 3)
     }
 }

@@ -3,7 +3,6 @@ import CoreGraphics
 import Observation
 import ScreenshotCore
 import SwiftUI
-import Theme
 
 struct ScreenshotPinCallbacks {
     let onEdit: (CGImage, String?, ScreenshotArtwork?, ScreenshotEditorPanelMode, CGRect?,
@@ -91,7 +90,7 @@ struct ScreenshotPinBorderStyle {
     ) -> Self {
         let resolvedBrand = brandColor ?? BrandTheme.shared.color
         let minSide = min(size.width, size.height)
-        let baseWidth: CGFloat = 2
+        let baseWidth = 2 * DSBorderWidth.regular
         let lineWidth = minSide > 0 ? min(baseWidth, max(1.0, minSide / 4)) : baseWidth
         let alpha: CGFloat = isActive ? 1.0 : 0.9
         return Self(color: resolvedBrand.nsColor.withAlphaComponent(alpha), lineWidth: lineWidth)
@@ -99,7 +98,7 @@ struct ScreenshotPinBorderStyle {
 
     static func cornerRadius(for size: CGSize) -> CGFloat {
         let minSide = max(0, min(size.width, size.height))
-        return min(LauncherLayout.shellCornerRadius, minSide * 0.4)
+        return min(DSRadius.window, minSide * 0.4)
     }
 }
 
@@ -1058,6 +1057,8 @@ private final class ScreenshotPinCanvasView: NSView {
         imageLayer.minificationFilter = .trilinear
         imageLayer.magnificationFilter = .linear
         imageLayer.masksToBounds = true
+        imageLayer.cornerCurve = .continuous
+        borderLayer.cornerCurve = .continuous
         layer?.addSublayer(imageLayer)
         layer?.addSublayer(borderLayer)
         layoutImage()
@@ -1333,9 +1334,9 @@ private struct PinCloseButtonHUD: View {
     let onClose: () -> Void
 
     var body: some View {
-        PinGlassCircleButton(
+        PinGlassButton(
             symbol: "xmark",
-            iconSize: 12.5,
+            iconSize: DSSizing.glyph,
             diameter: 28,
             tooltip: L10n.text("关闭贴图"),
             shortcut: "Esc",
@@ -1353,7 +1354,7 @@ private struct PinStatusBadgeHUD: View {
     var body: some View {
         if let badge = state.statusBadgeText {
             PinStatusLabel(text: badge)
-                .modifier(ConditionalLegacyFloatingShadow(enabled: showsLegacyShadow, radius: 10, y: 3))
+                .dsLegacyElevation(showsLegacyShadow ? .menu : .none)
         }
     }
 }
@@ -1381,18 +1382,17 @@ private struct PinBottomPillHUD: View {
     var body: some View {
         HStack(spacing: 6) {
             HStack(spacing: 2) {
-                PinGlassPillButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
-                PinGlassPillButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
+                ScreenshotToolbarIconButton(metrics: .hoverBar, symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
+                ScreenshotToolbarIconButton(metrics: .hoverBar, symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
+            .padding(ScreenshotBarMetrics.hoverBar.inset)
             .interactiveGlassSurface(
-                in: Capsule(),
+                in: ScreenshotBarMetrics.hoverBar.shape,
                 followsLiquidGlassSetting: true,
                 matchesActiveAppearance: true,
                 illumination: false
             )
-            .modifier(ConditionalLegacyFloatingShadow(enabled: showsLegacyShadow, radius: 12, y: 4))
+            .dsLegacyElevation(showsLegacyShadow ? .menu : .none)
 
             PinMoreButton(isOpen: state.isMenuOpen, isExpanded: state.isMenuExpanded, showsLegacyShadow: showsLegacyShadow,
                           onOpen: onShowMoreMenu, onClose: onHideMoreMenu)
@@ -1410,7 +1410,7 @@ private struct PinMoreButton: View {
     @State private var anchor = SettingsMoreMenuAnchorBox()
 
     var body: some View {
-        PinGlassCircleButton(symbol: "ellipsis.vertical", iconSize: 16.5, diameter: 36,
+        PinGlassButton(symbol: "ellipsis.vertical", iconSize: DSSizing.cellIconSize, diameter: ScreenshotBarMetrics.hoverBar.height,
                              tooltip: L10n.text("更多"), showsLegacyShadow: showsLegacyShadow, action: open)
             .accessibilityLabel(L10n.text("更多"))
             .modifier(MenuMorphOpacity(.trigger, expanded: isExpanded))
@@ -1427,21 +1427,7 @@ private struct PinMoreButton: View {
     }
 }
 
-private struct ConditionalLegacyFloatingShadow: ViewModifier {
-    let enabled: Bool
-    let radius: CGFloat
-    let y: CGFloat
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.legacyFloatingShadow(radius: radius, y: y)
-        } else {
-            content
-        }
-    }
-}
-
-private struct PinGlassCircleButton: View {
+private struct PinGlassButton: View {
     let symbol: String
     let iconSize: CGFloat
     let diameter: CGFloat
@@ -1453,35 +1439,16 @@ private struct PinGlassCircleButton: View {
     var body: some View {
         Button(action: action) {
             Image(mingCute: symbol, size: iconSize)
-                .foregroundStyle(ThemeColor.kText)
+                .foregroundStyle(DSColor.Icon.primary)
                 .frame(width: diameter, height: diameter)
                 .interactiveGlassSurface(
-                    in: Circle(),
+                    in: ScreenshotBarMetrics.hoverBar.shape,
                     followsLiquidGlassSetting: true,
                     matchesActiveAppearance: true
                 )
-                .modifier(ConditionalLegacyFloatingShadow(enabled: showsLegacyShadow, radius: 8, y: 2))
+                .dsLegacyElevation(showsLegacyShadow ? .menu : .none)
         }
         .buttonStyle(.pressScale)
         .screenshotTooltip(tooltip, shortcut: shortcut)
-    }
-}
-
-private struct PinGlassPillButton: View {
-    let symbol: String
-    let tooltip: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(mingCute: symbol, size: 16.5)
-                .foregroundStyle(ThemeColor.kText)
-                .frame(width: 32, height: 28)
-                .contentShape(Capsule())
-                .glassHoverFeedback(in: Capsule(), legacyOnly: true, followsLiquidGlassSetting: true)
-        }
-        .buttonStyle(.pressScale)
-        .accessibilityLabel(tooltip)
-        .screenshotTooltip(tooltip)
     }
 }
