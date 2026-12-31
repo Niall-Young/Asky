@@ -12,7 +12,7 @@ struct DSDialogGallery: View {
             case .confirm: ["Approval queue", "Quit", "Download error"]
             case .delete: ["Provider", "Clear history", "Message", "Long list"]
             case .permission: ["Accessibility", "Denied", "Restricted", "Drag", "Retry", "Restart"]
-            case .form: ["Translate"]
+            case .form: ["Translate", "Add Plugin"]
             case .input: ["URL", "Password"]
             case .multiple: ["Command link", "Tool approval"]
             }
@@ -78,8 +78,8 @@ private struct DSDialogPane: View {
                     DSSelect(selection: $selection, options: scene.variants.indices.map { ($0, scene.variants[$0]) })
                 }
                 Spacer()
-                if scene == .delete || scene == .input {
-                    let label = scene == .input ? "Busy" : "Disabled"
+                if scene == .delete || scene == .input || (scene == .form && selection == 1) {
+                    let label = scene == .delete ? "Disabled" : "Busy"
                     DSLabel(label).dsTextStyle(.control)
                     DSSwitch(title: label, isOn: $disabled)
                 }
@@ -167,7 +167,12 @@ private struct DSDialogPane: View {
                     step: step, proceed: { finish(step.action) }, close: cancel)
             }
         case .form:
-            DSDialogPreview(onFinish: finish)
+            if selection == 0 {
+                DSDialogPreview(onFinish: finish)
+            } else {
+                PluginInstallDialog(busy: disabled, browse: { _, _ in URL(filePath: "/Projects/Plugin") },
+                                    submit: { _, _ in finish("Install") }, close: cancel)
+            }
         case .input:
             if selection == 0 {
                 DSLinkDialog(original: "", surface: .glass, busy: disabled,

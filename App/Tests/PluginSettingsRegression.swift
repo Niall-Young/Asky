@@ -84,6 +84,16 @@ private enum PluginSettingsRegression {
         defer { if let monitor { NSEvent.removeMonitor(monitor) } }
         Task { @MainActor in
             do {
+                if offscreen && CommandLine.arguments.contains("--plugin-install-dialog") {
+                    try require(Keychain().isIsolated && !NSApp.isActive, "Isolated plugin dialog host")
+                    for scheme in [ColorScheme.light, .dark] {
+                        try await checkInstallDialog(scheme)
+                    }
+                    try require(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible)
+                                && Keychain.systemOperationCount == 0, "Offscreen plugin dialog isolation")
+                    print("PASS plugin install dialog, isActive=false, Keychain.systemOperationCount=0")
+                    exit(0)
+                }
                 if offscreen && CommandLine.arguments.contains("--web-search") {
                     try await checkWebSearch()
                     try await captureBrowserSettings()
@@ -705,6 +715,115 @@ private enum PluginSettingsRegression {
         }
     }
 
+    static func checkInstallDialog(_ scheme: ColorScheme) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        app.preferences.pluginsEnabled = true
+        app.settingsRouter.selectTab(.extensions)
+        let probe = DSActionProbe()
+        let window = SettingsEditingWindow(contentRect: NSRect(origin: .zero, size: SettingsWindow.minimumSize),
+                                           styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        var frames: [String: CGRect] = [:]
+        DSSettingsMeasurement.record = { role, frame in frames[role] = frame }
+        defer { DSSettingsMeasurement.record = nil }
+        let host = NSHostingView(rootView: PluginExtensionSettingsView(app: app)
+            .environment(\.dsActionProbe, probe).environment(\.colorScheme, scheme).environment(\.displayScale, 2))
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let add = L10n.text("添加功能插件", table: .plugins)
+        let local = L10n.text("本地文件夹", table: .plugins)
+        let url = "https://github.com/owner/repo"
+        let submit = "settings-dialog-submit", cancel = "settings-dialog-close"
+        func overlay() -> SettingsDialogOverlay? { host.subviews.compactMap { $0 as? SettingsDialogOverlay }.first }
+        func field(_ prompt: String) -> NSTextField? {
+            guard let dialog = overlay() else { return nil }
+            return descendants(dialog).compactMap { $0 as? NSTextField }.first {
+                ($0.placeholderString ?? $0.placeholderAttributedString?.string) == prompt
+            }
+        }
+        try await until { probe.actions[add] != nil }
+        probe.actions[add]?()
+        try await until { field(url)?.currentEditor() != nil && probe.actions[local] != nil }
+        guard let dialog = overlay(), let editor = field(url)?.currentEditor() else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        let size = dialog.card.bounds.size
+        func capture(_ mode: String) throws {
+            host.layoutSubtreeIfNeeded()
+            let card = dialog.card.frame
+            try require(!window.isVisible && !NSApp.isActive && card.size == size &&
+                        card.width == SettingsMetrics.dialogWidthStandard && card.height < 240,
+                        "Compact two-row plugin form must stay the same size: \(card)")
+            guard let input = frames[mode == "local" ? "path" : "field"], let form = frames["dialog"] else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            try require(input.height == DSSizing.inlineInputHeight && input.width == SettingsMetrics.standardInputWidth &&
+                        form.maxX - input.maxX == DSSpacing.xl + DSSpacing.cardRowHorizontalPadding,
+                        "Expected a 26pt field inset 16pt from the section card: \(input)")
+            let primary = SettingsControlRegression.frame(submit, in: dialog)
+            let secondary = SettingsControlRegression.frame(cancel, in: dialog)
+            try require(primary.height == 32 && secondary.height == 32 && primary.midY == secondary.midY &&
+                        primary.minX - secondary.maxX == DSSpacing.sm && secondary.midX > card.midX &&
+                        card.maxX - primary.maxX == DSSpacing.md,
+                        "Right-aligned plugin actions: \(secondary), \(primary) in \(card)")
+            let rect = card.insetBy(dx: -24, dy: -24).integral
+            let bitmap = dialog.bitmapImageRepForCachingDisplay(in: rect)!
+            dialog.cacheDisplay(in: rect, to: bitmap)
+            let language = Bundle.main.preferredLocalizations.first ?? "unknown"
+            let name = "plugin-install-\(language)-\(scheme)-\(mode)"
+            try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: "build/\(name).png"))
+            print("\(name) \(card.size) input=\(input) buttons=\(secondary), \(primary)")
+        }
+        try require(!SettingsControlRegression.enabled(submit, in: dialog), "Empty GitHub URL must disable Install")
+        try capture("github")
+        editor.insertText("invalid")
+        try await until { SettingsControlRegression.enabled(submit, in: dialog) }
+        SettingsControlRegression.press(submit, in: dialog)
+        try await until { app.settingsToast.current?.kind == .error }
+        try require(overlay() === dialog, "Invalid GitHub URL must keep the form open")
+        app.settingsToast.dismiss()
+        probe.actions[local]?()
+        let directory = L10n.text("插件目录", table: .plugins)
+        try await until { field(directory) != nil && probe.actions["plugin-choose-local-directory"] != nil }
+        try require(!SettingsControlRegression.enabled(submit, in: dialog), "Empty directory must disable Install")
+        let folder = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Projects/Plugin")
+        SettingsFileSelectionFixture.pathSelection = { _, file in file ? nil : folder }
+        defer { SettingsFileSelectionFixture.pathSelection = nil }
+        probe.actions["plugin-choose-local-directory"]?()
+        try await until { field(directory)?.stringValue == PathInputMode.display(folder) &&
+                          SettingsControlRegression.enabled(submit, in: dialog) }
+        try await Task.sleep(for: .milliseconds(300))
+        try capture("local")
+        SettingsControlRegression.press(submit, in: dialog)
+        try await until { app.settingsToast.current?.kind == .error }
+        probe.actions[L10n.text("GitHub", table: .plugins)]?()
+        try await until { field(url)?.stringValue == "invalid" }
+        SettingsControlRegression.press(cancel, in: dialog)
+        try await until { overlay() == nil }
+        try await until { probe.actions[add] != nil }
+        probe.actions[add]?()
+        try await until { overlay() != nil }
+        try await until { field(url) != nil }
+        try require(field(url)?.stringValue == "", "Reopen must discard the previous repository")
+        try await until { field(url)?.currentEditor() != nil }
+        try require(overlay() !== dialog, "Reopen with a fresh GitHub draft")
+        AppDialogPresenter.installIfNeeded()
+        let presenter = AppDialogPresenter.shared
+        presenter.offscreenOwner = window
+        defer { presenter.offscreenOwner = nil }
+        field(url)?.currentEditor()?.insertText(url)
+        try await until { overlay().map { SettingsControlRegression.enabled(submit, in: $0) } == true }
+        SettingsControlRegression.press(submit, in: host)
+        try await until { overlay() == nil && presenter.activeOverlay(in: window)?.button(at: 1)?.action != nil }
+        presenter.activeOverlay(in: window)?.button(at: 1)?.performClick(nil)
+        try await until { presenter.activeOverlay(in: window) == nil }
+        try require(await app.tools.plugins.installed().isEmpty, "Trust confirmation must precede installation")
+    }
+
     static func checkCatalogOffscreen() async throws {
         try await checkBuiltInAccess()
         try await checkLocalCatalogOffscreen([], state: "empty")
@@ -978,13 +1097,14 @@ private enum PluginSettingsRegression {
             let card = overlay.card.convert(overlay.card.bounds, to: window.contentView)
             try require(abs(card.midX - bounds.midX) < 1 && abs(card.midY - bounds.midY) < 1,
                         "dialog must center in the full window, including the sidebar")
-            try require(abs(card.width - 480) < 1, "plugin dialog must match the standard 480pt form width")
+            try require(abs(card.width - SettingsMetrics.dialogWidthStandard) < 1,
+                        "Plugin dialog must match the standard form width")
             let sidebarPoint = NSPoint(x: 100, y: bounds.midY)
             try require(window.contentView?.hitTest(sidebarPoint) === overlay,
                         "dialog must intercept sidebar clicks")
         }
         func checkDialogChrome(in targetOverlay: SettingsDialogOverlay, in targetWindow: NSWindow,
-                               primaryTitle: String, cancelTitle: String) throws {
+                               primaryTitle: String, cancelTitle: String, singleInput: Bool = false) throws {
             targetWindow.contentView?.layoutSubtreeIfNeeded()
             let card = targetOverlay.card.convert(targetOverlay.card.bounds, to: targetWindow.contentView)
             guard let primary = SettingsControlRegression.find("settings-dialog-submit", in: targetOverlay),
@@ -1000,10 +1120,14 @@ private enum PluginSettingsRegression {
                         "cancel button must sit to the left of primary action")
             try require(abs((primaryFrame.minX - cancelFrame.maxX) - DSSpacing.sm) < 2,
                         "horizontal dialog buttons must keep 8pt spacing")
-            try require(abs(primaryFrame.maxX - (card.maxX - DSSpacing.md)) < 2,
-                        "primary dialog button must align to the trailing edge")
-            try require(cancelFrame.minX > card.midX,
-                        "dialog action buttons must sit compactly in the bottom-right corner rather than spanning full width")
+            if singleInput {
+                try require(card.width == DSSizing.inputAlertWidth && primaryFrame.width == cancelFrame.width &&
+                            abs(primaryFrame.maxX - (card.maxX - DSSpacing.lg)) < 2,
+                            "Single-field plugin preferences use equal alert actions")
+            } else {
+                try require(abs(primaryFrame.maxX - (card.maxX - DSSpacing.md)) < 2 && cancelFrame.midX > card.midX,
+                            "Form actions must stay compact in the bottom-right corner")
+            }
             try require(abs(primaryFrame.height - DSSizing.formInputHeight) < 2 &&
                         abs(cancelFrame.height - DSSizing.formInputHeight) < 2,
                         "dialog action buttons must use the compact 32pt height")
@@ -1075,7 +1199,7 @@ private enum PluginSettingsRegression {
                     "plugin configuration must share full-window centering")
         try checkDialogChrome(in: configurationOverlay, in: configurationWindow,
                               primaryTitle: NSLocalizedString("保存", comment: ""),
-                              cancelTitle: NSLocalizedString("取消", comment: ""))
+                              cancelTitle: NSLocalizedString("取消", comment: ""), singleInput: true)
         try capture("configuration-dialog", in: configurationWindow)
         SettingsControlRegression.press("settings-dialog-close", in: configurationOverlay)
         try await until { configurationWindow.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == false }

@@ -32,7 +32,7 @@ class DesignSystemTokenTests(unittest.TestCase):
         files = list((design / "Storybook").rglob("DSDialog*.swift"))
         gallery = "\n".join(rules._swift_code(file.read_text()) for file in files)
         for name in ("DSConfirmDialog", "DSPermissionDialog", "DSPermissionDialog.Compact",
-                     "DSFormDialog", "DSLinkDialog", "RaycastPasswordDialog", "DSSectionCard", "DSSelect", "DSInput"):
+                     "DSFormDialog", "PluginInstallDialog", "DSLinkDialog", "RaycastPasswordDialog", "DSSectionCard", "DSSelect", "DSInput"):
             self.assertRegex(gallery, re.escape(name) + r"\s*[(\{]")
         self.assertIn("simulateDrop: true", gallery)
         self.assertIn("DSDialogGallery(", (design / "Storybook/Storybook.swift").read_text())
