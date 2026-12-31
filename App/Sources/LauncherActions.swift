@@ -276,7 +276,8 @@ struct LauncherActionBar: View {
     @Bindable var model: LauncherModel
 
     var body: some View {
-        DSLauncherFooter(primary: model.primaryLauncherAction, secondary: model.secondaryActionPresentation,
+        DSLauncherFooter(primary: model.primaryLauncherAction,
+                         secondary: model.isActionsMenuPresented ? .menu : model.secondaryActionPresentation,
                          shortcut: model.actionPreferences.shortcut(.launcherMore).label,
                          perform: { model.performLauncherAction($0) })
     }
@@ -295,16 +296,17 @@ struct LauncherActionLabel: View {
     }
 
     var body: some View {
+        let keys = shortcut?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         HStack(spacing: 7) {
             Text(localizedTitle).lineLimit(1)
-            if let shortcut {
-                LauncherActionKeyCap(value: shortcut, style: isPrimary ? .primaryAction : .action)
+            if !keys.isEmpty {
+                LauncherActionKeyCap(value: keys, style: isPrimary ? .primaryAction : .action)
             }
         }
         .font(LauncherTypography.actionBarTitle)
         .foregroundStyle(ThemeColor.kText)
-        .padding(.leading, 14)
-        .padding(.trailing, shortcut == nil ? 14 : 8)
+        .padding(keys.isEmpty ? EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)
+                 : DSSpacing.shortcutInsets(height: DSLauncherSizing.action, capsule: true))
         .frame(height: DSLauncherSizing.action)
         .contentShape(Capsule())
     }
@@ -313,7 +315,7 @@ struct LauncherActionLabel: View {
 struct LauncherActionButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .interactiveGlassSurface(in: Capsule())
+            .interactiveGlassSurface(in: Capsule(), followsLiquidGlassSetting: true)
             .buttonPressScale(configuration.isPressed)
     }
 }
@@ -668,6 +670,19 @@ struct MoreActionsRowID: Hashable {
     init(_ value: Int) { self.value = value }
 }
 
+extension View {
+    /// Keep the shadow off the scroll mask, progressive blur and pinned search field.
+    /// Both sections share one uninterrupted material behind their content.
+    func launcherMenuBackdrop(in shape: RoundedRectangle, radius: CGFloat = 16, y: CGFloat = 6) -> some View {
+        background {
+            Color.clear
+                .nativeGlassBackground(in: shape, followsLiquidGlassSetting: true)
+                .legacyFloatingShadow(radius: radius, y: y)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 struct SearchableActionsMenu<Rows: View>: View {
     @Binding var query: String
     let isPresented: Bool
@@ -744,8 +759,10 @@ struct MorphingActionsContainer<MenuContent: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
+    @Environment(\.dsGlassOverride) private var glassOverride
     private var useNativeLiquidGlass: Bool {
         SurfaceCompatibility.usesNativeGlassControl(
+            followsLiquidGlassSetting: true, glassOverride: glassOverride,
             reduceTransparency: reduceTransparency,
             contrast: contrast
         )
@@ -794,8 +811,7 @@ struct MorphingActionsContainer<MenuContent: View>: View {
                 ZStack(alignment: .bottomTrailing) {
                     if isPresented {
                         menu()
-                            .nativeGlassBackground(in: menuShape)
-                            .legacyFloatingShadow()
+                            .launcherMenuBackdrop(in: menuShape)
                             .transition(
                                 reduceMotion
                                     ? .opacity

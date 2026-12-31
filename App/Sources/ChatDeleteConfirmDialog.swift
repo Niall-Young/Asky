@@ -176,6 +176,8 @@ struct ChatLocalEventMonitor: NSViewRepresentable {
                 popover.start(views: { [weak self] in [self?.current?.contentView()] },
                               onKeyDown: { [weak self] in self?.current?.onKeyDown($0) ?? false },
                               dismiss: { [weak self] in self?.current?.dismiss() })
+                // Unordered regression windows only receive locally dispatched input.
+                guard NSApp.activationPolicy() != .prohibited else { return }
                 globalPress = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
                     Task { @MainActor in
                         guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }

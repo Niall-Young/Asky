@@ -30,7 +30,7 @@ extension LauncherModel {
     /// Intercept before the field editor, including while a child surface is open.
     func handleActionKey(_ event: NSEvent) -> Bool {
         if isActionsMenuPresented {
-            if event.type == .leftMouseDown, !actionsMenuFrame.contains(event.locationInWindow) {
+            if event.type == .leftMouseDown || event.type == .rightMouseDown, !actionsMenuFrame.contains(event.locationInWindow) {
                 closeActionsMenu()
             }
         }
@@ -561,6 +561,11 @@ extension LauncherModel {
     @discardableResult
     func toggleActionsMenu() -> Bool {
         if isActionsMenuPresented { closeActionsMenu(); return true }
+        return openActionsMenu()
+    }
+
+    @discardableResult
+    func openActionsMenu(fromRow: Bool = false) -> Bool {
         closeAppMenu()
         calendarBrowser?.filter.close()
         applicationStateRevision &+= 1
@@ -571,7 +576,12 @@ extension LauncherModel {
         } else {
             windowActionFullScreen = nil
         }
-        guard case .menu = secondaryActionPresentation else { return false }
+        if fromRow {
+            // Even a lone footer action is offered for confirmation, never executed on press.
+            guard !secondaryActions.isEmpty else { return false }
+        } else {
+            guard case .menu = secondaryActionPresentation else { return false }
+        }
         actionSearchQuery = ""
         actionSelection = 0
         actionMenuTarget = selectedActionResult

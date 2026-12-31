@@ -16,12 +16,11 @@ private enum WindowSnapRegression {
                     NSApp.appearance = NSAppearance(named: appearance)
                     try checkGuideColors(scheme: appearance == .darkAqua ? .dark : .light)
                     for enabled in [true, false] {
-                        SurfaceCompatibility.state.liquidGlassEnabled = enabled
-                        try await checkHeaders()
+                        try await checkHeaders(glass: enabled)
                     }
                 }
                 try require(Keychain.systemOperationCount == 0 && !NSApp.isActive, "unexpected Keychain access or activation")
-                print("PASS: both appearances, Launcher header events (glass on/off), cross-display drag, guides, pixels, isActive=false, system Keychain operations=0")
+                print("PASS: both appearances, Launcher right clicks, menu seams, 18/9 pt capsules, drag and snap (glass on/off), isActive=false, system Keychain operations=0")
                 exit(0)
             } catch {
                 print("FAIL: \(error.localizedDescription)")
@@ -144,19 +143,71 @@ private enum WindowSnapRegression {
         }
     }
 
-    static func checkHeaders() async throws {
+    static func checkCapsule(scheme: ColorScheme) throws {
+        let label = LauncherActionLabel(title: "更多", shortcut: "⌘ K")
+        func render(_ view: some View) throws -> NSBitmapImageRep {
+            let renderer = ImageRenderer(content: view.environment(\.colorScheme, scheme).environment(\.displayScale, 2))
+            renderer.scale = 2
+            guard let image = renderer.cgImage else { throw CocoaError(.coderValueNotFound) }
+            return NSBitmapImageRep(cgImage: image)
+        }
+        let image = try render(label)
+        let title = try render(Text(label.localizedTitle).font(LauncherTypography.actionBarTitle))
+        let side = image.pixelsWide
+        let trailing = (0..<side).first { (image.colorAt(x: side - $0 - 1, y: 36)?.alphaComponent ?? 0) > 0.04 }
+        try require(trailing == 18 && image.pixelsHigh == 72, "36 pt capsule with 9 pt trailing clearance")
+        let leading = side - title.pixelsWide - (7 + 44 + 9) * 2
+        try require(abs(leading - 36) <= 1, "18 pt leading clearance at 2x, measured \(leading) px")
+    }
+
+    static func checkSeam(_ panel: LauncherPanel, menu: CGRect) throws {
+        let pixels = try OffscreenWindowRenderer.capture(panel)
+        let divider = Int((panel.frame.height - menu.minY - LauncherActionsSearchFooter.totalHeight) * 2)
+        // A clear band between titles and shortcuts, on either side of the hairline.
+        let x = Int((menu.minX + 235) * 2)
+        func luminance(_ dy: Int) throws -> CGFloat {
+            var total: CGFloat = 0
+            for dx in 0..<32 {
+                guard let color = pixels.colorAt(x: x + dx, y: divider + dy)?.usingColorSpace(.sRGB),
+                      color.alphaComponent > 0.5 else { throw CocoaError(.coderValueNotFound) }
+                total += color.redComponent * 0.2126 + color.greenComponent * 0.7152 + color.blueComponent * 0.0722
+            }
+            return total / 32
+        }
+        let samples = try [-12, -4, 4, 12, 28].map(luminance)
+        let delta = samples.max()! - samples.min()!
+        try require(delta <= 3 / 255, "Search footer discontinuity \(menu) \(samples)")
+        print("Menu seam at \(menu.minX), luminance range=\(delta * 255)/255")
+    }
+
+    static func checkHeaders(glass: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        app.preferences.liquidGlass = glass
+        try require(SurfaceCompatibility.state.liquidGlassEnabled == glass, "Glass preference")
+        try checkCapsule(scheme: NSApp.appearance?.name == .darkAqua ? .dark : .light)
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
         let presentation = LauncherPresentationState()
         presentation.isPresented = true
-        let panel = LauncherPanel()
-        let clipboard = ClipboardController(app: app)
-        let host = NSHostingView(rootView: LauncherView(model: model, presentation: presentation, clipboard: clipboard))
+        let existing = Set(NSApp.windows)
+        let launcher = LauncherController(model: model)
+        defer { withExtendedLifetime(launcher) {} }
+        guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && !existing.contains($0) }) as? LauncherPanel
+        else { throw CocoaError(.coderValueNotFound) }
+        var shellHeight: CGFloat = 0
+        let host = NSHostingView(rootView: LauncherView(model: model, presentation: presentation,
+            clipboard: launcher.clipboard, onHeightChange: { _, height in shellHeight = height })
+            .frame(maxHeight: .infinity, alignment: .top))
+        // Match the controller's fixed canvas, clipped to the actual shell height.
+        let container = NSView(frame: panel.contentLayoutRect)
+        container.clipsToBounds = true
         host.sizingOptions = []
-        host.frame = panel.contentLayoutRect
-        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: LauncherLayout.shellCornerRadius)
+        host.frame = NSRect(x: 0, y: container.bounds.height - presentation.maxShellHeight,
+                            width: container.bounds.width, height: presentation.maxShellHeight)
+        host.autoresizingMask = [.width, .minYMargin]
+        container.addSubview(host)
+        panel.contentView = WindowSurface.glassContentView(container, cornerRadius: LauncherLayout.shellCornerRadius)
 
         func check(_ window: NSWindow, at x: CGFloat, belowTop y: CGFloat, drag: Bool = true,
                    editor: Bool = false) async throws {
@@ -177,19 +228,127 @@ private enum WindowSnapRegression {
         try await check(panel, at: 28, belowTop: 30)
         try await check(panel, at: 220, belowTop: 30, drag: false, editor: true)
         try simulateDrag(panel, placement: .launcher)
+        func press(_ point: NSPoint) throws {
+            let event = NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            panel.sendEvent(event)
+            try require(!panel.routingSecondaryClick && !panel.isVisible && !NSApp.isActive, "Secondary click leaked")
+        }
+        func logo() throws { try press(NSPoint(x: 28, y: panel.frame.height - 32)) }
+        func settle() async throws {
+            for _ in 0..<5 {
+                panel.contentView?.superview?.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(40))
+            }
+        }
+        try require(shellHeight == 64 && model.results.isEmpty, "Compact shell expected")
+        try logo()
+        try require(model.isAppMenuPresented, "Logo must open the app menu on right down")
+        try await settle()
+        try require(shellHeight == 480 && !presentation.hasExpanded, "Temporary full-height shell")
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: shellHeight))
+        try await settle()
+        try require(model.appMenuFrame.size == CGSize(width: 350, height: 280), "Full app menu and footer")
+        if SurfaceCompatibility.useLegacyMaterial {
+            try require((panel.contentView as? LegacySurfaceContainerView)?.effectView.blendingMode == .behindWindow,
+                        "Legacy window must retain its blur")
+            try checkSeam(panel, menu: model.appMenuFrame)
+        }
+        let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+            isARepeat: false, keyCode: 53)!
+        panel.sendEvent(escape)
+        try await settle()
+        try require(!model.isAppMenuPresented && shellHeight == 64, "Escape must restore compact height")
         panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
         model.inputState.replaceRawQuery("orca", keywords: app.keywords, bookmarksEnabled: false)
         model.results = [
             SearchResult(source: .app, target: .init(kind: "app", identifier: "/Applications/Orca.app"),
                          title: "Orca", actions: [.open]),
             SearchResult(source: .file, target: .init(kind: "file", identifier: NSHomeDirectory() + "/orca"),
-                         title: "orca", actions: [.open])
+                         title: "orca", actions: [.open, .revealInFinder]),
+            SearchResult(source: .askAI, target: .init(kind: "test", identifier: "orca"),
+                         title: "AI", actions: [.askAI(prompt: "orca")])
         ]
         presentation.hasExpanded = true
         try await check(panel, at: 440, belowTop: 54)
         try await check(panel, at: 220, belowTop: 32, drag: false, editor: true)
         try await check(panel, at: 220, belowTop: 110, drag: false)
         try simulateDrag(panel, placement: .launcher)
+        try logo()
+        try await settle()
+        try require(model.isAppMenuPresented && shellHeight == 480, "Expanded logo")
+        // Dispatch locally to the popover monitor. Never post an event to WindowServer.
+        NSApp.sendEvent(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 420, y: 410),
+            modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0,
+            clickCount: 1, pressure: 1)!)
+        try await settle()
+        try require(!model.isAppMenuPresented && shellHeight == 480, "Outside click preserves expanded results")
+        func targets(_ view: NSView) -> [LauncherSecondaryClick.Target] {
+            if let target = view as? LauncherSecondaryClick.Target, target.enclosingScrollView != nil,
+               !target.isHiddenOrHasHiddenAncestor, !target.visibleRect.isEmpty { return [target] }
+            return view.subviews.flatMap(targets)
+        }
+        let rows = targets(host).map { $0.convert($0.bounds, to: nil) }.sorted { $0.midY > $1.midY }
+        try require(rows.count == 3, "Expected three result targets, got \(rows)")
+        for index in [1, 0, 2] {
+            try press(NSPoint(x: rows[index].minX + 50, y: rows[index].midY))
+            try require(model.selection == index, "Right click must select row \(index)")
+            if index == 2 {
+                try require(!model.isActionsMenuPresented, "No empty context menu")
+                break
+            }
+            try require(model.actionMenuTarget == model.results[index] && model.isActionsMenuPresented,
+                        "More must capture the newly selected result")
+            let actions = model.filteredSecondaryActions.map(\.id)
+            try await settle()
+            if index == 0 && SurfaceCompatibility.useLegacyMaterial { try checkSeam(panel, menu: model.actionsMenuFrame) }
+            panel.sendEvent(escape)
+            try require(!model.isActionsMenuPresented && model.toggleActionsMenu() &&
+                        model.filteredSecondaryActions.map(\.id) == actions, "Right click and Command-K must agree")
+            model.closeActionsMenu()
+            try await settle()
+        }
+        model.move(-1)
+        try require(model.selection == 1, "Arrow navigation after secondary click")
+        // A single Copy Link operation normally lives directly on the footer.
+        // Switching rows while More is open must replace that payload without running it.
+        let urls = ["https://example.org/bookmark", "https://example.org/tab"]
+        model.results = [
+            SearchResult(source: .bookmark, target: .init(kind: "bookmark", identifier: urls[0]),
+                         title: "Bookmark", actions: [.open]),
+            SearchResult(source: .chromeTab, target: .init(kind: "chromeTab", identifier: "1:2"),
+                         title: "Tab", subtitle: urls[1], actions: [.switchTo])
+        ]
+        try await settle()
+        let webRows = targets(host).map { $0.convert($0.bounds, to: nil) }.sorted { $0.midY > $1.midY }
+        try require(webRows.count == 2, "Bookmark and tab rows \(webRows) results=\(model.results.map(\.title))")
+        for index in webRows.indices {
+            let point = NSPoint(x: webRows[index].minX + 60, y: webRows[index].midY)
+            try require(!(panel.contentView?.superview?.hitTest(point) is LauncherSecondaryClick.Target),
+                        "Primary hit must pass through to SwiftUI")
+            try press(point)
+            try await settle()
+            try require(model.selection == index && model.actionMenuTarget == model.results[index] &&
+                        model.filteredSecondaryActions.contains { $0.kind == .result(.copy(urls[index])) },
+                        "More must follow the clicked URL")
+        }
+        model.closeActionsMenu()
+        model.filter = .calculatorHistory
+        model.results = ["3+4", "6*7"].map {
+            SearchResult(source: .calculator, target: .init(kind: "calculator-history", identifier: $0),
+                         title: $0, actions: [.open])
+        }
+        model.selection = 0
+        try await settle()
+        let split = targets(host).map { $0.convert($0.bounds, to: nil) }.sorted { $0.midY > $1.midY }
+        try require(split.count == 2 && split[1].width < 300, "Split result column")
+        try press(NSPoint(x: split[1].midX, y: split[1].midY))
+        try require(model.selection == 1 && model.actionMenuTarget == model.results[1] &&
+                    model.filteredSecondaryActions.contains { $0.kind == .deleteCalculation }, "History actions")
+        model.closeActionsMenu()
+        model.filter = .all
         presentation.isClipboard = true
         try await check(panel, at: 220, belowTop: 8)
         try await check(panel, at: 28, belowTop: 30, drag: false)

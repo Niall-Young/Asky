@@ -33,6 +33,12 @@ struct DSComponentGallery: View {
                     DSButton(title: "Back", style: .liquidGlassCircle, icon: "chevron.left") { details = false }
                 }
             }
+            DSCell(title: "Shortcut") {
+                HStack(spacing: DSSpacing.sm) {
+                    DSButton(title: "Open", style: .dialogSubmit, dialogShortcut: .enter) { details = true }
+                    DSButton(title: "Create Command", style: .dialogSubmit, loading: busy) { busy = true }
+                }
+            }
             DSCell(title: "Loading") {
                 HStack(spacing: DSSpacing.md) {
                     DSButton(title: "Syncing", loading: true) {}

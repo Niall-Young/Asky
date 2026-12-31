@@ -2806,6 +2806,30 @@ enum DesignSystemRegression {
         }
     }
 
+    private static func checkShortcutButtons() {
+        let insets = DSSpacing.shortcutInsets(height: DSButton.Style.dialogSubmit.height, capsule: false)
+        check(insets.leading == 12 && insets.trailing == 6, "Submit button text and shortcut insets")
+        for scheme in [ColorScheme.light, .dark] {
+            for shortcut in [DSDialogShortcut.enter, .commandReturn] {
+                func button(_ loading: Bool?) -> NSBitmapImageRep {
+                    bitmap(DSButton(title: "Create Command", style: .dialogSubmit, loading: loading,
+                                    activityVisible: loading, dialogShortcut: shortcut) {}.fixedSize(), scheme)
+                }
+                let sample = button(false)
+                let width = sample.pixelsWide
+                check(width == button(nil).pixelsWide && width == button(true).pixelsWide,
+                      "Async reservation must not shift the shortcut")
+                let title = bitmap(DSLabel("Create Command").dsTextStyle(.button).fixedSize(), scheme)
+                let keys = bitmap(DSKeycaps(shortcut: shortcut.keys!), scheme)
+                check(abs(width - title.pixelsWide - keys.pixelsWide - 55) <= 1, "12 + 9.5 + 6 pt at 2x")
+                let mid = sample.pixelsHigh / 2
+                let edge = sample.colorAt(x: width - 13, y: mid)!.alphaComponent
+                let gap = sample.colorAt(x: width - 10, y: mid)!.alphaComponent
+                check(edge - gap > 0.08, "Right keycap stroke must end 6 pt from the button edge")
+            }
+        }
+    }
+
     private static func checkDialogButtonRadii() {
         let form: [DSButton.Style] = [.dialogSubmit, .dialogCancel]
         let alert: [DSButton.Style] = [.alertPrimary, .alertSecondary, .alertDestructive]
@@ -2843,6 +2867,7 @@ enum DesignSystemRegression {
         precondition(URLProtocol.registerClass(NetworkTrap.self))
         defer { URLProtocol.unregisterClass(NetworkTrap.self) }
         checkDialogButtonRadii()
+        checkShortcutButtons()
         try await dialogRisks()
         try await dialogHosts()
         try await compactPermissionDialog()
