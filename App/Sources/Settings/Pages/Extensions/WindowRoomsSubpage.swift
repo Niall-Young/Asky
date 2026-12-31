@@ -64,7 +64,7 @@ struct WindowRoomsSection: View {
             }
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 DSAddActionCell(title: L10n.text("从当前窗口创建", table: .windowManagement),
-                                icon: "macwindow.on.rectangle") {
+                                icon: "layout_4_line") {
                     draft = WindowRoomCaptureForm(app: app)
                 }.accessibilityIdentifier("window-rooms-capture-button")
                     .commandLinkMenu(app, .command, "window-room-capture")
@@ -170,7 +170,7 @@ struct WindowRoomSettingsRow: View {
 
     var body: some View {
         let icon = LauncherFunctionIcon.Kind.windowRoom(room.iconSymbol)
-        let names = ListFormatter.localizedString(byJoining: room.uniqueApplicationNames)
+        let names = room.uniqueApplicationNames.joined(separator: L10n.text("、", table: .windowManagement))
         DSCell(title: room.name,
                preview: true, middleTruncate: true, helpText: room.name + "\n" + names, edit: onEdit,
                artwork: { LauncherFunctionIcon(kind: icon).dsRowIcon() }) {

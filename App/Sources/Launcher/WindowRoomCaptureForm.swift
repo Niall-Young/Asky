@@ -25,6 +25,16 @@ final class WindowRoomCaptureForm {
         self.captureOnOpen = initial == nil && captureOnOpen
         room = initial ?? WindowRoom(name: captureOnOpen ? L10n.format("场景 %d", app.preferences.windowRooms.count + 1) : "")
         defaultGap = room.items.first?.usesPreferredGap ?? true
+        selectedID = room.items.first?.id
+    }
+
+    // A menu can outlive the view transaction that opened it. Resolve its item against
+    // the current draft on every read/write, even after other windows were removed.
+    func binding(for item: WindowRoomItem) -> Binding<WindowRoomItem> {
+        Binding(get: { self.room.items.first { $0.id == item.id } ?? item }, set: { updated in
+            guard let index = self.room.items.firstIndex(where: { $0.id == item.id }) else { return }
+            self.room.items[index] = updated
+        })
     }
 
     var canSave: Bool {

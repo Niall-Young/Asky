@@ -95,7 +95,9 @@ brew install --cask niall-young/asky/asky
 
 **应用快捷键**可在「设置 › 快捷键」按应用名搜索。在「启动器 › 应用」可添加其他位置的应用，设置别名和快捷键，选择「切换显隐」或「始终唤出窗口」。有辅助功能权限时可恢复最小化窗口，无窗口或无权限时会请求应用重新打开。
 
-**窗口管理**启用后，可在「设置 › 窗口管理」分别调整屏幕边距和窗口间距，套用 Rectangle / Magnet 或 Spectacle 快捷键预设。设置和启动器的 `wm` 共用双栏场景编辑器，可采集当前窗口或手动添加应用，实时预览布局。在 `wm` 中按应用名或别名查找场景，按 `⇧⌘C` 复制所选场景或分屏指令的深链。设置中场景的「更多」菜单可恢复、编辑、停用、启用或删除场景。连按半屏或四角快捷键可按 ½ → ⅔ → ⅓ 循环，也可搜索六分屏、四等列和居中 ¾。Spectacle 用 `⌃⌥C` 居中，保留 `⌥⌘C` 复制路径。
+**窗口管理**启用后，可在「设置 › 窗口管理」分别调整屏幕边距和窗口间距，选择 Rectangle / Magnet 或 Spectacle 快捷键预设即可应用，覆盖已有快捷键前会先确认。
+
+在设置对话框或启动器 `wm` 中，采集当前窗口或手动添加应用，选择半屏、四分屏或九宫格即可预览布局。在 `wm` 中按应用名或别名查找场景，按 `⇧⌘C` 复制所选场景或分屏指令的深链。设置中场景的「更多」菜单可恢复、编辑、停用、启用或删除场景。连按半屏或四角快捷键可按 ½、⅔、⅓ 循环，也可搜索六分屏、四等列和居中 ¾。Spectacle 用 `⌃⌥C` 居中，保留 `⌥⌘C` 复制路径。
 
 **拖拽分屏**在启用窗口分屏并授予辅助功能权限后默认生效，可在「设置 › 窗口管理」关闭「拖拽窗口贴边自动分屏」。拖动其他应用的窗口到屏幕边缘，看到预览后松手即可分屏。按 `Esc` 取消。将已分屏的窗口拖离边缘可恢复原尺寸。
 
@@ -253,7 +255,9 @@ In **Settings › File Search › Local Index**, click **Rebuild Index** to trac
 
 **App shortcuts** are searchable by app name in **Settings › Shortcuts**. In **Launcher › Application**, add an app from another location, assign an alias or shortcut, and choose **Toggle Visibility** or **Always Show**. Asky can restore minimized windows with Accessibility access and requests a reopen when there are no windows or no access.
 
-In **Settings › Window Management**, set screen margins and window gaps separately or apply a Rectangle / Magnet or Spectacle shortcut preset. Settings and the launcher’s `wm` command share a two-pane Window Room editor. Capture open windows or add apps manually and preview the layout as you edit. In `wm`, find rooms by app name or alias and press `⇧⌘C` to copy a link to the selected room or tiling command. Use a room’s **More** menu to restore, edit, disable, enable, or delete it. Repeat a half-screen or corner shortcut to cycle through ½ → ⅔ → ⅓, or search for sixths, quarter columns, and centered ¾. Spectacle uses `⌃⌥C` for Center to keep `⌥⌘C` available for Copy Path.
+In **Settings › Window Management**, set screen margins and window gaps separately. Choosing Rectangle / Magnet or Spectacle applies the shortcut preset immediately. Asky asks before replacing existing shortcuts.
+
+In the Settings dialog or the launcher’s `wm` command, capture open windows or add apps manually. Choose halves, quarters, or a 3 × 3 grid to preview the layout. In `wm`, find rooms by app name or alias and press `⇧⌘C` to copy a link to the selected room or tiling command. Use a room’s **More** menu to restore, edit, disable, enable, or delete it. Repeat a half-screen or corner shortcut to cycle through ½, ⅔, and ⅓, or search for sixths, quarter columns, and centered ¾. Spectacle uses `⌃⌥C` for Center to keep `⌥⌘C` available for Copy Path.
 
 **Drag to snap** is on by default when window tiling is enabled and Asky has Accessibility access. To turn it off, go to **Settings › Window Management › Snap windows when dragged to screen edges**. Drag another app’s window to an edge and release when the preview appears. Press `Esc` to cancel. Drag a tiled window away from the edge to restore its original size.
 

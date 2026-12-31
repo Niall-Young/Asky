@@ -282,11 +282,26 @@ final class WindowRoomController {
         canResize: Bool
     ) async -> Bool {
         guard let handle = handles.byID[windowID], !handle.app.isTerminated else { return false }
-        let liveFrame = await handle.ax.read { AXWindowHelper.frame(of: $0) } ?? currentFrame
-        guard !Task.isCancelled else { return false }
-        return await handle.ax.write(frame: placement.frame, current: liveFrame, canResize: canResize,
-            bounds: placement.destinationBounds, anchor: placement.anchor,
-            voiceOver: NSWorkspace.shared.isVoiceOverEnabled) != nil
+        var current = await handle.ax.read { AXWindowHelper.frame(of: $0) } ?? currentFrame
+        for attempt in 0...1 {
+            guard !Task.isCancelled, !handle.app.isTerminated else { return false }
+            _ = await handle.ax.write(frame: placement.frame, current: current, canResize: canResize,
+                bounds: placement.destinationBounds, anchor: placement.anchor,
+                voiceOver: NSWorkspace.shared.isVoiceOverEnabled)
+            // Only a fresh read can distinguish an accepted frame from a fallback in writeFrame.
+            if let actual = await handle.ax.read({ AXWindowHelper.frame(of: $0) }) {
+                if placement.matches(actual, canResize: canResize) { return true }
+                current = actual
+            }
+            if attempt == 0 {
+                try? await Task.sleep(for: .milliseconds(100))
+                if let settled = await handle.ax.read({ AXWindowHelper.frame(of: $0) }) {
+                    if placement.matches(settled, canResize: canResize) { return true }
+                    current = settled
+                }
+            }
+        }
+        return false
     }
 }
 

@@ -20,9 +20,6 @@
 "套用" = "Aplicar";
 "套用「%@」快捷键预设？" = "¿Aplicar el preajuste de atajos \"%@\"?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "Se reemplazarán %d atajos existentes. El resto permanecerá sin cambios";
-"清空全部分屏快捷键？" = "¿Borrar todos los atajos de ventana?";
-"清空后仍可在启动器中搜索并执行分屏指令" = "Aún podrás ejecutar los comandos de división desde el lanzador";
-"已清空全部分屏快捷键" = "Se borraron todos los atajos de ventana";
 "在启动器中显示此指令" = "Mostrar este comando en el lanzador";
 "清除快捷键" = "Borrar atajo";
 "二分屏" = "Mitades";
@@ -76,8 +73,8 @@
 "同键跨屏轮转" = "Alternar pantallas al repetir";
 "切换显示器时首尾环绕" = "Volver al inicio al cambiar de pantalla";
 "已绑定 %d 项，内部冲突 %d 项，系统或其他应用占用 %d 项" = "%d asignados, %d conflictos de Asky, %d en uso por macOS u otras apps";
-"循环 ½ → ⅔ → ⅓" = "Ciclo ½ → ⅔ → ⅓";
-"循环 ½ → ⅓ → ⅔" = "Ciclo ½ → ⅓ → ⅔";
+"循环 ½、⅔、⅓" = "Ciclo ½, ⅔, ⅓";
+"循环 ½、⅓、⅔" = "Ciclo ½, ⅓, ⅔";
 "左上六分之一" = "Sexto superior izquierdo";
 "中上六分之一" = "Sexto superior central";
 "右上六分之一" = "Sexto superior derecho";
@@ -92,8 +89,6 @@
 "快捷键已更改，请重新套用预设" = "Los atajos cambiaron. Vuelve a aplicar el ajuste.";
 
 "屏幕边距" = "Margen de pantalla";
-"相邻窗口之间的距离" = "Espacio entre ventanas contiguas";
-"窗口与屏幕边缘之间的距离" = "Espacio entre las ventanas y los bordes de la pantalla";
 "多显示器" = "Varias pantallas";
 "其他窗口" = "Otras ventanas";
 "不处理" = "Sin acción";
@@ -101,3 +96,5 @@
 "自动启动应用" = "Abrir apps automáticamente";
 "使用首选间距" = "Usar espaciado preferido";
 "正在恢复「%@」" = "Restaurando «%@»";
+"、" = ", ";
+"九宫格" = "Cuadrícula de 3 × 3";

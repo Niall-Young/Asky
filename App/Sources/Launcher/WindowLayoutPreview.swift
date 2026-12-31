@@ -8,9 +8,9 @@ struct WindowDisplayCaption: View {
 
     var body: some View {
         HStack(spacing: DSSpacing.sm) {
-            DSLabel(screen.localizedName).dsTextStyle(.caption, color: DSColor.Text.tertiary).lineLimit(1)
+            DSLabel(screen.localizedName).dsTextStyle(.body, color: DSColor.Text.secondary).lineLimit(1)
             DSLabel("\(Int(screen.frame.width)) × \(Int(screen.frame.height))")
-                .dsTextStyle(.caption, color: DSColor.Text.tertiary).fixedSize()
+                .dsTextStyle(.body, color: DSColor.Text.secondary).fixedSize()
         }
     }
 }
@@ -53,6 +53,7 @@ struct WindowLayoutPreview: View {
                                 window(item, size: frame.size, active: false)
                             }
                         }
+                        .dsGeometrySample("sceneWindow-" + item.id.uuidString)
                         .offset(x: frame.minX, y: frame.minY)
                         .zIndex(active ? 1 : 0)
                     }
@@ -146,7 +147,7 @@ struct WindowLayoutPreview: View {
             }
             .clipShape(shape)
             .overlay {
-                shape.strokeBorder(active ? DSColor.Border.accent : DSColor.Border.glassRim,
+                shape.strokeBorder(active ? DSColor.Border.focus : DSColor.Border.glassRim,
                                    lineWidth: active ? DSBorderWidth.focus : DSBorderWidth.regular)
             }
             .frame(width: size.width, height: size.height)
@@ -214,7 +215,7 @@ struct WindowManagementDetail: View {
         info(L10n.text("名称"), result.title)
         if let room {
             info(L10n.text("窗口"), L10n.format("%d 个窗口", room.items.count))
-            info(L10n.text("应用"), ListFormatter.localizedString(byJoining: room.uniqueApplicationNames))
+            info(L10n.text("应用"), room.uniqueApplicationNames.joined(separator: L10n.text("、", table: .windowManagement)))
         } else if let command {
             info(L10n.text("指令"), L10n.text(command.group.titleKey, table: .windowManagement))
         } else {

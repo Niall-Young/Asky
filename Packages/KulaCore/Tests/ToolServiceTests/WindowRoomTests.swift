@@ -257,6 +257,50 @@ struct WindowRoomTests {
 
     // MARK: - Orchestration State Machine
 
+    @Test @MainActor func restoresDistinctWindowsWhenTheSecondAppearsAfterLaunch() async throws {
+        let screen = laptopPrimary
+        let specs: [(String, WindowTilingCommandID)] = [("Docs", .leftHalf), ("Code", .rightHalf)]
+        let items = specs.enumerated().map { index, spec in
+            WindowRoomItem(bundleIdentifier: "test.editor", applicationName: "Editor",
+                           windowTitleHint: spec.0, windowIndex: index, placement: .preset(spec.1))
+        }
+        let saved = try JSONEncoder().encode(WindowRoom(name: "Split", items: items))
+        let room = try JSONDecoder().decode(WindowRoom.self, from: saved)
+        let docs = WindowRoomLiveWindow(windowID: "docs", title: "Docs", frame: screen.visibleFrame)
+        let code = WindowRoomLiveWindow(windowID: "code", title: "Code", frame: screen.visibleFrame)
+        var polls = 0
+        var writes: [String: CGRect] = [:]
+        let runtime = WindowRoomRuntime(
+            isAccessibilityTrusted: { true }, connectedScreens: { [screen] }, isAppRunning: { _ in false },
+            launchApp: { _, _ in true },
+            windowsForApp: { _ in
+                polls += 1
+                return polls < 3 ? [code] : [code, docs]
+            },
+            prepareWindow: { _, _ in },
+            writeWindowFrame: { _, id, target, current, resize in
+                #expect(resize)
+                #expect(!target.matches(current, canResize: resize))
+                #expect(target.matches(target.frame, canResize: resize))
+                #expect(writes.updateValue(target.frame, forKey: id) == nil)
+                return true
+            },
+            hideOtherApps: { _ in 0 }, sleep: { _ in }
+        )
+        let result = try await WindowRoomOrchestrator(runtime: runtime).restore(room, options: .init(gap: 8, screenGap: 18))
+        #expect(result.placedCount == 2)
+        let left = try #require(writes["docs"])
+        let right = try #require(writes["code"])
+        #expect(left.minX == 18 && right.maxX == 1422 && right.minX - left.maxX == 8)
+        for (index, rect) in [left, right].enumerated() {
+            let preview = try #require(WindowRoomEngine.resolvePlacement(for: room.items[index], screens: [screen],
+                                                                         gap: 8, screenGap: 18))
+            #expect(preview.frame == rect)
+            let fixed = preview.anchor.place(CGSize(width: 300, height: 400), in: rect)
+            #expect(preview.matches(WindowTilingEngine.rounded(fixed), canResize: false))
+        }
+    }
+
     @Test @MainActor func orchestratorThrowsAccessibilityWhenUntrusted() async {
         let room = WindowRoom(
             name: "Coding",

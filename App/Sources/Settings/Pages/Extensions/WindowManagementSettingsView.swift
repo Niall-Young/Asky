@@ -20,11 +20,9 @@ struct WindowManagementSettingsView: View {
             if preparation != .firstRows {
                 DSFormCardBlock(heading: L10n.text("选项")) {
                     WindowGapRow(title: L10n.text("窗口间距", table: .windowManagement),
-                                 subtitle: L10n.text("相邻窗口之间的距离", table: .windowManagement),
                                  value: $app.preferences.windowGap)
                         .settingsHighlightTarget("windows-options", router: app.settingsRouter)
                     WindowGapRow(title: L10n.text("屏幕边距", table: .windowManagement),
-                                 subtitle: L10n.text("窗口与屏幕边缘之间的距离", table: .windowManagement),
                                  value: $app.preferences.windowScreenGap)
                         .settingsHighlightTarget("window-screen-gap", router: app.settingsRouter)
                     WindowRepeatRow(app: app)
@@ -32,7 +30,7 @@ struct WindowManagementSettingsView: View {
                         .settingsHighlightTarget("window-management-commands-entry", router: app.settingsRouter)
                 }.disabled(!enabled)
 
-                DSFormCardBlock(heading: L10n.text("指令与快捷键")) {
+                DSCommandTableBlock.Module(title: L10n.text("指令与快捷键")) {
                     PanelShortcutRow(app: app, panel: .windowManagement).disabled(!enabled)
                     LauncherSearchCommandRow(app: app, commandID: "windows")
                 }.environment(\.isShortcutsSettingsPage, true)
@@ -48,12 +46,8 @@ struct WindowManagementSettingsView: View {
             }
             if preparation == .complete || preparation == .visible {
                 WindowRoomsSection(app: app, query: .constant(""), inline: true)
-                DSLabel(L10n.text("分屏指令与快捷键", table: .windowManagement))
-                    .dsTextStyle(.sectionHeader).padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
-                    .padding(.top, DSSpacing.md)
                 ForEach(WindowTilingCatalog.grouped(), id: \.group) { section in
-                    DSCommandTableBlock.Module(title: L10n.text(section.group.titleKey, table: .windowManagement),
-                                               followsHero: true) {
+                    DSCommandTableBlock.Module(title: L10n.text(section.group.titleKey, table: .windowManagement)) {
                         WindowCommandRows(app: app, commands: section.commands)
                     }
                 }.disabled(!enabled)
@@ -64,16 +58,14 @@ struct WindowManagementSettingsView: View {
 
 private struct WindowGapRow: View {
     let title: String
-    let subtitle: String
     @Binding var value: Int
 
     var body: some View {
-        DSCell(title: title, subtitle: subtitle) {
+        DSCell(title: title) {
             let range = WindowTilingEngine.gapRange
             DSStepper(value: Binding(get: { value }, set: { next in
                 value = min(range.upperBound, max(range.lowerBound, value + (next - value) * 2))
             }), range: range, unit: " pt").accessibilityLabel(title)
-            DSResetButton { value = 0 }.disabled(value == 0)
         }
     }
 }
@@ -120,7 +112,7 @@ private struct WindowRepeatRow: View {
 
 private struct WindowShortcutPresetRow: View {
     @Bindable var app: AppModel
-    @State private var chosenPreset = ""
+    @State private var applying = false
 
     private var matchingPreset: WindowShortcutPreset? {
         WindowShortcutPreset.matching(app.preferences.windowShortcutSpecs)
@@ -128,33 +120,23 @@ private struct WindowShortcutPresetRow: View {
 
     var body: some View {
         DSCell(title: L10n.text("快捷键预设", table: .windowManagement)) {
-            HStack(spacing: 8) {
-                DSSelect(
-                    selection: $chosenPreset,
-                    options: [("", L10n.text("选择预设…", table: .windowManagement))]
-                        + WindowShortcutPreset.allCases.map { ($0.rawValue, $0.title) }
-                )
-                DSButton(title: L10n.text("套用", table: .windowManagement)) {
-                    guard let preset = WindowShortcutPreset(rawValue: chosenPreset) else { return }
-                    Task { await applyPreset(preset) }
-                }
-                .disabled(
-                    chosenPreset.isEmpty
-                        || (WindowShortcutPreset(rawValue: chosenPreset) == matchingPreset
-                        && app.preferences.windowCycleMode != .off && app.windowCommandHotKeyErrors.isEmpty)
-                )
-                if !app.preferences.windowCommandHotKeys.isEmpty {
-                    DSButton(title: L10n.text("清空")) {
-                        Task { await confirmClearAllShortcuts() }
+            DSSelect(selection: Binding(
+                get: { matchingPreset?.rawValue ?? "" },
+                set: { value in
+                    guard !applying, let preset = WindowShortcutPreset(rawValue: value),
+                          preset != matchingPreset || app.preferences.windowCycleMode == .off
+                            || !app.windowCommandHotKeyErrors.isEmpty else { return }
+                    applying = true
+                    Task { @MainActor in
+                        defer { applying = false }
+                        await applyPreset(preset)
                     }
                 }
-            }
+            ), options: WindowShortcutPreset.allCases.map { ($0.rawValue, $0.title) },
+            placeholder: L10n.text("选择预设…", table: .windowManagement))
+            .disabled(applying)
         }
         .accessibilityIdentifier("window-shortcut-preset")
-        .onAppear { chosenPreset = matchingPreset?.rawValue ?? "" }
-        .onChange(of: matchingPreset) { _, current in
-            if let current { chosenPreset = current.rawValue }
-        }
     }
 
     private func applyPreset(_ preset: WindowShortcutPreset) async {
@@ -188,18 +170,6 @@ private struct WindowShortcutPresetRow: View {
         } else {
             app.settingsToast.showSuccess(message)
         }
-    }
-
-    private func confirmClearAllShortcuts() async {
-        let alert = AppDialog.make()
-        alert.messageText = L10n.text("清空全部分屏快捷键？", table: .windowManagement)
-        alert.informativeText = L10n.text("清空后仍可在启动器中搜索并执行分屏指令", table: .windowManagement)
-        alert.addDeliberateButton(L10n.text("清空"), risk: .destructive)
-        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
-        guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
-        app.shortcutCoordinator.clearAllWindowHotKeys()
-        chosenPreset = ""
-        app.settingsToast.showSuccess(L10n.text("已清空全部分屏快捷键", table: .windowManagement))
     }
 }
 

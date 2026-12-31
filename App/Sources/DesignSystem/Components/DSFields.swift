@@ -57,6 +57,7 @@ struct DSInput: View {
     var icon: String?
     var showsClear = false
     var submit: () -> Void = {}
+    var focusChanged: ((Bool) -> Void)?
     @FocusState private var focused: Bool
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
@@ -75,6 +76,7 @@ struct DSInput: View {
         .frame(height: size == .regular && !inline ? DSSizing.formInputHeight : DSSizing.inlineInputHeight)
         .fieldChrome(variant, focused: focused, hovered: hovered && enabled)
         .dsGeometrySample("field")
+        .onChange(of: focused) { _, value in focusChanged?(value) }
         .onHover { hovered = $0 }.opacity(enabled ? 1 : DSColor.Interaction.disabledOpacity)
     }
 }
@@ -144,17 +146,18 @@ struct DSMultilineField: View {
 
 struct DSSelect<Value: Hashable>: View {
     @Environment(\.dsDialogCellAccessory) private var dialogCell
-    enum Style { case inline, field }
+    enum Style { case inline, field, add }
     @Binding var selection: Value
     let options: [(Value, String)]
     var style: Style = .inline
     var variant: DSFieldVariant = .settings
+    var placeholder: String?
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         SettingsChoice(selection: $selection, options: options, triggerSize: .compact,
-                       presentation: .anchoredSelect, customTrigger: { expanded, focused in
+                       presentation: .anchoredSelect, allowsNoSelection: placeholder != nil, customTrigger: { expanded, focused in
             AnyView(trigger(expanded: expanded, focused: focused))
         })
         .onHover { hovered = $0 }
@@ -163,22 +166,36 @@ struct DSSelect<Value: Hashable>: View {
     }
 
     @ViewBuilder private func trigger(expanded: Bool, focused: Bool) -> some View {
-        let label = HStack(spacing: DSSpacing.xs) {
-            DSLabel(options.first { $0.0 == selection }?.1 ?? "").dsTextStyle(.control).lineLimit(1)
-            if style == .field { Spacer(minLength: DSSpacing.sm) }
-            SelectChevron(expanded: expanded, size: DSSizing.glyph, slot: DSSizing.compactIcon)
-                .foregroundStyle(DSColor.Icon.secondary)
-        }.padding(.leading, DSSpacing.sm)
-            .padding(.trailing, style == .field ? DSSpacing.sm : DSSpacing.none).contentShape(Rectangle())
-        if style == .field {
-            label.frame(height: DSSizing.formInputHeight).fieldChrome(variant, focused: focused, hovered: hovered && enabled)
+        let value = options.first { $0.0 == selection }?.1 ?? placeholder ?? ""
+        if style == .add {
+            let shape = DSRadius.shape(DSRadius.md)
+            HStack(spacing: DSSpacing.buttonGap) {
+                Image(mingCute: "plus", size: DSSizing.glyph)
+                DSLabel(value).dsTextStyle(.button)
+            }
+            .padding(.horizontal, DSSpacing.md).frame(height: DSSizing.formInputHeight)
+            .background((expanded || hovered) && enabled ? DSColor.Interaction.actionHover : DSColor.Surface.action, in: shape)
+            .overlay {
+                if focused { shape.strokeBorder(DSColor.Border.focus, lineWidth: DSBorderWidth.focus) }
+            }.contentShape(shape)
         } else {
-            let shape = DSRadius.shape(DSRadius.sm)
-            label.frame(height: DSSizing.buttonHeight).dsGeometrySample("select")
-                .background((hovered || expanded) && enabled ? DSColor.Surface.controlFill : DSColor.Border.none, in: shape)
-                .overlay {
-                    if focused { shape.strokeBorder(DSColor.Border.focus, lineWidth: DSBorderWidth.regular) }
-                }.dsMetrics()
+            let label = HStack(spacing: DSSpacing.xs) {
+                DSLabel(value).dsTextStyle(.control).lineLimit(1)
+                if style == .field { Spacer(minLength: DSSpacing.sm) }
+                SelectChevron(expanded: expanded, size: DSSizing.glyph, slot: DSSizing.compactIcon)
+                    .foregroundStyle(DSColor.Icon.secondary)
+            }.padding(.leading, DSSpacing.sm)
+                .padding(.trailing, style == .field ? DSSpacing.sm : DSSpacing.none).contentShape(Rectangle())
+            if style == .field {
+                label.frame(height: DSSizing.formInputHeight).fieldChrome(variant, focused: focused, hovered: hovered && enabled)
+            } else {
+                let shape = DSRadius.shape(DSRadius.sm)
+                label.frame(height: DSSizing.buttonHeight).dsGeometrySample("select")
+                    .background((hovered || expanded) && enabled ? DSColor.Surface.controlFill : DSColor.Border.none, in: shape)
+                    .overlay {
+                        if focused { shape.strokeBorder(DSColor.Border.focus, lineWidth: DSBorderWidth.regular) }
+                    }.dsMetrics()
+            }
         }
     }
 }

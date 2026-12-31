@@ -283,8 +283,8 @@ public enum WindowCycleMode: String, CaseIterable, Codable, Identifiable, Hashab
     public var titleKey: String {
         switch self {
         case .off: "关闭"
-        case .largerFirst: "循环 ½ → ⅔ → ⅓"
-        case .sizes: "循环 ½ → ⅓ → ⅔"
+        case .largerFirst: "循环 ½、⅔、⅓"
+        case .sizes: "循环 ½、⅓、⅔"
         case .displays: "同键跨屏轮转"
         }
     }
@@ -294,7 +294,7 @@ public enum WindowCycleMode: String, CaseIterable, Codable, Identifiable, Hashab
     public var detailKey: String {
         switch self {
         case .off: "重复触发半屏命令时保持原位置与尺寸"
-        case .largerFirst: "循环 ½ → ⅔ → ⅓"
+        case .largerFirst: "循环 ½、⅔、⅓"
         case .sizes: "重复触发同一半屏时依次切换 ½、⅓、⅔"
         case .displays: "重复触发同一半屏时沿所有屏幕依次移动"
         }

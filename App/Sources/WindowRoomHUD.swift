@@ -100,7 +100,7 @@ final class WindowRoomHUD {
 
         let detail = parts.isEmpty
             ? NSLocalizedString("没有可调整的窗口", comment: "")
-            : ListFormatter.localizedString(byJoining: parts)
+            : parts.joined(separator: L10n.text("、", table: .windowManagement))
         return String(format: NSLocalizedString("已恢复「%@」：%@", comment: ""), report.roomName, detail)
     }
 

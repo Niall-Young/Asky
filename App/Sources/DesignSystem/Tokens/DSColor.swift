@@ -85,7 +85,7 @@ enum DSColor {
 
     enum Interaction {
         static let hover = neutral(0.04, 0.06), pressed = neutral(0.08, 0.10)
-        static let selected = pair(0x6a4fe0, 0xa896ff, 0.12, 0.18)
+        static let selected = Surface.pickerSelection
         static let controlHoverFill = neutral(0.115, 0.145), controlPressedFill = neutral(0.155, 0.185)
         static let actionHover = controlHoverFill, actionPressed = controlPressedFill
         static let focusRing = Border.focus, disabledOpacity = 0.5

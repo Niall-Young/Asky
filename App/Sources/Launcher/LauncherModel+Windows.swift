@@ -314,7 +314,7 @@ extension LauncherModel {
             var rows: [SearchResult] = []
             for room in app.preferences.enabledWindowRooms {
                 let countLabel = L10n.format("%d 个窗口", room.items.count)
-                let appSummary = ListFormatter.localizedString(byJoining: Array(room.uniqueApplicationNames.prefix(3)))
+                let appSummary = room.uniqueApplicationNames.prefix(3).joined(separator: L10n.text("、", table: .windowManagement))
                 let subtitle = appSummary.isEmpty ? countLabel : L10n.format("%@：%@", countLabel, appSummary)
                 rows.append(SearchResult(
                     source: .keyword,
@@ -409,7 +409,7 @@ extension LauncherModel {
         for match in roomMatches {
             let room = match.room
             let countLabel = L10n.format("%d 个窗口", room.items.count)
-            let appSummary = ListFormatter.localizedString(byJoining: Array(room.uniqueApplicationNames.prefix(3)))
+            let appSummary = room.uniqueApplicationNames.prefix(3).joined(separator: L10n.text("、", table: .windowManagement))
             let subtitle = appSummary.isEmpty ? countLabel : L10n.format("%@：%@", countLabel, appSummary)
             results.append(SearchResult(
                 source: .keyword,

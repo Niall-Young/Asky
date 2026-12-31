@@ -126,14 +126,8 @@ struct LauncherCatalogRow<Artwork: View>: View {
             LauncherCatalogColumns(hasMenu: record != nil) {
                 aliasField.disabled(!editable)
             } shortcut: {
-                if let restore = shortcut.restore {
-                    ShortcutBindingEditor(app: app, title: title, label: shortcut.label,
-                        icon: icon, status: shortcut.error ?? "", clear: shortcut.clear, apply: shortcut.apply,
-                        reset: restore, isDefault: shortcut.isDefault).disabled(!editable)
-                } else {
-                    LauncherCatalogRecorder(app: app, title: title, icon: icon, shortcut: shortcut)
-                        .disabled(!editable)
-                }
+                LauncherCatalogRecorder(app: app, title: title, icon: icon, shortcut: shortcut)
+                    .disabled(!editable)
             } trailing: {
                 if let visibility {
                     DSCheckbox(title: title, value: Binding(
@@ -203,14 +197,11 @@ struct LauncherCatalogShortcut {
     var identifier = ""
     var error: String?
     var doubleTap = false
-    var restore: (() -> HotKeyApplyResult)?
-    var isDefault = false
     let clear: () -> Void
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
 
     @MainActor static func command(_ value: CommandShortcut) -> Self {
-        Self(label: value.label, error: value.error, doubleTap: true, restore: value.restore,
-             isDefault: value.isDefault, clear: value.clear, apply: value.apply)
+        Self(label: value.label, error: value.error, doubleTap: true, clear: value.clear, apply: value.apply)
     }
 }
 

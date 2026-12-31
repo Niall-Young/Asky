@@ -81,6 +81,14 @@ public struct WindowRoomResolvedPlacement: Equatable, Sendable {
         self.anchor = anchor
         self.resizes = resizes
     }
+
+    /// AX can acknowledge a write before applying it, or ignore it entirely.
+    func matches(_ actual: CGRect, canResize: Bool) -> Bool {
+        let expected = canResize ? frame : anchor.fitted(actual.size, in: frame, bounds: destinationBounds)
+        let tolerance = AXWindowHelper.clampTolerance
+        return abs(actual.minX - expected.minX) <= tolerance && abs(actual.minY - expected.minY) <= tolerance
+            && abs(actual.width - expected.width) <= tolerance && abs(actual.height - expected.height) <= tolerance
+    }
 }
 
 /// Pure geometry, display-resolution, and multi-window matching engine for Rooms.
@@ -457,7 +465,7 @@ public struct WindowRoomOrchestrator: Sendable {
             }
         }
 
-        // Step 2: Wait for launched apps to expose at least one window, bounded by a single shared deadline
+        // Step 2: Wait for each launched app to expose its requested windows, bounded by a single shared deadline
         // so one slow app never blocks the rest indefinitely.
         if !launchedBundleIDs.isEmpty {
             let deadline = ContinuousClock.now + perAppLaunchTimeout
@@ -465,7 +473,9 @@ public struct WindowRoomOrchestrator: Sendable {
             while !waiting.isEmpty && ContinuousClock.now < deadline {
                 for id in waiting {
                     try Task.checkCancellation()
-                    if !(await runtime.windowsForApp(id)).isEmpty { waiting.remove(id) }
+                    let windows = await runtime.windowsForApp(id)
+                    let needed = itemsByBundle[id]?.count ?? 1
+                    if windows.filter({ !$0.isFullScreen }).count >= needed { waiting.remove(id) }
                     if ContinuousClock.now >= deadline { break }
                 }
                 if !waiting.isEmpty && ContinuousClock.now < deadline { try await runtime.sleep(pollInterval) }

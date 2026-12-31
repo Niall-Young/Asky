@@ -14,6 +14,7 @@ struct DSButton: View {
     let title: String
     var style: Style = .secondary
     var icon: String?
+    var formIcon = false
     // nil leaves synchronous buttons content-sized. An async button measures
     // both labels even at rest, without running a hidden animation.
     var loading: Bool?
@@ -33,7 +34,11 @@ struct DSButton: View {
     @Environment(\.colorScheme) private var scheme
 
     private var iconOnly: Bool { style == .iconOnly || style == .liquidGlassCircle }
-    private var iconSize: CGFloat { icon == "arrow.counterclockwise" ? DSSizing.shortcutHeight : DSSizing.iconButtonSize }
+    private var iconSize: CGFloat {
+        if formIcon { return DSSizing.formInputHeight }
+        return icon == "arrow.counterclockwise" ? DSSizing.shortcutHeight : DSSizing.iconButtonSize
+    }
+    private var radius: CGFloat { formIcon ? DSRadius.md : style.radius }
     static func infoInk(hovered: Bool) -> Color {
         hovered ? DSColor.Icon.secondary : DSColor.Icon.tertiary
     }
@@ -76,8 +81,9 @@ struct DSButton: View {
             if spinner {
                 DSColor.Border.none.frame(width: DSSizing.glyph, height: DSSizing.glyph)
             } else if iconOnly, let icon {
-                Image(mingCute: icon, size: DSSizing.glyph)
-                    .frame(width: DSSizing.glyph, height: DSSizing.glyph)
+                let size = formIcon ? DSSizing.compactIcon : DSSizing.glyph
+                Image(mingCute: icon, size: size)
+                    .frame(width: size, height: size)
                     .foregroundStyle(ink)
                     .animation(icon == "info.circle" ? DSSizing.feedback : nil, value: hovered)
             }
@@ -96,7 +102,7 @@ struct DSButton: View {
     }
 
     private func face(_ visible: Bool) -> some View {
-        let shape = DSRadius.shape(style.radius)
+        let shape = DSRadius.shape(radius)
         let labels = ZStack {
             label(title, spinner: false).opacity(visible ? 0 : 1)
             if let alternateTitle { label(alternateTitle, spinner: false).hidden() }
@@ -133,7 +139,7 @@ struct DSButton: View {
     }
 
     var body: some View {
-        let shape = DSRadius.shape(style.radius)
+        let shape = DSRadius.shape(radius)
         Button(action: action) {
             if let activityVisible {
                 face(activityVisible)
@@ -354,5 +360,36 @@ extension View {
         #else
         self
         #endif
+    }
+}
+
+extension DSButton {
+    /// A compact diagram picker with the same keyboard and press behavior as other icon buttons.
+    struct Tile<Diagram: View>: View {
+        let title: String
+        let selected: Bool
+        let action: () -> Void
+        @ViewBuilder let diagram: () -> Diagram
+        @State private var hovered = false
+
+        var body: some View {
+            let shape = DSRadius.shape(DSRadius.sm)
+            Button(action: action) {
+                diagram()
+                    .foregroundStyle(selected || hovered ? DSColor.Icon.primary : DSColor.Icon.secondary)
+                    .frame(maxWidth: .infinity).frame(height: DSSizing.formInputHeight)
+                    .background(selected ? DSColor.Interaction.selected :
+                                    (hovered ? DSColor.Interaction.hover : DSColor.Surface.cardElevated), in: shape)
+                    .overlay {
+                        shape.strokeBorder(selected ? DSColor.Border.focus : DSColor.Border.subtle,
+                                           lineWidth: DSBorderWidth.regular)
+                    }
+                    .contentShape(shape)
+            }
+            .buttonStyle(.pressScale).dsControlFocus(in: shape)
+            .onHover { hovered = $0 }
+            .accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
+            .help(title)
+        }
     }
 }
