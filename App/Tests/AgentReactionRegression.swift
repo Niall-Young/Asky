@@ -591,30 +591,27 @@ extension AgentReplyRegression {
                          "Composer text view must not keep focus while delete dialog is open in \(name) mode")
 
             let surface = window.contentView!
-            let buttons = descendants(surface).compactMap { $0 as? NSButton }
-            let cancelButton = buttons.first { $0.accessibilityIdentifier() == "chat-delete-confirm-cancel" }
-            let deleteButton = buttons.first { $0.accessibilityIdentifier() == "chat-delete-confirm-delete" }
-            let closeButton = buttons.first { $0.accessibilityIdentifier() == "chat-delete-confirm-close" }
+            let buttons = descendants(surface).compactMap { $0 as? FormButtonAnchor.Anchor }
+            let cancelButton = buttons.first { $0.identifier?.rawValue == "chat-delete-confirm-cancel" }
+            let deleteButton = buttons.first { $0.identifier?.rawValue == "chat-delete-confirm-delete" }
+            let closeButton = buttons.first { $0.identifier?.rawValue == "chat-delete-confirm-close" }
             precondition(cancelButton != nil && deleteButton != nil,
                          "Delete confirmation dialog buttons must be present in \(name) mode")
             precondition(closeButton == nil,
                          "Delete confirmation dialog must not render a top-right close button in \(name) mode")
             let cancelFrame = cancelButton!.convert(cancelButton!.bounds, to: surface)
             let deleteFrame = deleteButton!.convert(deleteButton!.bounds, to: surface)
-            let pairMidX = (cancelFrame.minX + deleteFrame.maxX) / 2
-            precondition(abs(pairMidX - surface.bounds.midX) < 3,
-                         "Delete confirmation dialog must stay horizontally centered (pairMidX=\(pairMidX), midX=\(surface.bounds.midX))")
-            precondition(abs(cancelFrame.width - deleteFrame.width) < 1.5,
-                         "Cancel and Delete buttons must share equal width (\(cancelFrame.width) vs \(deleteFrame.width))")
+            precondition(cancelFrame.maxX < deleteFrame.minX && cancelFrame.midY == deleteFrame.midY,
+                         "Cancel must precede Delete in the shared footer")
             try capture(name)
         }
 
         // Hovering over the dialog card header area (sitting above selectable AI text), action buttons,
         // and the covered composer must keep the arrow cursor instead of leaking an I-beam cursor.
         let openSurface = window.contentView!
-        let openButtons = descendants(openSurface).compactMap { $0 as? NSButton }
-        let cancelBtn = openButtons.first { $0.accessibilityIdentifier() == "chat-delete-confirm-cancel" }!
-        let deleteBtn = openButtons.first { $0.accessibilityIdentifier() == "chat-delete-confirm-delete" }!
+        let openButtons = descendants(openSurface).compactMap { $0 as? FormButtonAnchor.Anchor }
+        let cancelBtn = openButtons.first { $0.identifier?.rawValue == "chat-delete-confirm-cancel" }!
+        let deleteBtn = openButtons.first { $0.identifier?.rawValue == "chat-delete-confirm-delete" }!
         let composerView = descendants(openSurface).compactMap { $0 as? NSTextView }.first { $0.isEditable }!
         let replyTextView = descendants(openSurface).compactMap { $0 as? ChatSelectableTextView }
             .first { $0.string.contains("时间要对齐") }!
@@ -670,8 +667,8 @@ extension AgentReplyRegression {
         model.confirmAndDeleteUserMessage(targetItem)
         try await Task.sleep(for: .milliseconds(300))
         let surface = window.contentView!
-        let deleteButton = descendants(surface).compactMap { $0 as? NSButton }
-            .first { $0.accessibilityIdentifier() == "chat-delete-confirm-delete" }!
+        let deleteButton = descendants(surface).compactMap { $0 as? FormButtonAnchor.Anchor }
+            .first { $0.identifier?.rawValue == "chat-delete-confirm-delete" }!
         deleteButton.performClick(nil)
         for _ in 0..<40 where model.items.contains(where: { $0.id == targetUser.id }) {
             try await Task.sleep(for: .milliseconds(30))

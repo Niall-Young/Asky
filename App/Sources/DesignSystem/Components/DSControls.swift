@@ -3,10 +3,13 @@ import SwiftUI
 struct DSButton: View {
     enum Style: CaseIterable {
         case secondary, primaryAccent, destructive, iconOnly, liquidGlassCircle, dialogCancel, dialogSubmit
+        case alertSecondary, alertPrimary, alertDestructive
+
+        var isAlert: Bool { self == .alertSecondary || self == .alertPrimary || self == .alertDestructive }
 
         private var isDialogAction: Bool { self == .dialogSubmit || self == .dialogCancel }
-        var height: CGFloat { isDialogAction ? DSSizing.formInputHeight : DSSizing.buttonHeight }
-        var radius: CGFloat { isDialogAction ? DSRadius.md : DSRadius.sm }
+        var height: CGFloat { isDialogAction || isAlert ? DSSizing.formInputHeight : DSSizing.buttonHeight }
+        var radius: CGFloat { DSRadius.button(height: height) }
     }
     let title: String
     var style: Style = .secondary
@@ -19,6 +22,8 @@ struct DSButton: View {
     // A row with multiple indicators drives all of them from one timeline.
     var activityVisible: Bool?
     var locked = false
+    var dialogShortcut: DSDialogShortcut = .commandReturn
+    var destructiveSubmit = false
     let action: () -> Void
     @State private var hovered = false
     @State private var pressed = false
@@ -33,9 +38,16 @@ struct DSButton: View {
         hovered ? DSColor.Icon.secondary : DSColor.Icon.tertiary
     }
 
+    // Overwrite keeps the form button’s sizing and shortcut while sharing the alert palette.
+    private var colorStyle: Style {
+        style == .dialogSubmit && destructiveSubmit ? .alertDestructive : style
+    }
+
     private var ink: Color {
         if icon == "info.circle" { return Self.infoInk(hovered: enabled && hovered) }
-        return switch style {
+        return switch colorStyle {
+        case .alertPrimary: DSColor.Text.inverse
+        case .alertDestructive: DSColor.Text.alertDestructive
         case .primaryAccent: DSColor.Surface.onBrand(scheme)
         case .destructive: DSColor.Text.danger
         default: DSColor.Text.primary
@@ -44,9 +56,12 @@ struct DSButton: View {
 
     private var fill: Color {
         if icon == "info.circle" { return .clear }
-        return switch style {
+        return switch colorStyle {
         case .primaryAccent: DSColor.Surface.brand(scheme)
         case .destructive: DSColor.Surface.tagDanger
+        case .alertDestructive:
+            hovered && enabled ? DSColor.Surface.alertDestructiveHover : DSColor.Surface.alertDestructive
+        case .alertPrimary: hovered && enabled ? DSColor.Surface.alertPrimaryHover : DSColor.Surface.alertPrimary
         case .dialogCancel: hovered && enabled ? DSColor.Interaction.hover : .clear
         case .dialogSubmit where pressed: DSColor.Interaction.controlPressedFill
         case .dialogSubmit: hovered && enabled ? DSColor.Surface.controlFill : DSColor.Surface.dialogAction
@@ -66,9 +81,14 @@ struct DSButton: View {
                     .foregroundStyle(ink)
                     .animation(icon == "info.circle" ? DSSizing.feedback : nil, value: hovered)
             }
-            if !iconOnly { DSLabel(text).dsTextStyle(.button, color: ink).lineLimit(1) }
-            if style == .dialogSubmit {
-                DSKeycaps(shortcut: "⌘ ↩").padding(.leading, DSSpacing.xs).accessibilityHidden(true)
+            if style.isAlert {
+                DSLabel(text).dsTextStyle(.alertBody, color: ink, alignment: .center)
+                    .lineLimit(1).minimumScaleFactor(12.0 / 13.0)
+            } else if !iconOnly {
+                DSLabel(text).dsTextStyle(.button, color: ink).lineLimit(1)
+            }
+            if style == .dialogSubmit, let keys = dialogShortcut.keys {
+                DSKeycaps(shortcut: keys).padding(.leading, DSSpacing.xs).accessibilityHidden(true)
             }
         }
         .padding(.leading, iconOnly ? DSSpacing.none : spinner ? DSSpacing.buttonIconInset : DSSpacing.buttonInset)
@@ -97,6 +117,7 @@ struct DSButton: View {
                     .dsBackdropBlur(.liquidGlassControl, in: Circle()).contentShape(Circle())
             } else {
                 labels.frame(width: iconOnly ? iconSize : nil, height: iconOnly ? iconSize : style.height)
+                    .frame(minWidth: style.isAlert ? 0 : nil, maxWidth: style.isAlert ? .infinity : nil)
                     .dsGeometrySample("button")
                     .background { shape.fill(fill).dsElevation(style == .dialogSubmit ? .subtle : .none) }
                     .overlay {

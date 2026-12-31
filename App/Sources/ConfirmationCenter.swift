@@ -1,9 +1,9 @@
 import AppKit
 import Contracts
+import Router
 import ToolService
 
-/// Native confirmation for every write that needs it, regardless of caller (Launcher, Pi, external MCP).
-/// Requests are shown one at a time using the system alert layout.
+/// Queue write confirmations from Launcher, Pi and external MCP one at a time.
 @MainActor @Observable
 final class ConfirmationCenter {
     struct Pending: Identifiable {
@@ -165,6 +165,10 @@ final class ConfirmationCenter {
     /// Present the resolved target and changes as one paragraph, rather than exposing
     /// the adapter's field list or raw tool arguments in the alert.
     static func message(for request: ConfirmationRequest, remaining: Int) -> String {
+        details(for: request, remaining: remaining).joined(separator: "\n\n")
+    }
+
+    private static func details(for request: ConfirmationRequest, remaining: Int) -> [String] {
         let preferred = Bundle.main.preferredLocalizations.first ?? "zh-Hans"
         let lowerPreferred = preferred.lowercased()
         let isTraditionalChinese = lowerPreferred.hasPrefix("zh-hant") || lowerPreferred.hasPrefix("zh_hant")
@@ -322,13 +326,29 @@ final class ConfirmationCenter {
             let name = zone.localizedName(for: .generic, locale: Locale(identifier: localeIdentifier)) ?? zone.identifier
             body += format("以上时间均按%@显示。", name)
         }
-        if remaining > 0 {
-            if usesCJKPunctuation, !body.isEmpty, !body.hasSuffix("。") { body += "。" }
-            body += format("另外还有%d项操作需要你确认。", remaining)
+        func paragraph(_ text: String) -> String {
+            let trimmed = text.trimmingCharacters(in: .whitespaces)
+            return trimmed.hasSuffix("。") ? String(trimmed.dropLast()) : trimmed
         }
-        if body.hasSuffix("。") { body.removeLast() }
-        if !usesCJKPunctuation { body = body.trimmingCharacters(in: .whitespaces) }
-        return body
+        var rows = [paragraph(body)]
+        if remaining > 0 { rows.append(paragraph(format("另外还有%d项操作需要你确认。", remaining))) }
+        return rows
+    }
+
+    static func confirmationRisk(for request: ConfirmationRequest) -> NSAlert.ConfirmationRisk {
+        if isDeleteTool(request.tool) { return .destructive }
+        // Fresh approval also covers permissions and captures. Only classify system actions here.
+        guard request.requiresFreshApproval else { return .ordinary }
+        switch request.tool {
+        case "system_actions_toggle", DesktopToolNames.system:
+            return .destructive
+        case "asky_open", AskyFeature.enableTool:
+            guard let url = request.changes.last, case .success(.command(let link)) = AskyURLRoute.parse(url),
+                  link.kind == .systemAction, DesktopActionPolicy.requiresFreshApproval(actionID: link.id)
+            else { return .ordinary }
+            return .destructive
+        default: return .ordinary
+        }
     }
 
     private func showNextAlert() {
@@ -336,17 +356,14 @@ final class ConfirmationCenter {
               let pending = queue.first(where: { !Self.isInlineAgentRequest($0.request) }) else { return }
         let request = pending.request
         let externalRemaining = max(0, queue.filter { !Self.isInlineAgentRequest($0.request) }.count - 1)
-        let alert = AppDialog.make()
+        let alert = AppContentAlert.detailed(details: Self.details(for: request, remaining: externalRemaining))
         alert.messageText = Self.title(for: request)
-        alert.informativeText = Self.message(for: request, remaining: externalRemaining)
-        let confirm = alert.addButton(withTitle: NSLocalizedString("确认执行", comment: ""))
-        confirm.keyEquivalent = "\r"
+        alert.addDeliberateButton(NSLocalizedString("确认执行", comment: ""), risk: Self.confirmationRisk(for: request))
         alert.addButton(withTitle: NSLocalizedString("不执行", comment: "")).keyEquivalent = "\u{1b}"
         self.alert = alert
         self.activeAlertRequestID = pending.id
 
-        // Schedule presentation after the continuation has been registered. AppKit owns
-        // focus, layout, appearance, and keyboard handling, just like a system permission alert.
+        // Schedule presentation after the continuation has been registered.
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard self.queue.contains(where: { $0.id == pending.id }) else {
@@ -355,7 +372,6 @@ final class ConfirmationCenter {
                 self.showNextAlert()
                 return
             }
-            NSApp.activate()
             let response = await AppDialog.present(alert)
             alert.window.orderOut(nil)
             self.alert = nil

@@ -91,11 +91,12 @@ class SettingsTagShapeTests(unittest.TestCase):
                 ('badgeHeight: CGFloat = 20', 'badgeHeight: CGFloat = 22'),
                 ('buttonHeight: CGFloat = 24', 'buttonHeight: CGFloat = 28'),
             ],
-            'DSSettingsDialogTemplate': [('style: .dialogCancel', 'style: .secondary'),
+            'DSDialogShell': [('style: .dialogCancel', 'style: .secondary'),
                                          ('style: .dialogSubmit', 'style: .primaryAccent'),
-                                         ('modifiers: .command', 'modifiers: []')],
+                                         ('modifiers == .command', 'modifiers.isEmpty'),
+                              ('dialogShortcut: primary.shortcut', 'dialogShortcut: .enter')],
         }.items():
-            path = (f'DesignSystem/Blocks/{name}.swift' if name == 'DSSettingsDialogTemplate'
+            path = (f'DesignSystem/Blocks/{name}.swift' if name == 'DSDialogShell'
                     else f'Settings/Components/{name}.swift')
             source = (SCRIPTS_DIR.parent / 'App/Sources' / path).read_text()
             self.assertEqual([], self.errors(source, path))
@@ -107,12 +108,12 @@ class SettingsTagShapeTests(unittest.TestCase):
                     self.assertIn(old, source)
                     self.assertTrue(self.errors(source.replace(old, new), path))
 
-    def test_native_editor_capsule_and_border(self):
+    def test_rejects_retired_native_dialog_buttons(self):
         path = 'NativeGlassBackground.swift'
         source = (SCRIPTS_DIR.parent / 'App/Sources' / path).read_text()
         self.assertEqual([], self.errors(source, path))
-        self.assertTrue(self.errors(source.replace('DSRadius.shape(DSRadius.sm)', 'RoundedRectangle(cornerRadius: 7)'), path))
-        self.assertTrue(self.errors(source.replace('borderColor = nil', 'borderColor = .black'), path))
+        self.assertTrue(self.errors(source + '\nfinal class LegacyCompatibleButton: NSButton {}', path))
+        self.assertFalse(self.errors(source + '\n// class LegacyCompatibleButton: NSButton {}', path))
 
     def test_action_outline_overrides_are_forbidden(self):
         for name in ('Settings/Pages/Example.swift', 'Onboarding/OnboardingWindow.swift'):
@@ -174,6 +175,11 @@ class NeutralActionMenuTests(unittest.TestCase):
             'Image("trash").foregroundStyle(.red)',
             'Button(action: run) { Text(title) }.tint(.red).help("删除")',
             'MenuRow(title: "清空", color: .red)',
+            'MenuRow(title: "删除", color: DSColor.Text.danger)',
+            'SettingsButton("清空") {}.background(DSColor.Surface.tagDanger)',
+            'MenuRow(title: title, color: DSColor.Text.alertDestructive)',
+            'SettingsButton(title) {}.background(DSColor.Surface.alertDestructiveHover)',
+            'DSButton(title: title, style: .alertDestructive) {}',
             'struct MoreActionRowLabel: View { Image(icon).foregroundStyle(isTrash ? .kIconSubtle : .kText) }',
         ):
             with self.subTest(snippet=snippet):
@@ -1174,7 +1180,7 @@ class RepoRulesTests(unittest.TestCase):
                 path = root / 'App/Sources' / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(f'SettingsActionPhase(pressed: {signal}, hovered: hovered)')
-                self.assertEqual([], rules.check_no_press_feedback(root))
+                self.assertEqual(bool(rules.check_no_press_feedback(root)), signal == 'isHighlighted')
                 path.write_text(f'view.opacity({signal} ? 0.5 : 1)')
                 self.assertTrue(rules.check_no_press_feedback(root))
                 path.unlink()

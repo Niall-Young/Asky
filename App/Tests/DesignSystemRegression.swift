@@ -932,10 +932,6 @@ enum DesignSystemRegression {
             check(samples.count == 4 && (samples.max() ?? 1) - (samples.min() ?? 0) < 0.01, "unexpected outline")
         }
         check(DSRadius.sm == 6 && DSRadius.md == 8, "control radii")
-        for style in [DSButton.Style.dialogSubmit, .dialogCancel] {
-            check(style.height == DSSizing.formInputHeight && style.height == 32 && style.radius == DSRadius.md,
-                  "dialog actions must match the height and radius of settings inputs")
-        }
         check(DSButton.Style.secondary.radius == DSRadius.sm && DSButton.Style.secondary.height == 24,
               "compact button geometry")
         check(DSSizing.actionBorder == 0 && DSSizing.tagBorder == 0, "border tokens")
@@ -2081,7 +2077,7 @@ enum DesignSystemRegression {
             try image.representation(using: .png, properties: [:])!.write(to: output.appending(path: "\(name)-\(scheme)@2x.png"))
         }
         func buttonFrame(_ label: String) -> CGRect {
-            guard let rect = aiButton(L10n.text(label), in: surface)?.value(forKey: "accessibilityFrame") as? NSValue else {
+            guard let rect = hostedButton(L10n.text(label), in: surface)?.value(forKey: "accessibilityFrame") as? NSValue else {
                 failures.append("missing AI button \(label)")
                 return .zero
             }
@@ -2262,7 +2258,7 @@ enum DesignSystemRegression {
 
     // Invoke the SwiftUI button in the hidden host. Do not synthesize system
     // input or publish the window to the WindowServer.
-    private static func aiButton(_ label: String, in view: NSView) -> NSObject? {
+    private static func hostedButton(_ label: String, in view: NSView) -> NSObject? {
         var visited = Set<ObjectIdentifier>()
         func find(_ node: NSObject) -> NSObject? {
             guard visited.insert(ObjectIdentifier(node)).inserted else { return nil }
@@ -2298,7 +2294,7 @@ enum DesignSystemRegression {
         probe.actions[scene.rawValue]?()
         try await flush(host)
         func press(_ label: String, in view: NSView) {
-            guard let target = aiButton(label, in: view) else { failures.append("missing " + label); return }
+            guard let target = hostedButton(label, in: view) else { failures.append("missing " + label); return }
             check((target as AnyObject).accessibilityPerformPress?() == true, "press " + label)
         }
         if alternate {
@@ -2341,10 +2337,10 @@ enum DesignSystemRegression {
                           "missing native table cells \(texts)")
                 }
                 if open {
-                    check(aiButton("模型", in: surface) == nil, "menu opened without trigger")
+                    check(hostedButton("模型", in: surface) == nil, "menu opened without trigger")
                     press("思考强度", in: surface)
                     try await flush(surface, delay: 450)
-                    check(aiButton("模型", in: surface) != nil, "morph did not expand")
+                    check(hostedButton("模型", in: surface) != nil, "morph did not expand")
                 }
             }
             if scene == .window { try await flush(reference, delay: 2000) }
@@ -2385,7 +2381,7 @@ enum DesignSystemRegression {
                     choices.append(list.cgImage!)
                     NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: owner)
                     try await flush(surface)
-                    check(aiButton("模型", in: surface) == nil, "morph did not dismiss")
+                    check(hostedButton("模型", in: surface) == nil, "morph did not dismiss")
                 }
                 check(searchFrames.count == 2 && searchFrames[0] == searchFrames[1],
                       "model search layout mismatch \(searchFrames)")
@@ -2415,7 +2411,7 @@ enum DesignSystemRegression {
         precondition(URLProtocol.registerClass(NetworkTrap.self))
         defer { URLProtocol.unregisterClass(NetworkTrap.self) }
         let glass = SurfaceCompatibility.state.liquidGlassEnabled
-        check(DSStorybook.Tab.allCases.map(\.rawValue) == ["Tokens", "Settings", "Launcher", "AI"], "gallery navigation")
+        check(DSStorybook.Tab.allCases.map(\.rawValue) == ["Tokens", "Settings", "Launcher", "AI", "Dialogs"], "gallery navigation")
         check(DSAIScene.allCases.count == 7 && DSRadius.window == LauncherLayout.shellCornerRadius &&
               AgentLayout.radius == DSRadius.window && DSRadius.window == 24 &&
               AgentLayout.headerControlSize == LauncherAppMenuTriggerPlaceholder.size && AgentLayout.headerControlSize == 36 &&
@@ -2459,15 +2455,482 @@ enum DesignSystemRegression {
         print("AI network requests=0, system credential operations=0, isActive=false")
     }
 
+    private static func dialogRisks() async throws {
+        let highImpact: [SystemActionID] = [.shutDown, .restart, .logOut, .restartFrontmostApp, .quitAllApps,
+                                           .quitOtherApps, .emptyTrash, .clearDownloads, .cleanXcodeCache, .ejectDisks, .sleep]
+        for id in highImpact + [.darkMode] {
+            let alert = AppDialog.systemActionConfirmation(SystemActionCatalog.action(for: id))
+            let buttons = AppDialogPresenter.makeButtonSpecs(from: alert.buttons) { _ in }
+            check(buttons[0].role == .prominent && buttons[0].isDestructive == (id != .darkMode) &&
+                  buttons[0].keyEquivalent.isEmpty == (id != .darkMode) &&
+                  buttons[1].role == .cancel && !buttons[1].isDestructive, "System action risk \(id)")
+        }
+        func risk(_ tool: String, fresh: Bool = false, changes: [String] = []) -> NSAlert.ConfirmationRisk {
+            ConfirmationCenter.confirmationRisk(for: ConfirmationRequest(requestID: "test", tool: tool,
+                target: "", changes: changes, argumentsDigest: "", origin: .mcp(instanceID: "test"),
+                requiresFreshApproval: fresh))
+        }
+        check(risk("system_actions_confirm_run") == .destructive &&
+              risk("system_actions_toggle", fresh: true) == .destructive &&
+              risk("asky_open", fresh: true, changes: ["asky://system-action/empty-trash"]) == .destructive &&
+              risk("calendar_delete_event") == .destructive, "Destructive MCP approvals")
+        check(risk("system_actions_toggle") == .ordinary && risk("calendar_create_event") == .ordinary &&
+              risk("asky_open", fresh: true, changes: ["asky://command/screenshot"]) == .ordinary,
+              "Ordinary approvals stay neutral")
+
+        let quit = QuitAskyCommand.makeAlert()
+        let specs = AppDialogPresenter.makeButtonSpecs(from: quit.buttons) { _ in }
+        let backup = AskyConfigurationBackup(appVersion: "1", appSettings: BackupAppSettings(from: AppSettings()),
+            preferences: SettingsPreferences(), snippets: [], modelProfiles: BackupModelProfileCatalog())
+        let preview = ConfigurationImportPreview(sourceFileName: "Settings.json", backup: backup,
+            summaryItems: [.init(id: .general, detail: "")], languageWillChange: false)
+        for scheme in [ColorScheme.light, .dark] {
+            func verify(_ view: some View, _ label: String, warning: Bool) async throws {
+                let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 640, height: 560),
+                    styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                defer { window.close() }
+                let host = NSHostingView(rootView: view.fixedSize().frame(width: 640, height: 560)
+                    .environment(\.colorScheme, scheme).environment(\.displayScale, 2))
+                window.contentView = host
+                try await flush(host)
+                let image = try OffscreenWindowRenderer.capture(window)
+                let buttons = descendants(host).compactMap { $0 as? FormButtonAnchor.Anchor }
+                    .map { $0.convert($0.bounds, to: host) }.sorted { $0.midX < $1.midX }
+                guard buttons.count == 2 else { check(false, "Missing buttons \(label)"); return }
+                for (index, rect) in buttons.enumerated() {
+                    let y = Int((host.isFlipped ? rect.midY : host.bounds.height - rect.midY) * 2)
+                    let fill = image.colorAt(x: Int(rect.minX * 2) + 10, y: y)!
+                    let red = fill.redComponent - fill.greenComponent
+                    check((red > 0.035) == (warning && index == 1), "\(scheme) \(label) button \(index) fill \(fill)")
+                    if warning && index == 1 {
+                        let ink = (Int(rect.minX * 2)..<Int(rect.maxX * 2)).contains { x in
+                            guard let pixel = image.colorAt(x: x, y: y) else { return false }
+                            return pixel.redComponent - pixel.greenComponent > 0.25
+                        }
+                        check(ink, "\(scheme) \(label) warning text")
+                    }
+                }
+            }
+            try await verify(DSConfirmDialog(title: quit.messageText, message: quit.informativeText,
+                buttons: specs, surface: .settings), "Quit Asky", warning: true)
+            try await verify(DSPermissionDialog(domain: .system(.screenRecording), reason: "",
+                step: .restart, surface: .settings, proceed: {}, close: {}), "Restart Asky", warning: true)
+            for mode in ConfigurationImportMode.allCases {
+                try await verify(ConfigurationImportConfirmDialog(preview: preview, mode: .constant(mode),
+                    selection: .constant([.general]), onConfirm: {}, close: {}), "Backup \(mode)", warning: mode == .replace)
+            }
+        }
+        print("Dialogs system actions, MCP, Quit Asky and replace/merge button fills in both appearances")
+    }
+
+    private static func dialogHosts() async throws {
+        let presenter = AppDialogPresenter.shared
+        let window = SettingsEditingWindow(contentRect: CGRect(x: 0, y: 0, width: 720, height: 410),
+                                           styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let root = window.contentView!
+        let field = NSTextField(frame: NSRect(x: 30, y: 30, width: 240, height: 32))
+        root.addSubview(field)
+        presenter.offscreenOwner = window
+        defer { presenter.offscreenOwner = nil; window.close() }
+        func press(_ key: UInt16, _ flags: NSEvent.ModifierFlags = [], repeatKey: Bool = false) {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
+                charactersIgnoringModifiers: "", isARepeat: repeatKey, keyCode: key)!
+            NSApp.sendEvent(event)
+        }
+        func ready() async throws -> AppDialogOverlay {
+            for _ in 0..<50 {
+                try await flush(root, delay: 20)
+                if let overlay = presenter.activeOverlay(in: window), overlay.buttonCount > 0 {
+                    precondition(window.attachedSheet == nil && !window.isVisible && !NSApp.isActive)
+                    return overlay
+                }
+            }
+            throw CocoaError(.featureUnsupported)
+        }
+
+        precondition(window.makeFirstResponder(field))
+        let link = AppDialog.make()
+        link.messageText = "Link"
+        link.informativeText = String(repeating: "Long URL and risk details\n", count: 30)
+        link.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        link.addDeliberateButton("Run once")
+        link.addDeliberateButton("Always allow")
+        let request = Task { await presenter.present(link, for: window) }
+        let overlay = try await ready()
+        try await flush(root, delay: 300)
+        check(overlay.buttonCount == 3, "Three actions")
+        let grants = AppDialogPresenter.makeButtonSpecs(from: link.buttons) { _ in }
+        check(grants.allSatisfy { !$0.isDestructive }, "Permanent grants remain neutral")
+        let scrolls = descendants(overlay).compactMap { $0 as? NSScrollView }
+        check(scrolls.count == 1, "Only the detail card should scroll")
+        if let scroll = scrolls.first, let document = scroll.documentView {
+            let viewport = scroll.contentView.bounds
+            check(viewport.width == 252 && viewport.height == 110 &&
+                  document.frame.height > viewport.height && document.frame.width <= viewport.width,
+                  "Detail viewport \(viewport) document \(document.frame)")
+            let button = overlay.button(at: 0)!
+            let before = button.convert(button.bounds, to: nil)
+            let heading = scroll.convert(scroll.bounds, to: nil).maxY
+            let target = ScrollIndicatorTarget()
+            target.attach(scroll)
+            target.scroll(toProgress: 1, axis: .vertical)
+            try await flush(root)
+            check(scroll.contentView.bounds.minY != viewport.minY && heading == scroll.convert(scroll.bounds, to: nil).maxY
+                  && before == button.convert(button.bounds, to: nil),
+                  "Scrolling moves only the detail rows")
+            print("Detail viewport \(viewport), document \(document.frame), end \(scroll.contentView.bounds)")
+        }
+        press(36)
+        press(76)
+        check(presenter.activeOverlay(in: window) === overlay, "Return must not approve external links")
+        press(48)
+        check(window.firstResponder === overlay.button(at: 2), "Tab starts at the top action")
+        press(48, .shift)
+        check(window.firstResponder === overlay.button(at: 0), "Reverse Tab wraps to Cancel")
+        press(48)
+        press(48)
+        press(76)
+        overlay.button(at: 2)?.performClick(nil)
+        let chosen = await request.value
+        check(chosen == .alertSecondButtonReturn, "Focused Run Once wins and resolves only once")
+        check(field.currentEditor() === window.firstResponder || window.firstResponder === field, "Restore field editor")
+
+        let options = AppDialog.make()
+        options.messageText = "Recover"
+        options.addDeliberateButton("Rebuild")
+        options.addDeliberateButton("Reveal")
+        options.addDeliberateButton("Export")
+        options.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        let recovery = Task { await presenter.present(options, for: window) }
+        let choices = try await ready()
+        try await flush(root, delay: 300)
+        let positions = (0..<4).compactMap { index -> CGRect? in
+            guard let button = choices.button(at: index) else { return nil }
+            return button.convert(button.bounds, to: nil)
+        }
+        check(positions.count == 4 && positions.allSatisfy { $0.width == 252 } &&
+              zip(positions, positions.dropFirst()).allSatisfy { $0.minY - $1.maxY == 8 },
+              "Four actions keep their original indices in a full-width stack")
+        press(36)
+        choices.button(at: 2)?.performClick(nil)
+        let exported = await recovery.value
+        check(exported == .alertThirdButtonReturn, "Recovery ignores bare Return and preserves selection")
+
+        let alert = QuitAskyCommand.makeAlert()
+        let first = Task { await presenter.present(alert, for: window) }
+        _ = try await ready()
+        press(36, repeatKey: true)
+        press(36)
+        press(76)
+        press(53)
+        let cancelled = await first.value
+        check(cancelled == .alertSecondButtonReturn, "Quit ignores Return and keypad Enter until focused, Escape cancels")
+        let second = Task { await presenter.present(alert, for: window) }
+        let quit = try await ready()
+        quit.button(at: 0)?.performClick(nil)
+        let confirmed = await second.value
+        check(confirmed == .alertFirstButtonReturn, "Explicit Quit confirmation")
+        let ordinary = AppDialog.make()
+        ordinary.addButton(withTitle: "OK").keyEquivalent = "\r"
+        let accepted = Task { await presenter.present(ordinary, for: window) }
+        _ = try await ready()
+        press(76)
+        check(await accepted.value == .alertFirstButtonReturn, "Ordinary keypad Enter")
+        let previous = AppDialog.presenter
+        AppDialog.presenter = presenter
+        defer { AppDialog.presenter = previous }
+        let editor = NSTextView(frame: NSRect(x: 20, y: 90, width: 270, height: 90))
+        root.addSubview(editor)
+        editor.string = "Edit this link"
+        let selection = NSRange(location: 5, length: 4)
+        editor.textStorage?.addAttribute(.link, value: "https://example.invalid", range: selection)
+        window.makeFirstResponder(editor)
+        editor.setSelectedRange(selection)
+        RichTextFormatting.perform(.link, in: editor, scheme: .light)
+        let form = try await ready()
+        try await flush(root, delay: 250)
+        guard let input = descendants(form).compactMap({ $0 as? NSTextField }).first(where: { $0.isEditable }),
+              let route = descendants(form).compactMap({ $0 as? DSDialogKeyboard.Route }).first else {
+            throw CocoaError(.featureUnsupported)
+        }
+        check(input.stringValue == "https://example.invalid", "Link prefill")
+        check(route.bounds.width == 312 && input.bounds.width >= route.bounds.width - 52,
+              "Single field has no leading label slot")
+        check(input.currentEditor() === window.firstResponder, "Link autofocus")
+        if let ime = input.currentEditor() as? NSTextView {
+            ime.setMarkedText("拼", selectedRange: NSRange(location: 1, length: 0),
+                              replacementRange: NSRange(location: NSNotFound, length: 0))
+            let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: 53)!
+            check(ime.hasMarkedText() && !route.handle(escape), "IME receives Escape before dialog")
+            ime.unmarkText()
+        } else { failures.append("Missing native field editor") }
+        press(53)
+        try await flush(root, delay: 300)
+        check(editor.selectedRange() == selection && RichTextFormatting.style(in: editor).link == "https://example.invalid",
+              "Link cancellation must preserve selection and value")
+        check(window.firstResponder === editor, "Link responder restored")
+
+        var saves = 0
+        let settings = SettingsDialogOverlay(content: AnyView(DSFormDialog(title: "Edit", width: 480,
+            primaryTitle: "Save", primaryAction: { saves += 1 }, cancelTitle: "Cancel", close: {}) {
+                DSSectionCard {
+                    DSCell(title: "Name") { DSInput(text: .constant(""), placeholder: "Name") }
+                    DSCell(title: "URL") { DSInput(text: .constant(""), placeholder: "URL") }
+                }
+            }))
+        settings.frame = root.bounds
+        root.addSubview(settings)
+        try await flush(settings)
+        window.makeFirstResponder(settings)
+        press(36)
+        check(saves == 0, "Form cannot submit with unmodified Return")
+        press(36, .command)
+        press(36, .command, repeatKey: true)
+        check(saves == 1, "Command-Return submits once")
+        settings.removeFromSuperview()
+
+        let compact = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 150),
+                               styleMask: .borderless, backing: .buffered, defer: false)
+        compact.isReleasedWhenClosed = false
+        presenter.offscreenOwner = compact
+        let fallback = AppDialog.make()
+        fallback.messageText = "Info"
+        let detached = Task { await presenter.present(fallback, for: compact) }
+        for _ in 0..<30 where presenter.offscreenPanel == nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        check(presenter.offscreenPanel?.isVisible == false && !NSApp.isActive, "Standalone panel stays unordered")
+        check(presenter.offscreenPanel?.frame.width == 284, "Standalone alert uses compact width")
+        if let panel = presenter.offscreenPanel, let root = panel.contentView {
+            try await flush(root)
+            let buttons = descendants(root).compactMap { $0 as? FormButtonAnchor.Anchor }
+            check(buttons.count == 1 && buttons.first?.bounds.width == 252 && panel.frame.height < 200,
+                  "Single compact action fills alert width \(panel.frame)")
+        }
+        presenter.dismiss(fallback)
+        let dismissed = await detached.value
+        check(dismissed == .abort && presenter.offscreenPanel == nil, "Standalone programmatic dismissal")
+        compact.close()
+        presenter.offscreenOwner = window
+
+        let deletion = AppDialog.make()
+        deletion.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        deletion.addDeliberateButton("Delete", risk: .destructive).isEnabled = false
+        let specs = AppDialogPresenter.makeButtonSpecs(from: deletion.buttons) { _ in }
+        check(!specs[0].isDestructive && specs[1].isDestructive && specs[1].keyEquivalent.isEmpty,
+              "Only the destructive primary gets warning colors and no default Return")
+        let third = Task { await presenter.present(deletion, for: window) }
+        let guarded = try await ready()
+        press(36)
+        guarded.button(at: 1)?.performClick(nil)
+        window.close()
+        let closed = await third.value
+        check(closed == .alertFirstButtonReturn && !presenter.isPresenting(in: window), "Parent close cancels disabled deletion")
+        print("Dialogs hosts, URL prefill, selection, focus, Tab, Escape, IME, repeat, keypad, parent close and one-shot completion")
+    }
+
+    private static func compactPermissionDialog() async throws {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 400),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let frame = PermissionAuthorizationWindow.dockedFrame(
+            settings: CGRect(x: 180, y: 120, width: 740, height: 600), visible: screen, height: 320)
+        check(frame == CGRect(x: 180, y: 400, width: 300, height: 320), "Keep permission list accessible")
+        let model = PermissionAuthorizationModel(permission: .screenRecording)
+        model.docked = true
+        model.preparing = false
+        model.needsRelaunch = true
+        var results: [Bool] = []
+        var restarts = 0
+        var retries = 0
+        let compact = DSPermissionDialog.Compact(model: model, canDrag: true, simulateDrop: true,
+            close: {}, reopenSettings: { retries += 1 }, relaunch: { restarts += 1 }, dropEnded: { accepted in
+                model.cardAbsent = accepted
+                results.append(accepted)
+            })
+        let host = NSHostingView(rootView: compact.environment(\.dsGlassOverride, false))
+        window.contentView = host
+        try await flush(host)
+        guard let card = descendants(host).compactMap({ $0 as? PermissionCardHostingView }).first else {
+            throw CocoaError(.featureUnsupported)
+        }
+        check(card.simulateDrop && card.rootView.glassOverride == false, "Drag preview isolated with glass off")
+        card.beginCardDrag()
+        check(model.cardAbsent && card.alphaValue == 0, "Drag source hidden during drag")
+        card.finishCardDrag(operation: [])
+        check(!model.cardAbsent && card.alphaValue == 1 && results == [false], "Cancelled drag restores source")
+        card.beginCardDrag()
+        card.finishCardDrag(operation: .copy)
+        check(model.cardAbsent && card.alphaValue == 0 && results == [false, true], "Accepted drag hides source")
+        try await flush(host)
+        let restart = hostedButton(L10n.text("重新启动 Asky"), in: host)
+        let route = descendants(host).compactMap { $0 as? DSDialogKeyboard.Route }.first
+        check(route?.primary?.isDestructive == true, "Compact restart warning")
+        check((restart as AnyObject?)?.accessibilityPerformPress?() == true && restarts == 1, "Offline restart")
+        model.message = "Offline permission error"
+        try await flush(host)
+        let retry = hostedButton(L10n.text("打开系统设置"), in: host)
+        check((retry as AnyObject?)?.accessibilityPerformPress?() == true && retries == 1 && restarts == 1,
+              "Permission recovery retries settings instead of relaunching")
+        print("Dialogs compact drag, cancellation, accepted drop, simulated restart and error recovery")
+    }
+
+    // Compare painted pixels, since the inline select has a larger hit target than its glyph.
+    private static func checkDialogEdges(_ image: NSBitmapImageRep, in host: NSView) {
+        let scale = CGFloat(image.pixelsWide) / host.bounds.width
+        let views = descendants(host)
+        let rows: [NSView] = views.filter { $0 is SettingsChoiceAnchorView || ($0 as? NSTextField)?.isEditable == true }
+        check(rows.count == 8, "Three select rows and one input in each pane")
+        for row in rows {
+            let rect = row.convert(row.bounds, to: host)
+            let center = host.bounds.width * (rect.midX < host.bounds.midX ? 0.25 : 0.75)
+            let cardEdge = center + SettingsMetrics.dialogWidthStandard / 2 - DSSpacing.xl
+            let y = Int(((host.isFlipped ? rect.midY : host.bounds.height - rect.midY) * scale).rounded())
+            let edge = Int((cardEdge * scale).rounded())
+            let background = image.colorAt(x: edge - 10, y: y)!.redComponent
+            let last = (edge - 80 ... edge - 5).last { x in
+                (y - 6 ... y + 6).contains { line in
+                    abs(image.colorAt(x: x, y: line)!.redComponent - background) > 0.012
+                }
+            }
+            let inset = CGFloat(edge - (last ?? edge) - 1) / scale
+            check(inset == DSSpacing.lg, "Dialog accessory visible trailing inset \(inset)")
+            print("Dialog accessory at \(rect.midX) inset=\(inset)")
+        }
+    }
+
+    private static func checkDialogButtonRadii() {
+        let form: [DSButton.Style] = [.dialogSubmit, .dialogCancel]
+        let alert: [DSButton.Style] = [.alertPrimary, .alertSecondary, .alertDestructive]
+        for style in form + alert {
+            check(style.height == 32 && style.radius == 8, "Dialog action \(style) must be 32 pt with 8 pt corners")
+        }
+        for action in form {
+            for other in alert {
+                let delta = abs(action.radius - other.radius)
+                check(delta == 0, "DSFormDialog \(action) vs DSAlertDialog \(other) Δradius=\(delta)")
+            }
+        }
+        print("Dialog button radii form=\(form.map(\.radius)) alert=\(alert.map(\.radius))")
+    }
+
+    private static func checkCommandName(_ frames: [String: [CGRect]]) {
+        let fields = frames["field", default: []].filter { !$0.isEmpty }
+        check(fields.count >= 2, "Command Name field in both appearances")
+        for field in fields {
+            guard let row = frames["cell"]?.last(where: { $0.contains(field) }),
+                  let card = frames["card"]?.last(where: { $0.contains(row) }),
+                  let title = frames["title"]?.last(where: { row.contains($0) }) else {
+                check(false, "Missing Command Name row, card or title for \(field)")
+                continue
+            }
+            let top = field.minY - row.minY, bottom = row.maxY - field.maxY
+            let leading = title.minX - card.minX, trailing = card.maxX - field.maxX
+            let metrics = "Command Name row=\(row.height) field=\(field.height) top=\(top) bottom=\(bottom) leading=\(leading) trailing=\(trailing)"
+            check(row.height == 46 && field.height == 26 && top == bottom && leading == 16 && trailing == 16, metrics)
+            print(metrics)
+        }
+    }
+
+    private static func dialogs(output: URL) async throws {
+        precondition(URLProtocol.registerClass(NetworkTrap.self))
+        defer { URLProtocol.unregisterClass(NetworkTrap.self) }
+        checkDialogButtonRadii()
+        try await dialogRisks()
+        try await dialogHosts()
+        try await compactPermissionDialog()
+        let names: [DSDialogGallery.Scene: String] = [.confirm: "01-dialogs-confirm", .permission: "02-dialogs-permission",
+                                                     .form: "03-dialogs-form", .multiple: "04-dialogs-multi-action",
+                                                     .input: "05-dialogs-input", .delete: "06-dialogs-delete"]
+        for scene in DSDialogGallery.Scene.allCases {
+            for glass in [false, true] {
+                let size = NSSize(width: 1220, height: scene == .multiple ? 616 : 552)
+                var frames: [String: [CGRect]] = [:]
+                if scene == .form {
+                    DSSettingsMeasurement.record = { role, frame in frames[role, default: []].append(frame) }
+                }
+                defer { DSSettingsMeasurement.record = nil }
+                let window = SettingsEditingWindow(contentRect: NSRect(origin: .zero, size: size),
+                    styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                defer { window.close() }
+                let host = NSHostingView(rootView: DSDialogGallery(appearance: .split, exporting: true, scene: scene)
+                    .frame(width: size.width, height: size.height)
+                    .environment(\.dsGlassOverride, glass).environment(\.displayScale, 2))
+                window.contentView = host
+                try await flush(host, delay: 250)
+                let routes = descendants(host).compactMap { $0 as? DSDialogKeyboard.Route }
+                check(routes.count == 2 && routes.filter { $0.close != nil }.count == 1, "Scoped split keyboard \(scene)")
+                if scene == .confirm {
+                    let cards = descendants(host).compactMap { $0 as? NSScrollView }
+                    check(cards.count == 2 && cards.allSatisfy { $0.bounds.height == DSSizing.alertDetailLimit &&
+                            $0.bounds.width == 252 }, "Both approval queues scroll inside the 252 × 132 card")
+                }
+                if scene == .form {
+                    checkCommandName(frames)
+                    check(descendants(host).filter { $0 is SettingsChoiceAnchorView }.count == 6, "Three selects per form")
+                } else {
+                    let width: CGFloat = scene == .input ? 312 : scene == .permission ? 300 : 284
+                    let anchors = descendants(host).compactMap { $0 as? FormButtonAnchor.Anchor }
+                    for route in routes {
+                        let bounds = route.convert(route.bounds, to: nil)
+                        let buttons = anchors.map { $0.convert($0.bounds, to: nil) }
+                            .filter { bounds.contains(NSPoint(x: $0.midX, y: $0.midY)) }
+                            .sorted { $0.midY > $1.midY }
+                        let stacked = scene == .multiple
+                        let count = stacked ? 3 : 2
+                        check(bounds.minY >= DSSpacing.xxl, "Entire alert must fit the export \(bounds)")
+                        check(bounds.width == width && buttons.count == count, "Compact alert \(scene) \(bounds) \(buttons)")
+                        let buttonWidth = stacked ? width - 32 : (width - 40) / 2
+                        check(buttons.allSatisfy { $0.width == buttonWidth && $0.height == 32 },
+                              "Full-width or equal-width actions \(scene) \(buttons)")
+                        if stacked {
+                            check(zip(buttons, buttons.dropFirst()).allSatisfy { $0.minY - $1.maxY == 8 },
+                                  "Stack spacing")
+                        } else if let left = buttons.min(by: { $0.minX < $1.minX }),
+                                  let right = buttons.max(by: { $0.minX < $1.minX }) {
+                            check(left.midY == right.midY && right.minX - left.maxX == 8, "Inline actions")
+                        }
+                        print("Alert \(scene.rawValue) glass=\(glass) bounds=\(bounds) buttons=\(buttons)")
+                    }
+                }
+                if let name = names[scene], glass {
+                    let bitmap = try OffscreenWindowRenderer.capture(window)
+                    if scene == .form { checkDialogEdges(bitmap, in: host) }
+                    check(bitmap.pixelsWide == 2440 && bitmap.pixelsHigh == Int(size.height * 2), "Dialogs @2x")
+                    try bitmap.representation(using: .png, properties: [:])!.write(
+                        to: output.appending(path: name + "-split@2x.png"))
+                }
+            }
+        }
+        precondition(NetworkTrap.requests.withLock { $0 } == 0 && Keychain.systemOperationCount == 0)
+        precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+        print("Dialogs Split, glass on/off, network=0, system credential operations=0, isActive=false")
+    }
+
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         precondition(!NSApp.isActive && Keychain().isIsolated)
-        try await galleryTeardown()
+        let dialogsOnly = CommandLine.arguments.contains("--dialogs-only")
+        if !dialogsOnly { try await galleryTeardown() }
         let output = URL(filePath: ProcessInfo.processInfo.environment["ASKY_DS_IMAGES"] ?? "build/Storybook")
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         NSApp.finishLaunching()
         precondition(NSApp.activationPolicy() == .prohibited && !NSApp.isActive)
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        try await dialogs(output: output)
+        if dialogsOnly {
+            reportFailures()
+            print("PASS Dialogs")
+            return
+        }
         try await aiGallery(output: output)
         var paths = [NSBitmapImageRep]()
         for scheme in [ColorScheme.light, .dark] {
@@ -2512,10 +2975,14 @@ enum DesignSystemRegression {
         try await export(.settings, metrics: true, name: "03-storybook-centerline-ruler", output: output)
         try await export(.settings, settingsPage: .blocks, metrics: false, name: "04-storybook-blocks-templates-split", output: output)
         precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+        reportFailures()
+        print("PASS Design System, isActive=false, system credential operations=0")
+    }
+
+    private static func reportFailures() {
         guard failures.isEmpty else {
             failures.forEach { print("FAIL: " + $0) }
             exit(1)
         }
-        print("PASS Design System, isActive=false, system credential operations=0")
     }
 }

@@ -2,7 +2,7 @@
 description: Use when adding or changing action buttons, rich content controls or a “更多” (More) actions menu.
 ---
 
-E44 requires neutral icons and labels for every action, including Delete, Remove, Clear, Reset and Unbind. Keep their confirmations neutral too. Never use red, a destructive button role or an AppKit destructive tint for these controls.
+E44 requires neutral icons and labels in menus and ordinary rows, including Delete, Remove, Clear, Reset and Unbind. Reserve warning colors for the high-risk dialog primary as described in [control appearance](control-appearance.md). Never set a destructive button role or AppKit destructive tint.
 
 For tables and other rich content blocks, use `ChatRichBlockActionBar` with Preview when useful and Copy. Hide Preview inside a preview window. A successful copy briefly shows a checkmark and the localized “复制成功” toast. Put CSV and PNG export in the preview’s More menu.
 

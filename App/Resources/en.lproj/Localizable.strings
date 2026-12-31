@@ -961,7 +961,7 @@
 "添加 API 供应商" = "Add API Provider";
 "编辑 API 供应商" = "Edit API Provider";
 "删除此供应商配置？" = "Delete this provider configuration?";
-"将移除「%@」（%@）及其保存在钥匙串中的 API Key" = "This will remove \"%@\" (%@) and its API key saved in Keychain.";
+"将同时删除保存在钥匙串中的 API Key" = "This also deletes the API key saved in Keychain.";
 "请等待当前 AI 任务结束后切换模型" = "Wait for the current AI task to finish before switching models.";
 "请等待当前 AI 任务结束后删除当前模型" = "Wait for the current AI task to finish before deleting the active model.";
 "你说，我在听" = "Go ahead, I’m listening";

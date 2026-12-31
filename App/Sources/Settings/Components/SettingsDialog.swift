@@ -108,7 +108,9 @@ private struct SettingsDialogAnchor: NSViewRepresentable {
             container.layoutSubtreeIfNeeded()
             // Give the native field focus after SwiftUI has created its AppKit controls.
             DispatchQueue.main.async { [weak self, weak overlay] in
-                guard let self, let overlay, self.overlay === overlay else { return }
+                guard let self, let overlay, self.overlay === overlay,
+                      window.attachedSheet == nil, !AppDialogPresenter.shared.isPresenting(in: window),
+                      container.subviews.last(where: { $0 is SettingsDialogOverlay }) === overlay else { return }
                 window.makeFirstResponder(overlay.initialFocusControl ?? overlay)
                 overlay.scheduleCursorRefresh()
             }
@@ -119,12 +121,13 @@ private struct SettingsDialogAnchor: NSViewRepresentable {
             let window = overlay.window
             overlay.removeFromSuperview()
             self.overlay = nil
+            defer { previousResponder = nil }
+            guard window?.attachedSheet == nil, !AppDialogPresenter.shared.isPresenting(in: window) else { return }
             if let view = previousResponder as? NSView, view.window === window {
                 window?.makeFirstResponder(view)
             } else {
                 window?.makeFirstResponder(nil)
             }
-            previousResponder = nil
         }
     }
 }
@@ -144,6 +147,7 @@ final class SettingsDialogOverlay: NSView {
         NSLayoutConstraint.activate([
             card.centerXAnchor.constraint(equalTo: centerXAnchor),
             card.centerYAnchor.constraint(equalTo: centerYAnchor),
+            card.heightAnchor.constraint(lessThanOrEqualTo: heightAnchor, constant: -2 * DSSpacing.sm),
         ])
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

@@ -159,10 +159,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                let recovered = Self.handleCorruptedDatabaseLaunch(error: error) {
                 model = recovered
             } else {
-                let alert = AppDialog.make()
+                let alert = AppContentAlert.detailed(details: ["\(error)"])
                 alert.messageText = NSLocalizedString("Asky 无法打开本地数据", comment: "")
-                alert.informativeText = "\(error)"
-                alert.runModal()
+                _ = AppDialogPresenter.shared.runStartupAlert(alert)
                 NSApp.terminate(nil)
                 return
             }
@@ -517,26 +516,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private static func handleCorruptedDatabaseLaunch(error: Error) -> AppModel? {
-        let alert = AppDialog.make()
+        let alert = AppContentAlert.detailed(
+            message: L10n.text("为避免数据丢失，Asky 会将损坏的旧数据库完整备份到 CorruptedBackups 文件夹后再重建启动"),
+            details: [error.localizedDescription])
         alert.alertStyle = .critical
         alert.messageText = L10n.text("Asky 本地数据库可能已损坏")
-        alert.informativeText = L10n.text("为避免数据丢失，Asky 会将损坏的旧数据库完整备份到 CorruptedBackups 文件夹后再重建启动")
-            + "\n\n\(error.localizedDescription)"
-        alert.addButton(withTitle: L10n.text("备份旧数据并重建启动"))
+        alert.addDeliberateButton(L10n.text("备份旧数据并重建启动"), risk: .destructive)
         alert.addButton(withTitle: L10n.text("在访达中打开数据文件夹"))
         alert.addButton(withTitle: L10n.text("退出"))
-        switch alert.runModal() {
+        switch AppDialogPresenter.shared.runStartupAlert(alert) {
         case .alertFirstButtonReturn:
             do {
                 let recovered = try LocalStore.quarantineAndRecreate(root: LocalStore.defaultRoot)
                 NSLog("Recovered corrupted database; backup moved to %@", recovered.backupDirectory.path)
                 return try AppModel()
             } catch {
-                let failure = AppDialog.make()
+                let failure = AppContentAlert.detailed(details: ["\(error)"])
                 failure.alertStyle = .critical
                 failure.messageText = L10n.text("Asky 无法打开本地数据")
-                failure.informativeText = "\(error)"
-                failure.runModal()
+                _ = AppDialogPresenter.shared.runStartupAlert(failure)
                 return nil
             }
         case .alertSecondButtonReturn:
@@ -1277,9 +1275,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if status == .requiresApproval { ToolService.openLoginItemSettings() }
                 return
             }
-            let alert = AppDialog.make()
+            let alert = AppContentAlert.detailed(details: [error])
             alert.messageText = NSLocalizedString("无法更改登录时启动", comment: "")
-            alert.informativeText = error
             NSApp.activate()
             Task { @MainActor in await AppDialog.present(alert) }
         }

@@ -134,24 +134,20 @@ struct RaycastPasswordDialog: View {
     @State private var hovered = false
 
     var body: some View {
-        DSSettingsDialogTemplate(
-            title: L10n.text("从 Raycast 导入"), width: SettingsMetrics.dialogWidthCompact,
-            primaryTitle: L10n.text("解锁"), primaryDisabled: busy, primaryLoading: busy,
-            primaryAction: { unlock(password) }, cancelTitle: L10n.text("取消"), close: close
-        ) {
+        DSAlertInput(title: L10n.text("从 Raycast 导入"), primaryTitle: L10n.text("解锁"),
+                     primaryDisabled: password.isEmpty, busy: busy, submit: { unlock(password) }, close: close) {
+            // Keep focus for retries while the import task blocks repeat submissions.
             let title = L10n.text("导出密码")
-            LabeledContent(title) {
-                SecureField(title, text: $password, prompt: Text("")).labelsHidden()
-                    .textFieldStyle(.plain).focused($focused).focusEffectDisabled()
-                    .font(Font(DSTypography.Token.control.font))
-                    .offset(y: DSTypography.editorOffset)
-                    .padding(.horizontal, DSSpacing.sm)
-                    .frame(height: DSSizing.formInputHeight)
-                    .fieldChrome(.settings, focused: focused, hovered: hovered)
-                    .onHover { hovered = $0 }
-                    .onSubmit { if !busy { unlock(password) } }
-            }
+            SecureField(title, text: $password, prompt: Text(title)).labelsHidden()
+                .textFieldStyle(.plain).focused($focused).focusEffectDisabled()
+                .font(Font(DSTypography.Token.control.font))
+                .offset(y: DSTypography.editorOffset)
+                .padding(.horizontal, DSSpacing.sm)
+                .frame(maxWidth: .infinity).frame(height: DSSizing.formInputHeight)
+                .fieldChrome(.settings, focused: focused, hovered: hovered)
+                .onHover { hovered = $0 }
         }
+        .onDisappear { password.removeAll() }
     }
 }
 
@@ -416,12 +412,12 @@ private struct BackupReviewDialog: View {
     }
 
     var body: some View {
-        DSSettingsDialogTemplate(
+        DSFormDialog(
             title: raycast ? L10n.text("从 Raycast 导入") : L10n.text("确认导入配置"),
             width: SettingsMetrics.dialogWidthCompact,
             primaryTitle: NSLocalizedString("确认导入", comment: ""),
             primaryDisabled: applying || selection.isEmpty, primaryLoading: applying,
-            primaryAction: onConfirm,
+            destructivePrimary: mode == .replace, primaryAction: onConfirm,
             cancelTitle: NSLocalizedString("取消", comment: ""),
             close: close,
             leadingLink: applying ? nil : .backupSelectAll(selection: $selection, available: raycastSections ?? Set(items.map(\.id)))

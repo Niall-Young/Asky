@@ -449,11 +449,9 @@ def check_no_press_feedback(root: Path) -> list[str]:
         if rel.startswith('App/Sources/Settings/'):
             errors.extend(_settings_cell_hover_errors(rel, _swift_code(raw)))
         source = strip_swift_line_comments(raw)
-        # Only the two E45 renderers may pass press state into the shared fill palette.
+        # Only the E45 Settings renderer may pass press state into the shared fill palette.
         if rel == 'App/Sources/Settings/Components/SettingsControls.swift':
             source = source.replace('SettingsActionPhase(pressed: configuration.isPressed, hovered: hovered)', '')
-        elif rel == 'App/Sources/NativeGlassBackground.swift':
-            source = source.replace('SettingsActionPhase(pressed: isHighlighted, hovered: hovered)', '')
         for pattern, label in forbidden:
             for match in pattern.finditer(source):
                 line = source.count('\n', 0, match.start()) + 1
@@ -983,12 +981,24 @@ def check_sent_card_invariants(root: Path) -> list[str]:
     return errors
 
 
+def _alert_warning_violations(code: str, relative: str):
+    """Only the shared alert primary may request warning ink or fill."""
+    if relative in ('DesignSystem/Tokens/DSColor.swift', 'DesignSystem/Components/DSControls.swift'):
+        return
+    for match in re.finditer(r'\.\s*alertDestructive(?:Hover)?\b', code):
+        if relative == 'DesignSystem/Blocks/DSAlertDialog.swift' and re.search(
+                r'prominent\s*\?\s*\(\s*destructivePrimary\s*\?\s*$', code[:match.start()]):
+            continue
+        yield match.start(), 'Reserve warning colors for the destructive primary in DSAlertDialog.'
+
+
 def check_neutral_action_menus(root: Path) -> list[str]:
     """E44: Keep action controls neutral and route custom action lists through shared rows."""
     errors = []
     destructive = re.compile(r'\brole\s*:\s*(?:[\w.]+\s*)?\.\s*destructive\b|'
                              r'\bdestructive\s*:\s*true\b|\.hasDestructiveAction\s*=(?!=)(?!\s*false\b)')
-    red = re.compile(r'\b(?:k(?:Text|Icon|Background)Negative|systemRed)\b|\.\s*red\b')
+    red = re.compile(r'\b(?:k(?:Text|Icon|Background)Negative|systemRed)\b|\.\s*red\b|'
+                     r'\bDSColor\s*\.\s*(?:(?:Icon|Text)\s*\.\s*danger|Surface\s*\.\s*tagDanger)\b')
     removal = re.compile(r'trash|delet|remov|clear|reset|unbind|disconnect|uninstall|删除|移除|清[空除]|重置|解绑|断开连接|卸载', re.I)
     control = re.compile(r'\b(?:\w*Button|Menu|Label|Image|Text|\w*MenuItem|\w*MenuRow)\s*'
                          r'(?:\.init\s*)?(?=[({])|\.\s*action\s*(?=[({])')
@@ -1006,6 +1016,8 @@ def check_neutral_action_menus(root: Path) -> list[str]:
         def fail(at, message):
             errors.append(_runtime_error(rel, code, at, '[E44] ' + message))
 
+        for offset, issue in _alert_warning_violations(code, path.relative_to(sources).as_posix()):
+            fail(offset, issue)
         for match in destructive.finditer(code):
             fail(match.start(), 'Remove destructive button roles and AppKit tint flags. Keep confirmation and cancellation.')
         if red.search(code) and removal.search(source):
@@ -3569,23 +3581,23 @@ def check_settings_tag_shapes(root: Path) -> list[str]:
             if use.start() not in allowed:
                 errors.append(_runtime_error(path.relative_to(root), code, use.start(),
                     '[E45] Use DSTag, DSButton or shared Settings controls for shared controls.'))
-    template = base.parent / 'DesignSystem/Blocks/DSSettingsDialogTemplate.swift'
+    template = base.parent / 'DesignSystem/Blocks/DSDialogShell.swift'
     if template.is_file():
         code = _swift_code(template.read_text(encoding='utf-8'))
-        for style, shortcut in [('dialogCancel', r'\.cancelAction'), ('dialogSubmit', r'\.return,\s*modifiers:\s*\.command')]:
-            if not re.search(r'DSButton\([^)]*style:\s*\.' + style + r'\b[^)]*\)\s*'
-                             r'(?:\.accessibilityIdentifier\([^)]*\)\s*)?\.keyboardShortcut\(' + shortcut + r'\)', code):
-                errors.append(f'{template.relative_to(root)}: [E45] Use DSButton.{style} and its dialog shortcut.')
-    # The editor's AppKit buttons draw their own bezels. Other legacy controls still use borders.
+        for style in ('dialogCancel', 'dialogSubmit'):
+            if not re.search(r'DSButton\([^)]*style:\s*\.' + style + r'\b', code):
+                errors.append(f'{template.relative_to(root)}: [E45] Use DSButton.{style} in the shared dialog footer.')
+        for pattern in (r'case\s+\.commandReturn:\s*modifiers\s*==\s*\.command\b',
+                        r'dialogShortcut:\s*primary\.shortcut', r'DSDialogKeyboard\(primary:\s*primary,\s*close:\s*close\)'):
+            if not re.search(pattern, code):
+                errors.append(f'{template.relative_to(root)}: [E45] Share submission policy between keyboard and keycaps.')
+    # Keep the retired AppKit dialog renderer out of the shared glass controls.
     native = base.parent / 'NativeGlassBackground.swift'
     if native.is_file():
         code = _swift_code(native.read_text(encoding='utf-8'))
-        for _, body, offset in _find_type_body(code, re.compile(r'\bclass\s+LegacyCompatibleButton\b[^{]*\{')):
-            shape = re.search(r'if\s+settingsSurface\s*!=\s*nil\s*\{\s*let\s+shape\s*=\s*' + _SETTINGS_ACTION_SHAPE, body)
-            neutral = re.search(r'case\s+\.neutral:\s*if\s+let\s+settingsSurface\s*\{([^{}]*)\}', body)
-            if not shape or not neutral or not re.search(r'\bborderColor\s*=\s*nil\b', neutral[1]):
-                errors.append(_runtime_error(native.relative_to(root), code, offset,
-                    '[E45] Keep Settings editor actions on the shared borderless shape.'))
+        for match in re.finditer(r'\bclass\s+LegacyCompatibleButton\b', code):
+            errors.append(_runtime_error(native.relative_to(root), code, match.start(),
+                '[E45] Use the shared DSButton dialog actions instead of LegacyCompatibleButton.'))
     return errors
 
 
@@ -3610,12 +3622,32 @@ _DS_BANS = {
 }
 
 
+def _form_dialog_violations(code: str):
+    forms = r'(?:DSFormDialog|DSSettingsDialogTemplate|DSDialogShell)'
+    artwork = r'(?:\w*(?:icon|artwork|image|glyph|symbol)\w*)'
+    error = 'Form dialog titles must be text-only. Remove the header artwork and its slot.'
+    for call in re.finditer(r'\b' + forms + r'\s*(?:\.\s*init\s*)?\(', code):
+        end = _skip_balanced(code, call.end() - 1, '(', ')')
+        if re.search(r'\b' + artwork + r'\s*:', code[call.end():end], re.I):
+            yield call.start(), error
+    # Inspect the chrome declarations, leaving icons inside actual business fields alone.
+    headers = re.compile(r'\b(?:struct|extension)\s+' + forms + r'\b[^{]*\{')
+    for _, body, start in _find_type_body(code, headers):
+        match = re.search(r'\b(?:var|let|func)\s+' + artwork + r'\b|'
+                          r'\b(?:Image|NSImage|Label|DSIcon|LauncherSystemArtwork)\s*[(.]|'
+                          r'\b(?:icon|iconAsset|titleIcon|headerIcon|artwork|glyph|symbol)\b', body, re.I)
+        if match:
+            yield start + match.start(), error
+
+
 def _ds_control_violations(code: str):
     for call in re.finditer(r'\bDSButton\s*\(', code):
         end = _skip_balanced(code, call.end() - 1, '(', ')')
         args = code[call.end():end]
         if re.search(r'\bicon\s*:', args) and not re.search(r'\bstyle\s*:\s*\.(?:iconOnly|liquidGlassCircle)\b', args):
             yield call.start(), 'Keep labeled DSButton actions text-only.'
+        if re.search(r'\bstyle\s*:\s*(?:DSButton\s*\.\s*Style\s*)?\.\s*destructive\b', args):
+            yield call.start(), 'Use neutral DSButton actions for deletion, clearing and reset.'
     # Restrict exceptions to the actual switch and the glass branch of DSButton.
     exceptions = []
     for match, body, offset in _find_type_body(code, re.compile(r'\bstruct\s+(DSSwitch|DSButton)\b[^{]*\{')):
@@ -3748,6 +3780,10 @@ def check_design_system_tokens(root: Path) -> list[str]:
             if relative.startswith('DesignSystem/Storybook/AI/'):
                 for offset, issue in _ai_storybook_violations(code):
                     errors.append(_runtime_error(path.relative_to(root), code, offset, '[E46] ' + issue))
+            for offset, issue in _alert_warning_violations(code, relative):
+                errors.append(_runtime_error(path.relative_to(root), code, offset, '[E46] ' + issue))
+            for offset, issue in _form_dialog_violations(code):
+                errors.append(_runtime_error(path.relative_to(root), code, offset, '[E46] ' + issue))
             for offset in _ds_small_text(code):
                 errors.append(_runtime_error(path.relative_to(root), code, offset,
                                              '[E46] Text must be at least 12 pt.'))
@@ -3791,7 +3827,7 @@ _RULE_TARGETS = {
     'E46': ' '.join('App/Sources/' + path for path in (*_DESIGN_SYSTEM_PATHS, *_DESIGN_SYSTEM_V2_PATHS,
                                                        'DesignSystem/Tokens', 'QuickActions/QuickActionBubble.swift',
                                                        'DesignSystem/Components/DSFeedback.swift')),
-    'E45': ('App/Sources/DesignSystem/Blocks/DSSettingsDialogTemplate.swift App/Sources/NativeGlassBackground.swift App/Sources/Settings/Components/SettingsDialog.swift '
+    'E45': ('App/Sources/DesignSystem/Blocks/DSDialogShell.swift App/Sources/DesignSystem/Blocks/DSSettingsDialogTemplate.swift App/Sources/NativeGlassBackground.swift App/Sources/Settings/Components/SettingsDialog.swift '
             'App/Sources/Settings App/Sources/Settings/Components/SettingsMetrics.swift '
             'App/Sources/Settings/Components/SettingsControls.swift App/Sources/Onboarding/OnboardingWindow.swift'),
     'E43': 'App/Sources/Settings App/Sources/ClipboardStatusToast.swift App/Sources/Screenshot/ScreenshotPinWindow.swift',

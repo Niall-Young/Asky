@@ -75,7 +75,7 @@ struct ScriptCommandsSettingsView: View {
         let alert = AppDialog.make()
         alert.messageText = L10n.text("删除快捷脚本")
         alert.informativeText = item.title
-        alert.addButton(withTitle: L10n.text("删除"))
+        alert.addDeliberateButton(L10n.text("删除"), risk: .deletionWithWarning)
         alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
         Task {
             guard await AppDialog.present(alert, for: window) == .alertFirstButtonReturn,

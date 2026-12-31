@@ -28,7 +28,7 @@ struct DSComponentGallery: View {
                 HStack(spacing: DSSpacing.sm) {
                     DSButton(title: "Refresh", loading: busy) { busy = true }
                     DSButton(title: "Save", style: .primaryAccent) { busy = true }
-                    DSButton(title: "Delete", style: .destructive) { pattern.removeAll() }
+                    DSButton(title: "Delete") { pattern.removeAll() }
                     DSButton(title: "Add", style: .iconOnly, icon: "plus") { addFolder() }
                     DSButton(title: "Back", style: .liquidGlassCircle, icon: "chevron.left") { details = false }
                 }

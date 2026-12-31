@@ -172,6 +172,12 @@ extension SettingsInteractionRegression {
         guard providers.count == 5, let installed = LocalAIProviderRow.installedFixture else {
             throw Failure("Expected five local provider cards with isolated installation states")
         }
+        // Onboarding pairs the Settings connect button with a DS tag and icon-only refresh action.
+        func controlWidth(_ label: String, style: DSTypography.Token, inset: CGFloat) -> CGFloat {
+            ceil((label as NSString).size(withAttributes: [.font: style.font]).width) + 2 * inset
+        }
+        let connectWidth = controlWidth(L10n.text("连接"), style: .button, inset: SettingsMetrics.buttonInset)
+        let statusWidth = controlWidth(L10n.text("未安装"), style: .tag, inset: DSSpacing.tagInset)
         let rows = (providers.count + 1) / 2
         for (index, provider) in providers.enumerated() {
             let canConnect = installed.contains(provider)
@@ -184,14 +190,15 @@ extension SettingsInteractionRegression {
                               width: 309, height: 60)
             guard abs(tile.minX - card.minX - 18) <= 0.5, abs(card.maxX - action.maxX - 18) <= 0.5,
                   abs(tile.minY - card.minY - 16) <= 0.5, abs(action.midY - card.midY) <= 0.5,
-                  action.height == (canConnect ? 24 : 28) else {
+                  action.height == (canConnect ? SettingsMetrics.buttonHeight : DSSizing.iconButtonSize) else {
                 throw Failure("\(provider.title) card \(card), tile \(tile), action \(action)")
             }
             if canConnect {
-                guard abs(action.width - 50) <= 0.5 else { throw Failure("Connect width \(action)") }
+                guard abs(action.width - connectWidth) <= 0.5 else { throw Failure("Connect width \(action)") }
             } else {
                 let status = try onboardingFrame("onboarding-status-" + provider.rawValue, root)
-                guard status.height == 20, abs(status.width - 56) <= 0.5,
+                guard action.width == DSSizing.iconButtonSize, abs(action.minX - status.maxX - 4) <= 0.5,
+                      status.height == DSSizing.tagHeight, abs(status.width - statusWidth) <= 0.5,
                       abs(status.midY - action.midY) <= 0.5 else { throw Failure("Provider status \(status)") }
                 print("PASS \(provider.title) status \(status)")
             }
@@ -208,7 +215,10 @@ extension SettingsInteractionRegression {
                     high = max(high, r)
                 }
             }
-            guard chroma == 0, high - low > 100 else {
+            // Stage 3 uses DSColor.Text.primary (#0e0f11 in light, white in dark).
+            // Allow one compositing step beyond the token's three-channel spread.
+            let dark = root.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            guard chroma <= (dark ? 0 : 4), high - low > 100 else {
                 throw Failure("\(provider.title) tile \(tile) chroma \(chroma), range \(low)...\(high)")
             }
             print("PASS \(provider.title) tile \(tile) action \(action) chroma \(chroma)")

@@ -294,45 +294,29 @@ struct PluginExtensionSettingsView: View {
         }
     }
     private var addDialog: some View {
-        DSSettingsDialogTemplate(
-            title: pluginLabel("添加功能插件"),
-            width: 480,
-            primaryTitle: label("安装"),
-            primaryDisabled: busy || !canSubmitAddDialog, primaryLoading: busy,
-            primaryAction: installFromDialog,
-            cancelTitle: label("取消"),
-            close: { adding = false }
-        ) {
-            VStack(alignment: .leading, spacing: 12) {
+        DSAlertInput(title: pluginLabel("添加功能插件"), primaryTitle: label("安装"),
+                     primaryDisabled: !canSubmitAddDialog, busy: busy,
+                     submit: installFromDialog, close: { adding = false }) {
+            VStack(spacing: DSSpacing.md) {
                 DSSegmentedControl(selection: $addSource, options: [
                     (.github, pluginLabel("GitHub")), (.local, pluginLabel("本地文件夹"))
                 ])
                 .accessibilityIdentifier("plugin-add-source").accessibilityLabel(pluginLabel("安装来源"))
                 .fixedSize(horizontal: true, vertical: false)
-                DSFormCardBlock {
-                    if addSource == .github {
-                        DSCell(title: label("仓库链接")) {
-                            DSInput(text: $repository, placeholder: "https://github.com/owner/repo") {
-                                if !busy && canSubmitAddDialog { installFromDialog() }
+                if addSource == .github {
+                    DSInput(text: $repository, placeholder: "https://github.com/owner/repo")
+                        .accessibilityLabel(label("仓库链接")).accessibilityIdentifier("plugin-repository")
+                } else {
+                    DSPathField(path: $localDirectory, placeholder: pluginLabel("插件目录")) {
+                        guard let window = directoryAnchor.view?.window else { return }
+                        Task {
+                            if let url = await PathInputMode.pluginDirectory.choose(localDirectory, in: window) {
+                                localDirectory = PathInputMode.display(url)
                             }
-                            .frame(width: SettingsMetrics.standardInputWidth)
-                            .accessibilityIdentifier("plugin-repository")
-                        }
-                    } else {
-                        DSCell(title: pluginLabel("插件目录")) {
-                            DSPathField(path: $localDirectory, placeholder: pluginLabel("插件目录")) {
-                                guard let window = directoryAnchor.view?.window else { return }
-                                Task {
-                                    if let url = await PathInputMode.pluginDirectory.choose(localDirectory, in: window) {
-                                        localDirectory = PathInputMode.display(url)
-                                    }
-                                }
-                            }
-                            .frame(width: SettingsMetrics.standardInputWidth)
-                            .background(AppDialogViewReader(box: directoryAnchor))
-                            .accessibilityIdentifier("plugin-choose-local-directory")
                         }
                     }
+                    .background(AppDialogViewReader(box: directoryAnchor))
+                    .accessibilityIdentifier("plugin-choose-local-directory")
                 }
             }
         }
@@ -536,6 +520,20 @@ struct PluginConfigurationEditor: View {
     }
 
     private var dialog: some View {
+        Group {
+            if fields.count == 1, let field = fields.first, field.type != "boolean", field.type != "enum" {
+                DSAlertInput(title: plugin.manifest.name, primaryTitle: L10n.text("保存"),
+                             busy: saving, submit: submit, close: close) {
+                    DSInput(text: text(field.key), placeholder: field.label).disabled(saving)
+                }
+            } else {
+                configurationForm
+            }
+        }
+        .accessibilityIdentifier("plugin-configuration-dialog")
+    }
+
+    private var configurationForm: some View {
         DSSettingsDialogTemplate(
             title: plugin.manifest.name,
             width: 520,
@@ -557,7 +555,6 @@ struct PluginConfigurationEditor: View {
                 fieldRows
             }
         }
-        .accessibilityIdentifier("plugin-configuration-dialog")
     }
 
     private var fieldRows: some View {

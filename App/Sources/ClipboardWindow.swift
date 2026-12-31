@@ -1189,8 +1189,7 @@ final class ClipboardController {
         let alert = AppDialog.make()
         alert.messageText = NSLocalizedString("清空全部剪贴板历史？", tableName: "Clipboard", comment: "")
         alert.informativeText = NSLocalizedString("所有剪贴板历史都将被删除，且无法恢复。原始文件不会被删除", tableName: "Clipboard", comment: "")
-        let confirm = alert.addButton(withTitle: NSLocalizedString("清空全部", tableName: "Clipboard", comment: ""))
-        confirm.keyEquivalent = "\r"
+        alert.addDeliberateButton(NSLocalizedString("清空全部", tableName: "Clipboard", comment: ""), risk: .destructive)
         alert.addButton(withTitle: NSLocalizedString("取消", comment: "")).keyEquivalent = "\u{1b}"
         return alert
     }

@@ -301,7 +301,7 @@ private struct ChatImageDownloadButton: View {
         .accessibilityLabel(downloaded ? LocalizedStringKey("已保存到下载文件夹") : LocalizedStringKey("下载图片"))
         .appDialog(NSLocalizedString("图片下载失败", comment: ""), isPresented: Binding(
             get: { downloadError != nil }, set: { if !$0 { downloadError = nil } }),
-                   message: downloadError ?? "", buttons: [NSLocalizedString("好", comment: "")])
+                   details: [downloadError ?? ""], buttons: [NSLocalizedString("好", comment: "")])
         .task(id: downloaded) {
             guard downloaded else { return }
             do {

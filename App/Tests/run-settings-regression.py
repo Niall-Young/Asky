@@ -11,6 +11,8 @@ import shutil
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
+if "--dialogs-only" in sys.argv and "--design-system-storybook" not in sys.argv:
+    sys.argv.append("--design-system-storybook")
 if any(mode in sys.argv for mode in ("--action-menus", "--form-polish", "--launcher-visuals", "--settings-scroll-samples", "--hotkey-recorder", "--input-centering")) and "--script-commands" not in sys.argv:
     sys.argv.append("--script-commands")
 derived_data = Path(os.environ.get("ASKY_DERIVED_DATA", os.environ.get("KULAHERE_DERIVED_DATA", root / "build/DerivedData")))
@@ -120,7 +122,7 @@ if "--command-rows" in sys.argv:
     check_shortcuts_structure()
 if "--external-mcp-tools" in sys.argv:
     check_mcp_settings_structure()
-if "--design-system-storybook" in sys.argv:
+if "--design-system-storybook" in sys.argv and "--dialogs-only" not in sys.argv:
     check_storybook_structure()
 
 environment = os.environ.copy()
@@ -238,7 +240,7 @@ elif "--about-page" in sys.argv or "--hotkey-recorder" in sys.argv:
                                ASKY_ISOLATED_CREDENTIALS="1", SWIFT_BACKTRACE="enable=no")
             subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", f"({language})"],
                            env=environment, cwd=home, check=True, timeout=90)
-elif any(flag in sys.argv for flag in ("--mcp-dialogs", "--external-mcp-tools", "--design-system-storybook", "--apps-and-wm", "--shortcut-conflicts", "--model-check-only", "--button-states", "--dialog-surfaces", "--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
+elif any(flag in sys.argv for flag in ("--app-dialogs", "--model-delete-dialog", "--mcp-dialogs", "--external-mcp-tools", "--design-system-storybook", "--apps-and-wm", "--shortcut-conflicts", "--model-check-only", "--button-states", "--dialog-surfaces", "--permission-rows", "--cell-layout", "--toast", "--architecture", "--module-title-collapse", "--command-rows")):
     with tempfile.TemporaryDirectory(prefix="asky-settings-rows-") as home:
         environment.update(HOME=home, ASKY_ISOLATED_CREDENTIALS="1", CFFIXED_USER_HOME=home, TMPDIR=home + "/",
                            XDG_CACHE_HOME=home, SWIFT_BACKTRACE="enable=no")

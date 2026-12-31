@@ -71,11 +71,6 @@ extension MCPServerState {
                   supportsOAuth: supportsOAuth, hasCredential: hasCredential, authorizing: authorizing)
     }
 
-    var authorizationTone: DSTag.Tone {
-        if authorizing || status.authorizationDetail != nil { return .warning }
-        return hasCredential ? .success : .neutral
-    }
-
     var authorizationSummary: String {
         if authorizing { return L10n.text("授权中") }
         if status.authorizationDetail != nil { return L10n.text("需授权") }

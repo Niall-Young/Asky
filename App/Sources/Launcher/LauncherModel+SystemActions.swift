@@ -17,24 +17,16 @@ enum BluetoothActionAuthorization {
         default: return false
         }
 
-        let alert = AppDialog.make()
-        alert.messageText = CoreLocalization.text("需要蓝牙权限")
-        alert.informativeText = L10n.text(state.rawValue)
-        guard state == .denied else {
-            alert.addButton(withTitle: L10n.text("好"))
-            await AppDialog.present(alert)
-            return false
-        }
-        alert.addButton(withTitle: L10n.text("打开系统设置"))
-        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
-        guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return false }
+        let reason = L10n.text("连接或断开已配对的蓝牙音频设备", table: .systemActions)
+        let alert = DSPermissionDialog.alert(.bluetooth, reason: reason,
+                                             step: state == .restricted ? .restricted : .settings)
+        let response = await AppDialog.present(alert)
+        guard state == .denied, response == .alertFirstButtonReturn else { return false }
         if !openSettings() {
-            let error = AppDialog.make()
-            error.messageText = CoreLocalization.format(
-                "无法打开系统设置。请手动进入系统设置 › 隐私与安全性 › %@。", "Bluetooth"
+            let message = CoreLocalization.format(
+                "无法打开系统设置。请手动进入系统设置 › 隐私与安全性 › %@。", L10n.text("蓝牙", table: .systemSettings)
             )
-            error.addButton(withTitle: L10n.text("好"))
-            await AppDialog.present(error)
+            await AppDialog.present(DSPermissionDialog.alert(.bluetooth, reason: message, step: .failure))
         }
         return false
     }
@@ -333,13 +325,7 @@ extension LauncherModel {
             if requiresConfirmation {
                 defer { self?.isConfirmingAction = false }
                 guard fromLink || self?.isCurrentAction(revision) == true else { return .cancelled }
-                let alert = AppDialog.make()
-                alert.messageText = L10n.text(action.confirmTitleKey ?? action.titleKey, table: .systemActions)
-                alert.informativeText = L10n.text(action.confirmMessageKey ?? action.detailKey, table: .systemActions)
-                let confirmTitle = action.confirmActionKey.map { L10n.text($0, table: .systemActions) } ?? L10n.text("确定")
-                let confirm = alert.addButton(withTitle: confirmTitle)
-                confirm.keyEquivalent = "\r"
-                alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+                let alert = AppDialog.systemActionConfirmation(action)
                 guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return .cancelled }
             }
             if !fromLink {

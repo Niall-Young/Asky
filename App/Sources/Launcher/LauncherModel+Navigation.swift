@@ -1064,9 +1064,8 @@ extension LauncherModel {
                 try await applicationOpener(url)
                 return .opened
             } catch {
-                let alert = AppDialog.make()
+                let alert = AppContentAlert.detailed(details: [error.localizedDescription])
                 alert.messageText = L10n.format("无法打开应用“%@”", result.title)
-                alert.informativeText = error.localizedDescription
                 alert.addButton(withTitle: L10n.text("好"))
                 NSApp.activate()
                 _ = await AppDialog.present(alert)

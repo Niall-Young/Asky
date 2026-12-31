@@ -129,7 +129,7 @@ struct ExternalMCPDetail: View {
                 EmptyView()
             }
         }
-        .appDialog(L10n.text("删除此 MCP 服务？"), isPresented: $deleting, message: state.name,
+        .appDialog(L10n.text("删除此 MCP 服务？"), isPresented: $deleting, details: [state.name], risk: .destructive,
                    buttons: [L10n.text("删除"), L10n.text("取消")]) { response in
             guard response == 0 else { return }
             Task {

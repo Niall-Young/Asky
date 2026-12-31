@@ -123,7 +123,7 @@ extension AppModel {
         let alert = AppDialog.make()
         alert.messageText = L10n.text("删除片段", table: .snippets)
         alert.informativeText = snippet.name
-        alert.addButton(withTitle: L10n.text("删除"))
+        alert.addDeliberateButton(L10n.text("删除"), risk: .deletionWithWarning)
         alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
         guard let window, await AppDialog.present(alert, for: window) == .alertFirstButtonReturn,
               snippets.contains(snippet) else { return false }

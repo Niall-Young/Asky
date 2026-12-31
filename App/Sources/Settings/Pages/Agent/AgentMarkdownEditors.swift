@@ -176,6 +176,7 @@ private struct PersonalDocumentEditor: View {
             NSLocalizedString("恢复默认人设模板？", comment: ""),
             isPresented: $confirmingReset,
             message: NSLocalizedString("当前的 SOUL.md 内容将被替换为默认模板", comment: ""),
+            risk: .destructive,
             buttons: [NSLocalizedString("恢复默认", comment: ""), NSLocalizedString("取消", comment: "")]
         ) { response in
             guard response == 0 else { return }

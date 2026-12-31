@@ -53,7 +53,7 @@ struct NotepadExtensionSettingsView: View {
             let alert = AppDialog.make()
             alert.messageText = L10n.text("清空全部笔记", table: .notepad)
             alert.informativeText = L10n.format("确定要清空全部 %d 篇笔记吗？此操作无法撤销", table: .notepad, count)
-            alert.addButton(withTitle: L10n.text("清空", table: .notepad))
+            alert.addDeliberateButton(L10n.text("清空", table: .notepad), risk: .destructive)
             alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
             guard await AppDialog.present(alert, for: window) == .alertFirstButtonReturn else { return }
             guard app.notepadModel.clearAllNotes() else {

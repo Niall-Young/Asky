@@ -143,6 +143,7 @@ struct DSMultilineField: View {
 }
 
 struct DSSelect<Value: Hashable>: View {
+    @Environment(\.dsDialogCellAccessory) private var dialogCell
     enum Style { case inline, field }
     @Binding var selection: Value
     let options: [(Value, String)]
@@ -157,6 +158,8 @@ struct DSSelect<Value: Hashable>: View {
             AnyView(trigger(expanded: expanded, focused: focused))
         })
         .onHover { hovered = $0 }
+        // Compensate for the inline chevron’s side bearing at the card edge.
+        .padding(.trailing, dialogCell && style == .inline ? -DSSpacing.xs : DSSpacing.none)
     }
 
     @ViewBuilder private func trigger(expanded: Bool, focused: Bool) -> some View {

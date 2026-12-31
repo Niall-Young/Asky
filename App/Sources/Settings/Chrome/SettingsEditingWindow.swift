@@ -64,7 +64,7 @@ class SettingsEditingWindow: NSWindow {
     func canDispatchReturn(for event: NSEvent) -> Bool {
         guard onReturn != nil, event.type == .keyDown, [36, 76].contains(event.keyCode),
               event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
-              attachedSheet == nil, NSApp.modalWindow == nil,
+              attachedSheet == nil, NSApp.modalWindow == nil, !AppDialogPresenter.shared.isPresenting(in: self),
               contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) != true,
               !hasFocusedInteractiveResponder else { return false }
         return true
@@ -77,6 +77,10 @@ class SettingsEditingWindow: NSWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, AppDialogPresenter.shared.isPresenting(in: self) {
+            if firstResponder is NSTextView || firstResponder is NSTextField { super.sendEvent(event) }
+            return
+        }
         if event.type == .keyDown,
            let recorder = firstResponder as? HotKeyRecorderField,
            recorder.recording {

@@ -62,6 +62,10 @@ final class LauncherPanel: NSPanel {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if AppDialogPresenter.shared.isPresenting(in: self) {
+            super.sendEvent(event)
+            return
+        }
         endFormFocusOnMouseDown(event)
         if event.type == .scrollWheel, routeMenuWheel(event, at: event.locationInWindow) { return }
         if editingForm {

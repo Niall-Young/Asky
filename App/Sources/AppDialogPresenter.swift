@@ -1,30 +1,22 @@
 import AppKit
 import Observation
 import SwiftUI
-import Theme
 import ToolService
 
 /// Shared geometry and spacing tokens for all alert and confirmation dialogs.
 enum AppDialogLayout {
     static let cornerRadius: CGFloat = 22
-    static let standardWidth: CGFloat = 280
-    static let wideWidth: CGFloat = 320
     static let horizontalPadding: CGFloat = 20
     static let topPadding: CGFloat = 20
     static let bottomPadding: CGFloat = 18
-    static let headerToBodySpacing: CGFloat = 8
-    static let bodyToActionsSpacing: CGFloat = 20
-    static let headerToActionsSpacing: CGFloat = 18
-    static let cardButtonRowSpacing: CGFloat = 10
     static let buttonStackSpacing: CGFloat = 8
     static let buttonHeight: CGFloat = 36
-    static let cardButtonHeight: CGFloat = 32
-    static let bodyLineSpacing: CGFloat = 4
     static let maxBodyHeight: CGFloat = 240
 }
 
 struct AppDialogButtonSpec: Identifiable {
     enum Role {
+        case cancel
         case neutral
         case prominent
     }
@@ -34,355 +26,73 @@ struct AppDialogButtonSpec: Identifiable {
     let role: Role
     let keyEquivalent: String
     var isDisabled: Bool = false
+    var isDestructive = false
     let accessibilityID: String
     let action: () -> Void
 }
 
-/// Card shared by in-window confirmation dialogs and global `AppDialog` alerts.
-struct AppDialogCard: View {
-    enum Surface {
-        case glass, window
-    }
-
-    let title: String
-    let message: String
-    var width: CGFloat = AppDialogLayout.standardWidth
-    let buttons: [AppDialogButtonSpec]
-    var dialogAccessibilityID: String = "app-dialog-card"
-    var surface: Surface = .glass
-
-    private var trimmedMessage: String {
-        message.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var needsScrollableMessage: Bool {
-        trimmedMessage.count > 240 || trimmedMessage.filter { $0 == "\n" }.count >= 5
-    }
-
-    var body: some View {
-        let cardContent = VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(ThemeColor.kText)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !trimmedMessage.isEmpty {
-                Group {
-                    if needsScrollableMessage {
-                        AskyScrollView {
-                            messageText
-                        }
-                        .frame(maxHeight: AppDialogLayout.maxBodyHeight)
-                    } else {
-                        messageText
-                    }
-                }
-                .padding(.top, AppDialogLayout.headerToBodySpacing)
-            }
-
-            actionButtons
-                .padding(.top, trimmedMessage.isEmpty
-                    ? AppDialogLayout.headerToActionsSpacing
-                    : AppDialogLayout.bodyToActionsSpacing)
-        }
-        .padding(.horizontal, AppDialogLayout.horizontalPadding)
-        .padding(.top, AppDialogLayout.topPadding)
-        .padding(.bottom, AppDialogLayout.bottomPadding)
-        .frame(width: width)
-        .font(.system(size: 13))
-        .foregroundStyle(ThemeColor.kText)
-
-        Group {
-            switch surface {
-            case .glass:
-                cardContent
-                    .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius, style: .continuous))
-                    .legacyFloatingShadow(radius: 22, y: 10)
-            case .window:
-                cardContent
-                    .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius, style: .continuous))
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(dialogAccessibilityID)
-    }
-
-    private var messageText: some View {
-        Text(trimmedMessage)
-            .font(.system(size: 13, weight: .regular))
-            .foregroundStyle(ThemeColor.kTextSubtle)
-            .lineSpacing(AppDialogLayout.bodyLineSpacing)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private var actionButtons: some View {
-        if buttons.count == 2 {
-            HStack(spacing: AppDialogLayout.cardButtonRowSpacing) {
-                buttonView(buttons[1])
-                    .frame(maxWidth: .infinity)
-                buttonView(buttons[0])
-                    .frame(maxWidth: .infinity)
-            }
-        } else if buttons.count == 1 {
-            buttonView(buttons[0])
-                .frame(maxWidth: .infinity)
-        } else {
-            VStack(spacing: AppDialogLayout.buttonStackSpacing) {
-                ForEach(buttons) { spec in
-                    buttonView(spec)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-        }
-    }
-
-    private func buttonView(_ spec: AppDialogButtonSpec) -> some View {
-        AppDialogActionButton(
-            spec.title,
-            role: spec.role,
-            keyEquivalent: spec.keyEquivalent,
-            accessibilityID: spec.accessibilityID,
-            sizing: .flexible(minWidth: 88, height: AppDialogLayout.cardButtonHeight),
-            action: spec.action
-        )
-        .disabled(spec.isDisabled)
-        .accessibilityLabel(spec.title)
-    }
-}
-
-struct AppDialogActionButton: View {
-    enum Sizing {
-        case flexible(minWidth: CGFloat = 120, height: CGFloat = AppDialogLayout.buttonHeight)
-        case settings
-    }
-
-    let solid: Bool
-    let title: String
-    let role: AppDialogButtonSpec.Role
-    let keyEquivalent: String
-    let accessibilityID: String?
-    let sizing: Sizing
-    let action: () -> Void
-
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    init(
-        _ title: String,
-        role: AppDialogButtonSpec.Role,
-        solid: Bool = false,
-        keyEquivalent: String = "",
-        accessibilityID: String? = nil,
-        sizing: Sizing = .flexible(),
-        action: @escaping () -> Void
-    ) {
-        self.solid = solid
-        self.title = title
-        self.role = role
-        self.keyEquivalent = keyEquivalent
-        self.accessibilityID = accessibilityID
-        self.sizing = sizing
-        self.action = action
-    }
-
-    var body: some View {
-        if #available(macOS 26, *), !solid, SurfaceCompatibility.supportsLiquidGlass,
-           !reduceTransparency, contrast != .increased {
-            AppDialogNativeGlassActionButton(
-                title: title,
-                role: role,
-                keyEquivalent: keyEquivalent,
-                accessibilityID: accessibilityID,
-                sizing: sizing,
-                action: action
-            )
-        } else {
-            AppDialogSolidActionButton(
-                title: title,
-                role: role,
-                keyEquivalent: keyEquivalent,
-                accessibilityID: accessibilityID,
-                sizing: sizing,
-                action: action
-            )
-        }
-    }
-}
-
+/// App-only rendering information stays out of ToolService and its test presenters.
 @MainActor
-private final class AppDialogButtonCoordinator: NSObject {
-    var action: () -> Void
-    init(action: @escaping () -> Void) { self.action = action }
-    @objc func press() { action() }
-}
+final class AppContentAlert: NSAlert {
+    var width = DSSizing.inputAlertWidth
+    private(set) var content: (message: String, details: [String])?
 
-private func appDialogButtonSize(
-    for title: String, font: NSFont, intrinsicWidth: CGFloat,
-    proposal: ProposedViewSize, sizing: AppDialogActionButton.Sizing
-) -> CGSize {
-    switch sizing {
-    case .flexible(let minWidth, let height):
-        return CGSize(width: proposal.width ?? max(intrinsicWidth, minWidth), height: height)
-    case .settings:
-        let titleWidth = ceil((title as NSString).size(withAttributes: [.font: font]).width)
-        return CGSize(width: titleWidth + 2 * SettingsMetrics.buttonInset, height: SettingsMetrics.buttonHeight)
+    static func detailed(message: String = "", details: [String]) -> AppContentAlert {
+        let alert = AppContentAlert()
+        alert.width = DSSizing.alertWidth
+        alert.content = (message, details)
+        // Preserve all information for native fallback and injected presenters.
+        alert.informativeText = ([message] + details).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return alert
     }
+
+    var render: (([AppDialogButtonSpec], DSDialogSurface, CGFloat) -> AnyView)?
 }
 
-@available(macOS 26, *)
-private struct AppDialogNativeGlassActionButton: NSViewRepresentable {
-    let title: String
-    let role: AppDialogButtonSpec.Role
-    let keyEquivalent: String
-    let accessibilityID: String?
-    let sizing: AppDialogActionButton.Sizing
-    let action: () -> Void
+private extension NSUserInterfaceItemIdentifier {
+    static let dialogDestructive = Self("app-dialog-destructive")
+    static let dialogDeletion = Self("app-dialog-deletion")
+    static let dialogDeliberate = Self("app-dialog-deliberate")
+}
 
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
-
-    private var isCompact: Bool {
-        switch sizing {
-        case .flexible(_, let height):
-            return height <= 34
-        case .settings: return true
+extension NSAlert {
+    fileprivate var confirmationContent: (message: String, details: [String]) {
+        if let content = (self as? AppContentAlert)?.content { return content }
+        if buttons.contains(where: { $0.identifier == .dialogDeletion }) {
+            return (L10n.text("删除后无法恢复"), [informativeText])
         }
+        return (informativeText, [])
     }
 
-    private var buttonFont: NSFont {
-        .systemFont(ofSize: isCompact ? 13 : 14, weight: role == .neutral ? .regular : .medium)
-    }
+    enum ConfirmationRisk { case ordinary, destructive, deletionWithWarning }
 
-    private var nativeControlSize: NSControl.ControlSize {
-        isCompact ? .large : .extraLarge
-    }
-
-    func makeCoordinator() -> AppDialogButtonCoordinator { AppDialogButtonCoordinator(action: action) }
-
-    func makeNSView(context: Context) -> NSButton {
-        let button = NSButton(title: title, target: context.coordinator, action: #selector(AppDialogButtonCoordinator.press))
-        button.font = buttonFont
-        button.controlSize = nativeControlSize
-        if let accessibilityID {
-            button.identifier = NSUserInterfaceItemIdentifier(accessibilityID)
-            button.setAccessibilityIdentifier(accessibilityID)
+    /// Opt out of AppKit's automatic Return equivalent on the first button.
+    @discardableResult
+    func addDeliberateButton(_ title: String, risk: ConfirmationRisk = .ordinary) -> NSButton {
+        let button = addButton(withTitle: title)
+        button.keyEquivalent = ""
+        switch risk {
+        case .ordinary: button.identifier = .dialogDeliberate
+        case .destructive: button.identifier = .dialogDestructive
+        case .deletionWithWarning: button.identifier = .dialogDeletion
         }
         return button
     }
-
-    func updateNSView(_ button: NSButton, context: Context) {
-        context.coordinator.action = action
-        if button.isEnabled != enabled { button.isEnabled = enabled }
-        if button.keyEquivalent != keyEquivalent { button.keyEquivalent = keyEquivalent }
-        if button.title != title { button.title = title }
-        let font = buttonFont
-        if button.font != font { button.font = font }
-        if let accessibilityID {
-            button.identifier = NSUserInterfaceItemIdentifier(accessibilityID)
-            button.setAccessibilityIdentifier(accessibilityID)
-        }
-        button.setAccessibilityLabel(title)
-        let targetControlSize = nativeControlSize
-        if button.controlSize != targetControlSize { button.controlSize = targetControlSize }
-        if !button.isBordered { button.isBordered = true }
-        if button.bezelStyle != .glass { button.bezelStyle = .glass }
-        if button.borderShape != .capsule { button.borderShape = .capsule }
-        let prominence: NSTintProminence = role != .neutral ? .primary : .none
-        if button.tintProminence != prominence { button.tintProminence = prominence }
-        switch role {
-        case .prominent:
-            button.bezelColor = NSColor(SolidWindowPalette.actionFill(scheme))
-        case .neutral:
-            button.bezelColor = nil
-        }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
-        appDialogButtonSize(
-            for: title, font: buttonFont, intrinsicWidth: nsView.intrinsicContentSize.width,
-            proposal: proposal, sizing: sizing
-        )
-    }
 }
 
-private struct AppDialogSolidActionButton: NSViewRepresentable {
-    let title: String
-    let role: AppDialogButtonSpec.Role
-    let keyEquivalent: String
-    let accessibilityID: String?
-    let sizing: AppDialogActionButton.Sizing
-    let action: () -> Void
-
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
-
-    private var isCompact: Bool {
-        switch sizing {
-        case .flexible(_, let height):
-            return height <= 34
-        case .settings: return true
-        }
-    }
-
-    private var buttonFont: NSFont {
-        .systemFont(ofSize: isCompact ? 13 : 14, weight: role == .neutral ? .regular : .medium)
-    }
-
-    func makeCoordinator() -> AppDialogButtonCoordinator { AppDialogButtonCoordinator(action: action) }
-
-    func makeNSView(context: Context) -> LegacyCompatibleButton {
-        let button = LegacyCompatibleButton(title: title, target: context.coordinator, action: #selector(AppDialogButtonCoordinator.press))
-        button.font = buttonFont
-        button.controlSize = .large
-        button.isBordered = false
-        if let accessibilityID {
-            button.identifier = NSUserInterfaceItemIdentifier(accessibilityID)
-            button.setAccessibilityIdentifier(accessibilityID)
-        }
-        return button
-    }
-
-    func updateNSView(_ button: LegacyCompatibleButton, context: Context) {
-        context.coordinator.action = action
-        if button.isEnabled != enabled { button.isEnabled = enabled }
-        if button.keyEquivalent != keyEquivalent { button.keyEquivalent = keyEquivalent }
-        if button.title != title { button.title = title }
-        let font = buttonFont
-        if button.font != font { button.font = font }
-        if let accessibilityID {
-            button.identifier = NSUserInterfaceItemIdentifier(accessibilityID)
-            button.setAccessibilityIdentifier(accessibilityID)
-        }
-        button.setAccessibilityLabel(title)
-        if button.controlSize != .large { button.controlSize = .large }
-        if button.isBordered { button.isBordered = false }
-        button.bezelColor = nil
-        button.legacyScheme = scheme
-        button.legacyContrast = contrast
-        if case .settings = sizing {
-            button.settingsSurface = .dialog
+extension AppDialog {
+    static func systemActionConfirmation(_ action: SystemAction) -> NSAlert {
+        let alert = make()
+        alert.messageText = L10n.text(action.confirmTitleKey ?? action.titleKey, table: .systemActions)
+        alert.informativeText = L10n.text(action.confirmMessageKey ?? action.detailKey, table: .systemActions)
+        let title = action.confirmActionKey.map { L10n.text($0, table: .systemActions) } ?? L10n.text("确定")
+        if action.isDestructiveConfirmation || DesktopActionPolicy.requiresFreshApproval(action.id) {
+            alert.addDeliberateButton(title, risk: .destructive)
         } else {
-            button.settingsSurface = role == .neutral && context.environment.settingsControlSurface == .dialog ? .dialog : nil
+            alert.addButton(withTitle: title).keyEquivalent = "\r"
         }
-        button.alphaValue = button.settingsSurface != nil && role == .neutral && !enabled ? 0.45 : 1
-        button.reduceMotion = context.environment.accessibilityReduceMotion
-        button.reduceTransparency = context.environment.accessibilityReduceTransparency
-        switch role {
-        case .prominent: button.legacyRole = .prominent
-        case .neutral: button.legacyRole = .neutral
-        }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: LegacyCompatibleButton, context: Context) -> CGSize? {
-        appDialogButtonSize(
-            for: title, font: buttonFont, intrinsicWidth: nsView.intrinsicContentSize.width,
-            proposal: proposal, sizing: sizing
-        )
+        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+        return alert
     }
 }
 
@@ -443,33 +153,20 @@ final class AppDialogOverlay: NSView {
     override func rightMouseDown(with event: NSEvent) {}
     override func scrollWheel(with event: NSEvent) {}
 
-    func button(at index: Int) -> NSButton? {
-        allButtons.first { $0.accessibilityIdentifier() == "app-dialog-button-\(index)" }
+    override var acceptsFirstResponder: Bool { true }
+
+    func button(at index: Int) -> FormButtonAnchor.Anchor? {
+        anchors.first { $0.identifier?.rawValue == "app-dialog-button-\(index)" }
     }
 
-    var buttonCount: Int { allButtons.count }
+    var buttonCount: Int { anchors.count }
 
-    func moveFocus(backwards: Bool) {
-        let controls = keyControls
-        guard !controls.isEmpty, let window else { return }
-        let current = controls.firstIndex { $0 === window.firstResponder }
-        let next = current.map { ($0 + (backwards ? -1 : 1) + controls.count) % controls.count }
-            ?? (backwards ? controls.count - 1 : 0)
-        window.makeFirstResponder(controls[next])
-    }
-
-    private var allButtons: [NSButton] {
-        func collect(_ view: NSView) -> [NSButton] {
-            var found: [NSButton] = []
-            if let button = view as? NSButton { found.append(button) }
-            for subview in view.subviews { found.append(contentsOf: collect(subview)) }
-            return found
+    private var anchors: [FormButtonAnchor.Anchor] {
+        func collect(_ view: NSView) -> [FormButtonAnchor.Anchor] {
+            if let button = view as? FormButtonAnchor.Anchor { return [button] }
+            return view.subviews.flatMap(collect)
         }
         return collect(hostingView)
-    }
-
-    private var keyControls: [NSView] {
-        allButtons.filter { !$0.isHidden && $0.isEnabled && $0.acceptsFirstResponder }
     }
 }
 
@@ -491,37 +188,13 @@ final class AppDialogPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    func button(at index: Int) -> NSButton? {
-        guard let root = contentView else { return nil }
-        func collect(_ view: NSView) -> [NSButton] {
-            var found: [NSButton] = []
-            if let button = view as? NSButton { found.append(button) }
-            for subview in view.subviews { found.append(contentsOf: collect(subview)) }
-            return found
-        }
-        return collect(root).first { $0.accessibilityIdentifier() == "app-dialog-button-\(index)" }
-    }
 }
 
 @MainActor @Observable
 final class AppDialogOverlayModel {
-    let title: String
-    let message: String
-    let width: CGFloat
-    let buttons: [AppDialogButtonSpec]
-    var isPresented: Bool = false
-
-    init(
-        title: String,
-        message: String,
-        width: CGFloat,
-        buttons: [AppDialogButtonSpec]
-    ) {
-        self.title = title
-        self.message = message
-        self.width = width
-        self.buttons = buttons
-    }
+    let card: AnyView
+    var isPresented = false
+    init(card: AnyView) { self.card = card }
 }
 
 struct AppDialogOverlayView: View {
@@ -558,14 +231,10 @@ struct AppDialogOverlayView: View {
                     .contentShape(.rect)
                     .accessibilityHidden(true)
 
-                AppDialogCard(
-                    title: model.title,
-                    message: model.message,
-                    width: model.width,
-                    buttons: model.buttons
-                )
-                .background(AppDialogViewReader(box: cardBox).allowsHitTesting(false))
-                .transition(cardTransition)
+                model.card
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(AppDialogViewReader(box: cardBox).allowsHitTesting(false))
+                    .transition(cardTransition)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -595,6 +264,8 @@ final class AppDialogPresenter: AppDialogPresenting {
         var panel: AppDialogPanel?
         var monitor: Any?
         var closeObserver: NSObjectProtocol?
+        var panelObserver: NSObjectProtocol?
+        var previousChildren: [Any]?
         weak var previousResponder: NSResponder?
         var continuation: CheckedContinuation<NSApplication.ModalResponse, Never>?
         var finished = false
@@ -608,6 +279,11 @@ final class AppDialogPresenter: AppDialogPresenting {
     }
 
     private var sessions: [UUID: Session] = [:]
+    #if DEBUG
+    /// Regression hosts never order their windows or become key.
+    weak var offscreenOwner: NSWindow?
+    var offscreenPanel: AppDialogPanel? { sessions.values.compactMap(\.panel).first }
+    #endif
 
     func isPresenting(in window: NSWindow?) -> Bool {
         guard let window else { return false }
@@ -615,14 +291,14 @@ final class AppDialogPresenter: AppDialogPresenting {
     }
 
     func activeOverlay(in window: NSWindow) -> AppDialogOverlay? {
-        sessions.values.first { !$0.finished && $0.ownerWindow === window }?.overlay
+        Self.overlayContainer(for: window)?.subviews.compactMap { $0 as? AppDialogOverlay }.last
     }
 
     func present(_ alert: NSAlert, for owner: NSWindow?) async -> NSApplication.ModalResponse {
         guard !sessions.values.contains(where: { $0.alert === alert }) else { return .abort }
-        let title = alert.messageText
-        let message = alert.informativeText
         let rawButtons = alert.buttons
+        let title = alert.messageText
+        let content = alert.confirmationContent
 
         let cancelIndex: Int
         if rawButtons.count <= 1 {
@@ -635,6 +311,9 @@ final class AppDialogPresenter: AppDialogPresenting {
         let cancelResponse = Self.response(forIndex: cancelIndex)
 
         let parent = resolveParentWindow(owner: owner)
+        #if DEBUG
+        if NSApp.activationPolicy() == .prohibited && parent == nil { return .abort }
+        #endif
 
         return await withCheckedContinuation { continuation in
             let session = Session(alert: alert, ownerWindow: parent, cancelResponse: cancelResponse)
@@ -645,10 +324,12 @@ final class AppDialogPresenter: AppDialogPresenting {
                 self?.complete(session: session, response: result, animated: animated)
             }
 
-            // Settings is a regular document window. Let AppKit manage its alerts,
-            // including layout, keyboard handling and focus.
-            if let parent = parent as? SettingsEditingWindow {
-                alert.icon = NSApp.applicationIconImage
+            if alert.accessoryView != nil || alert.showsSuppressionButton || alert.showsHelp {
+                guard NSApp.activationPolicy() != .prohibited else { finish(.abort, false); return }
+                guard let parent else {
+                    finish(alert.runModal(), false)
+                    return
+                }
                 session.sheet = alert.window
                 observeParentClose(parent, session: session)
                 alert.beginSheetModal(for: parent) { response in
@@ -658,32 +339,30 @@ final class AppDialogPresenter: AppDialogPresenting {
                 return
             }
 
-            let preferredWidth = preferredCardWidth(title: title, message: message, buttonTitles: rawButtons.map(\.title))
             let buttonSpecs = Self.makeButtonSpecs(from: rawButtons) { index in
                 finish(Self.response(forIndex: index), true)
             }
 
-            if let parent,
-               let container = Self.overlayContainer(for: parent),
-               canPresentOverlay(in: container, width: preferredWidth, title: title, message: message, buttons: buttonSpecs) {
-                presentInWindow(
-                    session: session,
-                    parent: parent,
-                    container: container,
-                    title: title,
-                    message: message,
-                    width: preferredWidth,
-                    buttons: buttonSpecs
-                )
+            let custom = alert as? AppContentAlert
+            let width = custom?.width ?? DSSizing.alertWidth
+            @MainActor func card(_ surface: DSDialogSurface, limit: CGFloat) -> AnyView {
+                custom?.render?(buttonSpecs, surface, limit) ?? AnyView(DSConfirmDialog(
+                    title: title, message: content.message, details: content.details, buttons: buttonSpecs,
+                    surface: surface, bodyLimit: limit))
+            }
+            // Reserve space for artwork, fixed actions and insets before sizing scrollable copy.
+            let rows = buttonSpecs.count > 2 ? buttonSpecs.count : 1
+            let fixed = DSSizing.alertIcon + DSSpacing.md + DSSpacing.xl + 2 * DSSpacing.lg
+                + CGFloat(rows) * DSSizing.formInputHeight + CGFloat(rows - 1) * DSSpacing.sm
+                + (custom?.render == nil ? 0 : DSSizing.formInputHeight + DSSpacing.md)
+            if let parent, let container = Self.overlayContainer(for: parent),
+               container.bounds.width >= width + 32, container.bounds.height >= fixed + 84 {
+                let limit = min(AppDialogLayout.maxBodyHeight, container.bounds.height - fixed - 32)
+                presentInWindow(session: session, parent: parent, container: container,
+                                card: card(parent is SettingsEditingWindow ? .settings : .glass, limit: limit))
             } else {
-                presentStandalone(
-                    session: session,
-                    relativeTo: parent,
-                    title: title,
-                    message: message,
-                    width: preferredWidth,
-                    buttons: buttonSpecs
-                )
+                presentStandalone(session: session, relativeTo: parent, width: width,
+                                  card: card(.window, limit: AppDialogLayout.maxBodyHeight))
             }
         }
     }
@@ -723,24 +402,18 @@ final class AppDialogPresenter: AppDialogPresenting {
         session: Session,
         parent: NSWindow,
         container: NSView,
-        title: String,
-        message: String,
-        width: CGFloat,
-        buttons: [AppDialogButtonSpec]
+        card: AnyView
     ) {
         captureAndClearFocus(in: parent, session: session)
-
         let cardBox = AppDialogWeakViewBox()
-        let model = AppDialogOverlayModel(
-            title: title,
-            message: message,
-            width: width,
-            buttons: buttons
-        )
+        let model = AppDialogOverlayModel(card: card)
         let overlay = AppDialogOverlay(model: model, cardBox: cardBox)
         overlay.frame = container.bounds
         overlay.autoresizingMask = [.width, .height]
+        session.previousChildren = container.accessibilityChildren()
         container.addSubview(overlay)
+        container.setAccessibilityChildren([overlay])
+        parent.makeFirstResponder(overlay)
         container.layoutSubtreeIfNeeded()
 
         session.overlay = overlay
@@ -755,13 +428,16 @@ final class AppDialogPresenter: AppDialogPresenting {
                 guard let parent, let overlay, event.window === parent else { return false }
                 guard let self, let active = self.sessions[sessionID] else { return false }
                 guard overlay.superview?.subviews.last(where: { $0 is AppDialogOverlay }) === overlay else { return false }
+                if parent.attachedSheet != nil || SettingsChoicePresenter.shared.activeOverlay?.window === parent {
+                    return false
+                }
                 if active.finished { return true }
                 switch event.type {
                 case .scrollWheel:
                     if let cardView = overlay.cardBox.view,
                        cardView.window === parent,
                        cardView.bounds.contains(cardView.convert(event.locationInWindow, from: nil)),
-                       Self.containsScrollableView(cardView) {
+                       Self.containsScrollableView(overlay.hostingView) {
                         return false
                     }
                     return true
@@ -774,27 +450,13 @@ final class AppDialogPresenter: AppDialogPresenting {
                     self.complete(session: active, response: active.cancelResponse, animated: true)
                     return true
                 case .keyDown:
-                    let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-                    if event.keyCode == 53 {
-                        self.complete(session: active, response: active.cancelResponse, animated: true)
-                        return true
-                    }
-                    if (event.keyCode == 36 || event.keyCode == 76) && flags.isEmpty {
-                        if let response = Self.returnResponse(buttons: buttons, responder: parent.firstResponder, button: overlay.button) {
-                            self.complete(session: active, response: response, animated: true)
-                        }
-                        return true
-                    }
-                    if event.keyCode == 48 && flags.intersection([.command, .control, .option]).isEmpty {
-                        overlay.moveFocus(backwards: flags.contains(.shift))
-                        return true
-                    }
-                    if event.keyCode == 49 && flags.isEmpty, parent.firstResponder is NSButton {
+                    // The shell handles shortcuts and Tab. Suppress only keys that
+                    // would otherwise reach the owner's search or command handlers.
+                    let responder = parent.firstResponder
+                    if responder is NSTextView || responder is NSTextField || responder is HotKeyRecorderField {
                         return false
                     }
-                    if flags.contains(.command) {
-                        return false
-                    }
+                    if [36, 76, 53, 48, 49].contains(event.keyCode) { return false }
                     return true
                 default:
                     return false
@@ -806,42 +468,60 @@ final class AppDialogPresenter: AppDialogPresenting {
         DispatchQueue.main.async { [weak session] in
             guard let session, !session.finished else { return }
             session.overlayModel?.isPresented = true
+            DispatchQueue.main.async { [weak session] in
+                guard let overlay = session?.overlay, let owner = overlay.window,
+                      AppDialogPresenter.shared.activeOverlay(in: owner) === overlay,
+                      let field = FormKeyLoop.controls(in: overlay).first(where: { $0 is NSTextField }) else { return }
+                owner.makeFirstResponder(field)
+            }
         }
+    }
+
+    /// Startup must resolve installation or data recovery before the model can be created.
+    /// Use the same card and panel while preserving the synchronous launch boundary.
+    func runStartupAlert(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        guard NSApp.activationPolicy() != .prohibited else { return .abort }
+        let specs = Self.makeButtonSpecs(from: alert.buttons) { index in
+            NSApp.stopModal(withCode: Self.response(forIndex: index))
+        }
+        let content = alert.confirmationContent
+        let card = DSConfirmDialog(title: alert.messageText, message: content.message, details: content.details,
+                                   buttons: specs, surface: .window)
+        let panel = standalonePanel(card: AnyView(card), width: DSSizing.alertWidth, relativeTo: nil)
+        defer { panel.close() }
+        return NSApp.runModal(for: panel)
+    }
+
+    func standalonePanel(card: AnyView, width: CGFloat, relativeTo parent: NSWindow?) -> AppDialogPanel {
+        let size = SurfacePanel.fittingSize(of: card.fixedSize(horizontal: false, vertical: true), maxWidth: width)
+        let panel = AppDialogPanel(contentRect: NSRect(origin: .zero, size: size))
+        if let appearance = parent?.effectiveAppearance ?? NSApp.effectiveAppearance as NSAppearance? {
+            panel.appearance = appearance
+        }
+        let host = NSHostingView(rootView: card.windowSurfaceBackground(in: DSRadius.shape(DSRadius.xxl)))
+        host.frame = NSRect(origin: .zero, size: size)
+        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: DSRadius.xxl)
+        if let surface = panel.contentView {
+            WindowSurface.updateCorners(of: surface, radius: DSRadius.xxl, circular: false)
+        }
+
+        let origin = standaloneOrigin(for: size, relativeTo: parent)
+        panel.setFrameOrigin(origin)
+        return panel
     }
 
     private func presentStandalone(
         session: Session,
         relativeTo parent: NSWindow?,
-        title: String,
-        message: String,
         width: CGFloat,
-        buttons: [AppDialogButtonSpec]
+        card: AnyView
     ) {
-        let card = AppDialogCard(
-            title: title,
-            message: message,
-            width: width,
-            buttons: buttons,
-            surface: .window
-        )
-        let size = SurfacePanel.fittingSize(of: card, maxWidth: width)
-        let panel = AppDialogPanel(contentRect: NSRect(origin: .zero, size: size))
-        if let appearance = parent?.effectiveAppearance ?? NSApp.effectiveAppearance as NSAppearance? {
-            panel.appearance = appearance
-        }
-        let host = NSHostingView(rootView: card)
-        host.frame = NSRect(origin: .zero, size: size)
-        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: AppDialogLayout.cornerRadius)
-        if let surface = panel.contentView {
-            WindowSurface.updateCorners(of: surface, radius: AppDialogLayout.cornerRadius, circular: false)
-        }
-
-        let origin = standaloneOrigin(for: size, relativeTo: parent)
-        panel.setFrameOrigin(origin)
+        let panel = standalonePanel(card: card, width: width, relativeTo: parent)
         session.panel = panel
+        if let parent { observeParentClose(parent, session: session) }
 
         let sessionID = session.id
-        session.closeObserver = NotificationCenter.default.addObserver(
+        session.panelObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification,
             object: panel,
             queue: .main
@@ -852,30 +532,15 @@ final class AppDialogPresenter: AppDialogPresenting {
             }
         }
 
-        session.monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self, weak panel] event in
-            let swallow: Bool = MainActor.assumeIsolated {
-                guard let panel, event.window === panel else { return false }
-                let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-                if event.keyCode == 53 {
-                    if let self, let active = self.sessions[sessionID] {
-                        self.complete(session: active, response: active.cancelResponse, animated: false)
-                    }
-                    return true
-                }
-                if (event.keyCode == 36 || event.keyCode == 76) && flags.isEmpty {
-                    if let self, let active = self.sessions[sessionID],
-                       let response = Self.returnResponse(buttons: buttons, responder: panel.firstResponder, button: panel.button) {
-                        self.complete(session: active, response: response, animated: false)
-                    }
-                    return true
-                }
-                return false
-            }
-            return swallow ? nil : event
-        }
-
-        NSApp.activate(ignoringOtherApps: true)
+        #if DEBUG
+        if NSApp.activationPolicy() == .prohibited { return }
+        #endif
         panel.makeKeyAndOrderFront(nil)
+        guard let host = panel.contentView else { return }
+        host.layoutSubtreeIfNeeded()
+        if let field = FormKeyLoop.controls(in: host).first(where: { $0 is NSTextField }) {
+            panel.makeFirstResponder(field)
+        }
     }
 
     private func complete(session: Session, response: NSApplication.ModalResponse, animated: Bool) {
@@ -885,6 +550,10 @@ final class AppDialogPresenter: AppDialogPresenting {
         if let sheet = session.sheet {
             session.ownerWindow?.endSheet(sheet, returnCode: response)
             session.sheet = nil
+        }
+        if let observer = session.panelObserver {
+            NotificationCenter.default.removeObserver(observer)
+            session.panelObserver = nil
         }
         if let observer = session.closeObserver {
             NotificationCenter.default.removeObserver(observer)
@@ -898,11 +567,23 @@ final class AppDialogPresenter: AppDialogPresenting {
             }
             if let overlay = session.overlay {
                 let owner = session.ownerWindow
-                let focus = owner?.firstResponder
+                let responder = owner?.firstResponder
+                let editor = responder as? NSTextView
+                let focus = editor?.isFieldEditor == true ? editor?.delegate as? NSResponder : responder
                 let ownsFocus = focus == nil || focus === owner || (focus as? NSView)?.isDescendant(of: overlay) == true
+                let container = overlay.superview
+                let wasTop = container?.subviews.last(where: { $0 is AppDialogOverlay }) === overlay
                 overlay.removeFromSuperview()
-                if let owner, ownsFocus, owner.isKeyWindow, owner.attachedSheet == nil,
-                   self?.sessions.values.contains(where: { $0 !== session && $0.ownerWindow === owner }) == false,
+                if wasTop {
+                    container?.setAccessibilityChildren(session.previousChildren)
+                } else if let next = self?.sessions.values.first(where: {
+                    ($0.previousChildren?.first as? AppDialogOverlay) === overlay
+                }) {
+                    next.previousChildren = session.previousChildren
+                    next.previousResponder = session.previousResponder
+                }
+                session.previousChildren = nil
+                if let owner, wasTop, ownsFocus, owner.attachedSheet == nil,
                    let responder = session.previousResponder as? NSView, responder.window === owner {
                     owner.makeFirstResponder(responder)
                 }
@@ -945,44 +626,13 @@ final class AppDialogPresenter: AppDialogPresenting {
     private func resolveParentWindow(owner: NSWindow?) -> NSWindow? {
         let candidates = [owner, NSApp.keyWindow, NSApp.mainWindow]
             + NSApp.orderedWindows.filter { $0.canBecomeMain }.map { Optional($0) }
+        #if DEBUG
+        if NSApp.activationPolicy() == .prohibited, let offscreenOwner,
+           owner == nil || owner === offscreenOwner { return offscreenOwner }
+        #endif
         return candidates
             .compactMap { $0?.sheetParent ?? $0 }
             .first { $0.isVisible && !($0 is AppDialogPanel) }
-    }
-
-    private func canPresentOverlay(
-        in container: NSView,
-        width: CGFloat,
-        title: String,
-        message: String,
-        buttons: [AppDialogButtonSpec]
-    ) -> Bool {
-        let minWidth = width + 32
-        guard container.bounds.width >= minWidth else { return false }
-        let probe = AppDialogCard(title: title, message: message, width: width, buttons: buttons)
-        let size = SurfacePanel.fittingSize(of: probe, maxWidth: width)
-        return container.bounds.height >= size.height + 32
-    }
-
-    private func preferredCardWidth(title: String, message: String, buttonTitles: [String]) -> CGFloat {
-        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        let buttonCount = max(buttonTitles.count, 1)
-        if trimmed.count > 90 || trimmed.contains("\n\n") || buttonCount >= 3 || title.count > 22 {
-            return AppDialogLayout.wideWidth
-        }
-        if buttonTitles.count == 2 {
-            let font = NSFont.systemFont(ofSize: 13, weight: .medium)
-            let maxButtonTextWidth = buttonTitles
-                .map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }
-                .max() ?? 0
-            let availablePerButton = (AppDialogLayout.standardWidth
-                - AppDialogLayout.horizontalPadding * 2
-                - AppDialogLayout.cardButtonRowSpacing) / 2 - 24
-            if maxButtonTextWidth > availablePerButton {
-                return AppDialogLayout.wideWidth
-            }
-        }
-        return AppDialogLayout.standardWidth
     }
 
     static func makeButtonSpecs(
@@ -1002,22 +652,25 @@ final class AppDialogPresenter: AppDialogPresenting {
             ]
         }
 
+        let cancel = rawButtons.count > 1
+            ? rawButtons.firstIndex { $0.keyEquivalent == "\u{1b}" } ?? rawButtons.count - 1 : nil
+        let affirmative = rawButtons.indices.filter { $0 != cancel }
+        let primary = affirmative.first { rawButtons[$0].keyEquivalent == "\r" }
+            ?? (cancel == 0 ? affirmative.last : affirmative.first)
         return rawButtons.enumerated().map { index, button in
-            let role: AppDialogButtonSpec.Role = index == 0 ? .prominent : .neutral
-            let keyEquivalent: String
-            if !button.keyEquivalent.isEmpty {
-                keyEquivalent = button.keyEquivalent
-            } else if index == rawButtons.count - 1 && rawButtons.count > 1 {
-                keyEquivalent = "\u{1b}"
-            } else {
-                keyEquivalent = ""
-            }
+            let role: AppDialogButtonSpec.Role = index == cancel ? .cancel : index == primary ? .prominent : .neutral
+            let destructive = button.identifier == .dialogDestructive || button.identifier == .dialogDeletion
+                || button.hasDestructiveAction
+            let guarded = button.identifier == .dialogDeliberate || destructive
+            let keyEquivalent = role == .cancel ? "\u{1b}" :
+                (role == .prominent && !guarded && (button.keyEquivalent == "\r" || rawButtons.count == 1) ? "\r" : "")
             return AppDialogButtonSpec(
                 id: index,
                 title: button.title,
                 role: role,
                 keyEquivalent: keyEquivalent,
                 isDisabled: !button.isEnabled,
+                isDestructive: role == .prominent && destructive,
                 accessibilityID: "app-dialog-button-\(index)",
                 action: { onSelect(index) }
             )
@@ -1038,7 +691,7 @@ final class AppDialogPresenter: AppDialogPresenting {
         let frame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         return NSPoint(
             x: round(frame.midX - size.width / 2),
-            y: round(frame.midY - size.height / 2 + 40)
+            y: round(frame.midY - size.height / 2)
         )
     }
 

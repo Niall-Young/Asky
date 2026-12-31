@@ -50,7 +50,8 @@ enum SettingsRegression {
         let lazyCommands = CommandLine.arguments.contains("--lazy-command-sections")
         let editorIME = CommandLine.arguments.contains("--editor-ime")
         let appsAndWindows = CommandLine.arguments.contains("--apps-and-wm")
-        let offscreen = appsAndWindows || editorIME || CommandLine.arguments.contains("--usage") || lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
+        let offscreen = CommandLine.arguments.contains("--app-dialogs") || CommandLine.arguments.contains("--model-delete-dialog")
+            || appsAndWindows || editorIME || CommandLine.arguments.contains("--usage") || lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
             || CommandLine.arguments.contains("--module-title-collapse")
             || keywordFocus || dialogSurfaces || mcpDialogs || buttonStates || cardInsets || permissionRows
             || CommandLine.arguments.contains("--window-mode") || CommandLine.arguments.contains("--model-check-only")
@@ -263,11 +264,15 @@ enum SettingsRegression {
                     defer { try? FileManager.default.removeItem(at: root) }
                     try await assertClearHistoryDialog(model)
                     try await assertModelProfileDeleteDialog(model)
+                    precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+                    print("PASS isActive=false, system credential operations=0")
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--model-delete-dialog") {
                     defer { try? FileManager.default.removeItem(at: root) }
                     try await assertModelProfileDeleteDialog(model)
+                    precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+                    print("PASS isActive=false, system credential operations=0")
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--outside-click") {
@@ -1975,7 +1980,7 @@ enum SettingsRegression {
         guard let panel = controller.window, panel.isVisible, panel.isMovableByWindowBackground else {
             fatalError("waiting for Settings must leave a usable panel")
         }
-        guard panel.frame.width == 400, panel.frame.height > PermissionCardLayout.dockedHeight else {
+        guard panel.frame.width == 300, panel.frame.height > PermissionCardLayout.cardHeight else {
             fatalError("waiting for Settings should use the standalone layout")
         }
         for display in [screen] + NSScreen.screens.filter({ $0 != screen }) {
@@ -1984,23 +1989,23 @@ enum SettingsRegression {
             settingsFrame = frame
             try await Task.sleep(for: .milliseconds(500))
             guard !panel.isMovableByWindowBackground,
-                  panel.frame.minX == frame.minX + 232, panel.frame.maxX == frame.maxX,
-                  panel.frame.maxY == frame.maxY, panel.frame.height == 108 else {
-                fatalError("authorization did not dock over the detail header: \(panel.frame), \(frame)")
+                  panel.frame.minX == frame.minX, panel.frame.width == 300,
+                  panel.frame.maxY == frame.maxY, panel.frame.height > PermissionCardLayout.cardHeight else {
+                fatalError("authorization did not dock beside the permission list: \(panel.frame), \(frame)")
             }
             try assertDockedCard(panel)
             let moved = CGRect(x: frame.minX + 30, y: visible.maxY - 660, width: 700, height: 660)
             settingsFrame = moved
             try await Task.sleep(for: .milliseconds(300))
-            guard visible.contains(panel.frame), panel.frame.minX == moved.minX + 232,
-                  panel.frame.maxX == moved.maxX, panel.frame.maxY == moved.maxY else {
+            guard visible.contains(panel.frame), panel.frame.minX == moved.minX,
+                  panel.frame.width == 300, panel.frame.maxY == moved.maxY else {
                 fatalError("authorization did not follow a moved and resized pane")
             }
             try assertDockedCard(panel)
         }
         settingsFrame = nil
         try await Task.sleep(for: .milliseconds(650))
-        guard panel.isMovableByWindowBackground, panel.frame.width == 400 else {
+        guard panel.isMovableByWindowBackground, panel.frame.width == 300 else {
             fatalError("the panel did not return to its standalone layout")
         }
     }
@@ -2011,7 +2016,7 @@ enum SettingsRegression {
             return view.subviews.lazy.compactMap(findCard).first
         }
         guard let content = panel.contentView, let card = findCard(content),
-              card.bounds.size == CGSize(width: panel.frame.width - 16, height: 60),
+              card.bounds.size == CGSize(width: panel.frame.width - 32, height: 60),
               card.cardSnapshot()?.size == card.bounds.size,
               card.acceptsFirstMouse(for: nil), !card.mouseDownCanMoveWindow else {
             fatalError("the docked drag target or its preview is missing")
@@ -2029,7 +2034,7 @@ enum SettingsRegression {
 
     private static func assertAuthorizationSurface(_ panel: NSPanel, appearance: String) throws {
         guard let surface = panel.contentView,
-              panel.frame.width >= 420, panel.frame.height == 108, panel.hasShadow,
+              panel.frame.width == 300, panel.frame.height > PermissionCardLayout.cardHeight, panel.hasShadow,
               surface.layer?.cornerRadius == 16, surface.layer?.masksToBounds == true else {
             fatalError("authorization window must fit its clipped glass with no transparent padding")
         }
@@ -3893,38 +3898,36 @@ enum SettingsRegression {
             precondition(outcome == (scheme == .light ? .cancelled : .cleared))
             precondition(conversations.list(limit: 10).isEmpty == (scheme == .dark))
             guard let alert = alerts.alert else { fatalError("Missing history confirmation") }
-            alert.window.appearance = window.appearance
-            alert.layout()
             precondition(!alert.window.isVisible && alert.buttons.count == 2)
             checkNeutralAlert(alert.buttons[0], alert.buttons[1])
-            let view = alert.window.contentView!
+            let specs = AppDialogPresenter.makeButtonSpecs(from: alert.buttons) { _ in }
+            precondition(specs[0].keyEquivalent.isEmpty && specs[0].isDestructive && specs[1].role == .cancel)
+            let view = NSHostingView(rootView: DSConfirmDialog(title: alert.messageText,
+                message: alert.informativeText, buttons: specs, surface: .settings).environment(\.colorScheme, scheme))
+            window.contentView = nil
+            window.setContentSize(view.fittingSize)
+            window.contentView = view
             view.layoutSubtreeIfNeeded()
             let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
             view.cacheDisplay(in: view.bounds, to: image)
             try image.representation(using: .png, properties: [:])!.write(
                 to: URL(filePath: "build/settings-confirmation-\(scheme).png"))
         }
-        print("Offscreen settings and chat buttons, editor and native history alerts passed in light and dark")
+        print("Offscreen settings and chat buttons, editor and DS history confirmations passed in light and dark")
     }
 
-    private static func waitForConfirmationSheet(in window: NSWindow) async throws -> (confirm: NSButton, cancel: NSButton) {
-        func buttons(in view: NSView) -> [NSButton] {
-            if let button = view as? NSButton { return [button] }
-            return view.subviews.flatMap { buttons(in: $0) }
-        }
+    private static func waitForConfirmation(in window: NSWindow) async throws
+        -> (confirm: FormButtonAnchor.Anchor, cancel: FormButtonAnchor.Anchor) {
         for _ in 0..<50 {
-            if let sheet = window.attachedSheet, let content = sheet.contentView {
-                let actions = buttons(in: content)
-                if let confirm = actions.first(where: { $0.tag == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue }),
-                   let cancel = actions.first(where: { $0.keyEquivalent == "\u{1b}" }) {
-                    precondition(AppDialogPresenter.shared.activeOverlay(in: window) == nil)
-                    checkNeutralAlert(confirm, cancel)
-                    return (confirm, cancel)
-                }
+            if let overlay = AppDialogPresenter.shared.activeOverlay(in: window),
+               let confirm = overlay.button(at: 0), let cancel = overlay.button(at: 1) {
+                precondition(window.attachedSheet == nil && !window.isVisible && !NSApp.isActive)
+                precondition(confirm.action != nil && cancel.action != nil)
+                return (confirm, cancel)
             }
             try await Task.sleep(for: .milliseconds(30))
         }
-        fatalError("Missing native Settings confirmation sheet")
+        fatalError("Missing Settings confirmation overlay")
     }
 
     private static func assertClearHistoryDialog(_ model: AppModel) async throws {
@@ -3935,25 +3938,24 @@ enum SettingsRegression {
 
         model.settingsTab = SettingsPage.data.rawValue
         let window = SettingsWindow.make(app: model)
-        let presentation = WindowPresentation()
-        presentation.show(window)
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        window.isReleasedWhenClosed = false
+        AppDialogPresenter.installIfNeeded()
+        AppDialogPresenter.shared.offscreenOwner = window
+        defer { AppDialogPresenter.shared.offscreenOwner = nil }
+        window.contentView?.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(350))
 
         func capture(_ name: String) throws {
-            let path = "build/settings-clear-history-\(name).png"
-            let capture = Process()
-            capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
-            capture.arguments = ["-x", "-o", "-l", String(window.windowNumber), path]
-            try capture.run()
-            capture.waitUntilExit()
-            precondition(capture.terminationStatus == 0, "screencapture failed for \(path)")
+            guard let view = window.contentView, !window.isVisible, !NSApp.isActive,
+                  let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { fatalError("Offscreen") }
+            view.cacheDisplay(in: view.bounds, to: image)
+            try image.representation(using: .png, properties: [:])!.write(
+                to: URL(filePath: "build/settings-clear-history-\(name).png"))
         }
 
         // Open dialog, verify geometry & appearance in both light and dark modes, then cancel.
         let cancelTask = Task { await model.clearConversationHistory() }
-        let sheet = try await waitForConfirmationSheet(in: window)
+        let sheet = try await waitForConfirmation(in: window)
         for (name, appearance) in [("light", "light"), ("dark", "dark")] {
             model.preferences.appearance = appearance
             window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
@@ -3971,14 +3973,14 @@ enum SettingsRegression {
 
         // Re-open and confirm clears conversation history.
         let confirmTask = Task { await model.clearConversationHistory() }
-        let secondSheet = try await waitForConfirmationSheet(in: window)
+        let secondSheet = try await waitForConfirmation(in: window)
         try await Task.sleep(for: .milliseconds(250))
         secondSheet.confirm.performClick(nil)
         let confirmOutcome = await confirmTask.value
         precondition(confirmOutcome == .cleared, "Confirming must report .cleared outcome")
         precondition(conversations.list(limit: 10).isEmpty, "Confirming must clear conversation history")
         window.close()
-        print("Settings clear-history system alert regression passed in light and dark")
+        print("Settings clear-history overlay regression passed in light and dark")
     }
 
     private static func invokeModelAction(_ title: String, from anchor: SettingsMoreMenuAnchorView) {
@@ -4184,9 +4186,9 @@ enum SettingsRegression {
 
         let window = SettingsWindow.make(app: model)
         window.isReleasedWhenClosed = false
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        defer { window.close() }
+        AppDialogPresenter.shared.offscreenOwner = window
+        defer { AppDialogPresenter.shared.offscreenOwner = nil; window.close() }
+        window.contentView?.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(350))
 
         func requestDelete() {
@@ -4205,7 +4207,7 @@ enum SettingsRegression {
 
         // 1. Clicking Cancel keeps both profiles.
         requestDelete()
-        let cancelSheet = try await waitForConfirmationSheet(in: window)
+        let cancelSheet = try await waitForConfirmation(in: window)
         cancelSheet.cancel.performClick(nil)
         try await Task.sleep(for: .milliseconds(250))
         precondition(model.modelProfileCatalog.profiles.count == 2,
@@ -4213,7 +4215,7 @@ enum SettingsRegression {
 
         // 2. Clicking Delete removes the targeted profile via appDialog's derived Binding.
         requestDelete()
-        let confirmSheet = try await waitForConfirmationSheet(in: window)
+        let confirmSheet = try await waitForConfirmation(in: window)
         confirmSheet.confirm.performClick(nil)
         for _ in 0..<50 where model.modelProfileCatalog.profiles.count != 1 {
             try await Task.sleep(for: .milliseconds(30))

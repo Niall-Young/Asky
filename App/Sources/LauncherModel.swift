@@ -131,7 +131,7 @@ final class LauncherModel {
         alert.messageText = L10n.text("删除联系人", table: .launcher)
         alert.informativeText = L10n.format("从通讯录中删除「%@」？", table: .launcher, name)
         alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: L10n.text("删除"))
+        alert.addDeliberateButton(L10n.text("删除"), risk: .destructive)
         return await AppDialog.present(alert, for: window) == .alertSecondButtonReturn
     }
     var removeContact: @MainActor (ContactsBridge, String, String) async throws -> Void = { bridge, id, name in

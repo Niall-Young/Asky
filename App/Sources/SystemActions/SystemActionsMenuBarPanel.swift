@@ -637,13 +637,7 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
 
             if requiresConfirmation {
                 defer { self.stateModel.isConfirming = false }
-                let alert = AppDialog.make()
-                alert.messageText = L10n.text(action.confirmTitleKey ?? action.titleKey, table: .systemActions)
-                alert.informativeText = L10n.text(action.confirmMessageKey ?? action.detailKey, table: .systemActions)
-                let confirmTitle = action.confirmActionKey.map { L10n.text($0, table: .systemActions) } ?? L10n.text("确定")
-                let confirm = alert.addButton(withTitle: confirmTitle)
-                confirm.keyEquivalent = "\r"
-                alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+                let alert = AppDialog.systemActionConfirmation(action)
                 guard await AppDialog.present(alert) == .alertFirstButtonReturn else {
                     self.stateModel.resyncToggle(action.id)
                     return

@@ -154,7 +154,7 @@ struct SearchFeatureSettingsView: View {
     private func confirmClearHistory() async {
         let alert = AppDialog.make()
         alert.messageText = L10n.text("清空取色历史？")
-        alert.addButton(withTitle: L10n.text("清空"))
+        alert.addDeliberateButton(L10n.text("清空"), risk: .deletionWithWarning)
         alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
         guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
         do {

@@ -58,14 +58,11 @@ struct ModelSettingsView: View {
                         set: { if !$0 { pendingDelete = nil } }
                     ),
                     message: pendingDelete.map {
-                        $0.configuration.localProvider != nil
-                        ? $0.providerDisplayName + "\n" + $0.modelDisplayName
-                        : String(
-                            format: NSLocalizedString("将移除「%@」（%@）及其保存在钥匙串中的 API Key", comment: ""),
-                            $0.configuration.modelName,
-                            $0.providerDisplayName
-                        )
+                        $0.configuration.localProvider == nil
+                            ? L10n.text("将同时删除保存在钥匙串中的 API Key") : ""
                     } ?? "",
+                    details: pendingDelete.map { [$0.providerDisplayName, $0.modelDisplayName] } ?? [],
+                    risk: .destructive,
                     buttons: [
                         NSLocalizedString("删除", comment: ""),
                         NSLocalizedString("取消", comment: ""),

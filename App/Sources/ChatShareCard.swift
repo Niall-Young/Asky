@@ -1264,7 +1264,7 @@ private struct ChatSharePreviewSheet: View {
                     }
                 }
             ),
-            message: errorMessage ?? "",
+            details: [errorMessage ?? ""],
             buttons: [NSLocalizedString("好", comment: "")]
         )
         .onChange(of: activeText) { _, _ in

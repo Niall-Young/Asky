@@ -7,7 +7,11 @@ struct FormButtonAnchor: NSViewRepresentable {
     var action: () -> Void
     @Environment(\.isEnabled) private var enabled
 
-    init(action: @escaping () -> Void) { self.action = action }
+    var identifier: String?
+    init(identifier: String? = nil, action: @escaping () -> Void) {
+        self.identifier = identifier
+        self.action = action
+    }
 
     func makeNSView(context: Context) -> Anchor {
         let view = Anchor()
@@ -16,11 +20,13 @@ struct FormButtonAnchor: NSViewRepresentable {
     }
 
     func updateNSView(_ view: Anchor, context: Context) {
+        view.identifier = identifier.map { NSUserInterfaceItemIdentifier($0) }
         view.action = enabled ? action : nil
     }
 
     final class Anchor: NSView {
         var action: (() -> Void)?
+        func performClick(_ sender: Any?) { action?() }
         override var acceptsFirstResponder: Bool { action != nil }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override var focusRingMaskBounds: NSRect { bounds }
