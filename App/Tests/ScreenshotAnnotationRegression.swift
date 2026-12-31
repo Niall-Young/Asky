@@ -1021,6 +1021,8 @@ private enum ScreenshotAnnotationRegression {
     }
 
     private static func checkBeautifyControls() async throws {
+        precondition(ScreenshotEditorPanelMode.beautify.inspectorRadius == DSRadius.popover && DSRadius.popover == 14)
+        precondition(ScreenshotEditorPanelMode.ocr.inspectorRadius == DSRadius.window)
         let rect = CGRect(x: 0, y: 0, width: 312, height: 760)
         let context = CGContext(data: nil, width: 240, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -1033,12 +1035,13 @@ private enum ScreenshotAnnotationRegression {
             for scheme in [ColorScheme.light, .dark] {
                 let panel = HiddenPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
                                         backing: .buffered, defer: true)
+                panel.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
                 let beauty = ScreenshotBeautifySession(source: source, initialPanel: .beautify)
                 let canvas = ScreenshotAnnotationCanvasView(artwork: source, inOverlay: false)
                 let probe = DSActionProbe()
                 let host = NSHostingView(rootView: ScreenshotBeautifyInspector(beauty: beauty, canvas: canvas)
                     .frame(width: rect.width, height: rect.height)
-                    .nativeGlassBackground(in: DSRadius.shape(DSRadius.window), followsLiquidGlassSetting: true)
+                    .screenshotInspectorSurface(.beautify)
                     .environment(\.colorScheme, scheme).environment(\.dsActionProbe, probe))
                 panel.contentView = host
                 for _ in 0..<20 {
@@ -1058,6 +1061,30 @@ private enum ScreenshotAnnotationRegression {
                     precondition(cell.midX == cells[0].midX + CGFloat(index % 3) * 26)
                     precondition(cell.midY == cells[0].midY + CGFloat(index / 3) * 26)
                 }
+                // Sample the tile clear of its text or center dot, compositing translucent
+                // pixels over a representative desktop when native glass is unavailable offscreen.
+                let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                func brightness(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+                    let pixel = bitmap.colorAt(x: Int(x * CGFloat(bitmap.pixelsWide) / rect.width),
+                                               y: Int(y * CGFloat(bitmap.pixelsHigh) / rect.height))!.usingColorSpace(.sRGB)!
+                    let backdrop: CGFloat = scheme == .dark ? 0.15 : 0.71
+                    let luma = 0.2126 * pixel.redComponent + 0.7152 * pixel.greenComponent + 0.0722 * pixel.blueComponent
+                    return luma * pixel.alphaComponent + backdrop * (1 - pixel.alphaComponent)
+                }
+                let group = probe.frames[L10n.text("渐变")]!
+                let other = probe.frames[L10n.text("壁纸")]!
+                for (selected, idle) in [(group, other), (frames[0], frames[1]), (cells[4], cells[3])] {
+                    let tile = brightness(selected.minX + 6, selected.minY + 5)
+                    let track = brightness(idle.minX + 6, idle.minY + 5)
+                    let background = brightness(8, selected.minY + 5)
+                    precondition(tile > track && tile - track < 0.18 && abs(tile - background) < 0.17,
+                                 "Selection contrast: \(scheme), glass \(enabled), tile \(tile), track \(track), panel \(background)")
+                    precondition(abs(track - background) < 0.09)
+                    if selected == cells[4] {
+                        precondition(abs(brightness(selected.midX, selected.midY) - tile) > 0.4)
+                    }
+                }
                 for position in positions {
                     probe.actions[position.title]?()
                     precondition(beauty.settings.position == position)
@@ -1070,7 +1097,7 @@ private enum ScreenshotAnnotationRegression {
                 beauty.close()
             }
         }
-        print("PASS beautify 16 pt insets, 3×3 alignment controls and all aspect ratios in both appearances with glass on/off")
+        print("PASS beautify 14 pt corners, 16 pt insets, segment and 3×3 contrast in both appearances with glass on/off")
     }
 
     private static func checkBeautifyPreview() {
@@ -1918,37 +1945,67 @@ private enum ScreenshotAnnotationRegression {
         print("PASS wallpaper preview and export caching, slider changes, desktop refresh, replacement and failed loads")
     }
 
-    private static func checkMenuBarScrim(_ source: ScreenshotArtwork) {
-        let screen = CGRect(x: -1600, y: 300, width: 1600, height: 1000)
-        let visible = CGRect(x: -1530, y: 300, width: 1530, height: 967)
-        let bar = CGRect(x: -1600, y: 1267, width: 1600, height: 33)
-        precondition(ScreenshotMenuBarScrim.barFrame(screen: screen, visible: visible) == bar)
-        precondition(ScreenshotMenuBarScrim.barFrame(screen: screen, visible: screen) == nil)
+    private static func checkEditorScrims(_ source: ScreenshotArtwork) {
+        let screens = [
+            CGRect(x: 0, y: 0, width: 1440, height: 900),
+            CGRect(x: -1600, y: 300, width: 1600, height: 1000),
+            CGRect(x: 0, y: -1080, width: 1920, height: 1080)
+        ]
+        for editor in screens {
+            let others = ScreenshotEditorScrimPanel.companionFrames(displays: screens, editor: editor)
+            precondition(others.count == 2 && !others.contains(editor))
+            precondition(screens.allSatisfy { $0 == editor || others.contains($0) })
+            precondition(ScreenshotEditorScrimPanel.companionFrames(displays: [editor], editor: editor).isEmpty)
+        }
+        func checkPixel(_ view: NSView, at point: CGPoint, expected: CGFloat) {
+            let sample = CGRect(origin: point, size: CGSize(width: 1, height: 1))
+            let bitmap = view.bitmapImageRepForCachingDisplay(in: sample)!
+            view.cacheDisplay(in: sample, to: bitmap)
+            let pixel = bitmap.colorAt(x: 0, y: 0)!.usingColorSpace(.sRGB)!
+            precondition(abs(pixel.alphaComponent - expected) < 0.005, "Scrim at \(point) expected \(expected), got \(pixel)")
+            precondition(expected == 0 || pixel.redComponent + pixel.greenComponent + pixel.blueComponent < 0.01)
+        }
+        let frame = screens[1]
+        for (theme, opacity) in [(NSAppearance.Name.aqua, 0.36), (.darkAqua, 0.52)] {
+            let appearance = NSAppearance(named: theme)!
+            precondition(DSColor.Overlay.screenshotScrim(in: appearance).alpha == opacity)
+            // Instantiate but never order the editor. Its background must extend beyond the
+            // safe insets and rounded workspace clip, even while returning to the selection.
+            let editor = ScreenshotEditorWindow(image: source.image, artwork: source, initialPanel: .beautify,
+                                                returnSource: .selection, onAction: { _, _, _ in }, onClose: { _, _ in })
+            editor.appearance = appearance
+            let content = editor.contentView!
+            content.layoutSubtreeIfNeeded()
+            precondition(!editor.isVisible && !editor.isKeyWindow && editor.level == .normal)
+            precondition(editor.frame == editor.screen?.frame && content.bounds.size == editor.frame.size)
+            checkPixel(content, at: CGPoint(x: 1, y: 1), expected: opacity)
+            checkPixel(content, at: CGPoint(x: content.bounds.maxX - 2, y: content.bounds.maxY - 2), expected: opacity)
+            editor.close()
 
-        for resting in [CGFloat(0), 0.36, 0.52] {
-            let expected = [resting, 0.48, resting]
-            let beauty = ScreenshotBeautifySession(source: source, initialPanel: .beautify,
-                                                   restingScrimOpacity: resting)
-            let panel = ScreenshotMenuBarScrim(beauty: beauty)
-            precondition(panel.level.rawValue > NSWindow.Level.statusBar.rawValue)
-            precondition(panel.level.rawValue < NSWindow.Level.popUpMenu.rawValue)
-            precondition(panel.ignoresMouseEvents && panel.styleMask.contains(.nonactivatingPanel))
-            precondition(!panel.canBecomeKey && !panel.canBecomeMain && !panel.hasShadow)
-            precondition(panel.constrainFrameRect(bar, to: nil) == bar)
-            panel.setFrame(bar, display: false)
-            let view = panel.contentView!
-            precondition(!panel.isVisible && view.bounds.size == bar.size)
-            for (presented, targetAlpha) in zip([false, true, false], expected) {
-                beauty.isPresented = presented
-                view.layoutSubtreeIfNeeded()
-                let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-                view.cacheDisplay(in: view.bounds, to: bitmap)
-                let pixel = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)!.usingColorSpace(.sRGB)!
-                precondition(abs(pixel.alphaComponent - targetAlpha) < 0.005)
-                precondition(targetAlpha == 0 || pixel.redComponent + pixel.greenComponent + pixel.blueComponent < 0.01)
+            for fromSelection in [true, false] {
+                let beauty = ScreenshotBeautifySession(source: source, initialPanel: .beautify,
+                                                       retainsSelectionScrim: fromSelection)
+                let panel = ScreenshotEditorScrimPanel(frame: frame, beauty: beauty)
+                panel.appearance = appearance
+                precondition(panel.level == .screenSaver && panel.frame == frame)
+                precondition(panel.ignoresMouseEvents && panel.styleMask.contains(.nonactivatingPanel))
+                precondition(!panel.canBecomeKey && !panel.canBecomeMain && !panel.hasShadow)
+                precondition(panel.collectionBehavior.contains([.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]))
+                let view = panel.contentView!
+                precondition(!panel.isVisible && view.bounds.size == frame.size)
+                for presented in [false, true, false] {
+                    beauty.isPresented = presented
+                    view.layoutSubtreeIfNeeded()
+                    let expected = presented || fromSelection ? opacity : 0
+                    for point in [CGPoint(x: 1, y: 1), CGPoint(x: frame.width / 2, y: frame.height / 2),
+                                  CGPoint(x: frame.width - 2, y: frame.height - 2)] {
+                        checkPixel(view, at: point, expected: expected)
+                    }
+                }
+                beauty.close()
             }
         }
-        print("PASS screenshot menu bar scrim geometry, opacity, window level and input passthrough configuration")
+        print("PASS full-display editor scrims, menu bar, 3-screen placement, 36%/52% selection transitions and level")
     }
 
     private static func checkBeautifyTransition() {
@@ -1980,7 +2037,7 @@ private enum ScreenshotAnnotationRegression {
         let overlay = ScreenshotAnnotationCanvasView(artwork: frozen, inOverlay: true)
         let clean = context.makeImage()!
         let entry = overlay.artwork.forEditor(.beautify, settings: .init(), cleanImage: clean)
-        checkMenuBarScrim(entry)
+        checkEditorScrims(entry)
         precondition(entry.image === clean && entry.viewport == viewport && entry.document.annotations.isEmpty)
         precondition(entry.beautify.isEnabled)
         let editor = ScreenshotAnnotationCanvasView(artwork: entry, inOverlay: false)

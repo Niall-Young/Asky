@@ -92,7 +92,10 @@ struct ScreenshotBeautifyInspector: View {
     }
 
     private func segments<T: Hashable>(_ values: [T], selection: Binding<T>, title: @escaping (T) -> String) -> some View {
-        let control = DSSegmentedControl(selection: selection, options: values.map { ($0, title($0)) }, style: .compact)
+        let control = DSSegmentedControl(
+            selection: selection, options: values.map { ($0, title($0)) }, style: .compact,
+            trackFill: DSColor.Surface.glassTrack, selectionFill: DSColor.Surface.glassSegment
+        )
         return ViewThatFits(in: .horizontal) {
             control
             AskyScrollView(.horizontal) { control.fixedSize() }
@@ -336,7 +339,7 @@ private struct BeautifyPositionPicker: View {
                             .frame(width: diameter, height: diameter)
                             .frame(width: cell, height: cell)
                             .background {
-                                tile.fill(selected ? DSColor.Surface.segment :
+                                tile.fill(selected ? DSColor.Surface.glassSegment :
                                             hovered == position ? DSColor.Interaction.hover : .clear)
                                     .dsElevation(selected ? .subtle : .none)
                             }
@@ -356,7 +359,7 @@ private struct BeautifyPositionPicker: View {
             }
             .frame(width: 3 * cell + 2 * gap)
             .padding(inset)
-            .background(DSColor.Surface.controlFill, in: plate)
+            .background(DSColor.Surface.glassTrack, in: plate)
             .overlay {
                 plate.strokeBorder(DSColor.Border.subtle, lineWidth: DSBorderWidth.hairline)
                     .allowsHitTesting(false)
