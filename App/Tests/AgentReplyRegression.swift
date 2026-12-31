@@ -2861,7 +2861,7 @@ enum AgentReplyRegression {
             view.layoutSubtreeIfNeeded()
             func checkTextWidth(_ node: NSView) {
                 if let text = node as? NSTextView, let container = text.textContainer, let manager = text.layoutManager,
-                   String(describing: type(of: manager)) == "ChatInlineLayoutManager" {
+                   manager is MarkdownLayoutManager {
                     manager.ensureLayout(for: container)
                     precondition(text.bounds.width <= width - 48 + 1, "Paragraph must fit inside the window")
                     precondition(manager.usedRect(for: container).width <= text.bounds.width + 1,
@@ -6206,11 +6206,10 @@ enum AgentReplyRegression {
 
     private static func checkSelectionColors(_ view: NSTextView, scheme: ColorScheme) {
         let fill = view.selectedTextAttributes[.backgroundColor] as! NSColor
-        let ink = view.selectedTextAttributes[.foregroundColor] as! NSColor
-        precondition(fill == NSColor(SolidWindowPalette.actionFill(scheme)))
-        precondition(ink == NSColor(SolidWindowPalette.actionForeground(scheme)))
-        let difference = ink.usingColorSpace(.sRGB)!.redComponent - fill.usingColorSpace(.sRGB)!.redComponent
-        precondition(scheme == .light ? difference > 0.7 : difference < -0.7)
+        precondition(fill == DSColor.Interaction.textSelection(scheme))
+        precondition(view.selectedTextAttributes[.foregroundColor] == nil)
+        let opacity: ClosedRange<CGFloat> = scheme == .light ? 0.16...0.22 : 0.24...0.32
+        precondition(opacity.contains(fill.alphaComponent))
     }
 
     private static func checkSourceBadgeSelection(_ view: ChatSelectableTextView, scheme: ColorScheme) {
@@ -6234,17 +6233,129 @@ enum AgentReplyRegression {
         }
         let original = render(selected: false)
         let selected = render(selected: true)
-        let ink = NSColor(SolidWindowPalette.actionForeground(scheme)).usingColorSpace(.sRGB)!.redComponent
+        let ink = ThemeColor.kText.nsColor(for: scheme).usingColorSpace(.sRGB)!.redComponent
         var inkPixels = 0
         for y in 0..<selected.pixelsHigh {
             for x in 0..<selected.pixelsWide {
                 guard let pixel = selected.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                if pixel.alphaComponent > 0.9 && abs(pixel.redComponent - ink) < 0.15 { inkPixels += 1 }
+                // The source label is drawn with 75% opacity over the translucent selection.
+                if pixel.alphaComponent > 0.7 && abs(pixel.redComponent - ink) < 0.15 { inkPixels += 1 }
             }
         }
-        precondition(inkPixels > 20, "Selected source label and count must use the selection foreground")
+        precondition(inkPixels > 20, "Selected source label and count must retain their original ink")
         precondition(render(selected: false).tiffRepresentation == original.tiffRepresentation,
                      "Clearing the selection must restore the original badge")
+    }
+
+    /// Exercise both TextKit drawing paths without ever ordering a window on screen.
+    private final class SelectionWindow: NSWindow {
+        var simulateKey = false
+        override var isKeyWindow: Bool { simulateKey }
+    }
+
+    private static func selectionPixels(scheme: ColorScheme) {
+        let dark = scheme == .dark
+        let window = SelectionWindow(contentRect: NSRect(x: 100, y: 100, width: 540, height: 320),
+                                     styleMask: .borderless, backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let host = NSHostingView(rootView: VStack {
+            ChatMarkdownView(text: "正文 **Alpha** [链接](https://example.com) 与 `inline`")
+            ChatMarkdownView(text: "用户消息 Bravo")
+            ChatMarkdownView(text: "```swift\nlet value = 123\n```")
+            ComposerTextEditor(height: .constant(30), isFocused: .constant(false), resetRevision: 0,
+                               onTextChanged: { _ in }, pasteAttachment: { _ in false },
+                               pasteLongText: { _ in false }, submit: {}).frame(height: 30)
+        }.environment(\.chatMarkdownInBubble, true).environment(\.colorScheme, scheme))
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let views = descendants(host).compactMap { $0 as? NSTextView }
+        guard let reply = views.first(where: { $0.string.contains("Alpha") }) as? ChatSelectableTextView,
+              let user = views.first(where: { $0.string.contains("Bravo") }),
+              let code = views.first(where: { $0.string.contains("value") }),
+              let composer = views.first(where: { $0 is ComposerTextView }) as? ComposerTextView else {
+            preconditionFailure("Missing selection samples: \(views.map(\.string))")
+        }
+        composer.insertPlainString("输入框 Charlie")
+        func over(_ base: Color, _ tint: Color) -> NSColor {
+            let base = NSColor(base).usingColorSpace(.sRGB)!
+            let overlay = NSColor(tint).usingColorSpace(.sRGB)!
+            func blend(_ channel: KeyPath<NSColor, CGFloat>) -> CGFloat {
+                base[keyPath: channel] * (1 - overlay.alphaComponent) + overlay[keyPath: channel] * overlay.alphaComponent
+            }
+            return NSColor(srgbRed: blend(\.redComponent), green: blend(\.greenComponent), blue: blend(\.blueComponent), alpha: 1)
+        }
+        let canvas = SolidWindowPalette.windowBackground(scheme)
+        let samples = [("reply", reply as NSTextView, over(canvas, DSColor.AI.assistantFill(scheme))),
+                       ("user", user, over(DSColor.AI.userBase(scheme), DSColor.AI.userTint(.purple, scheme))),
+                       ("code", code, NSColor(DSColor.AI.codeFill(scheme))), ("composer", composer, NSColor(canvas))]
+        let linear = (0...255).map { value in
+            let c = CGFloat(value) / 255
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        var pixel = [Int](repeating: 0, count: 4)
+        func sample(_ image: NSBitmapImageRep, _ x: Int, _ y: Int) -> (luminance: CGFloat, blueInk: Bool) {
+            image.getPixel(&pixel, atX: x, y: y)
+            let luma = 0.2126 * linear[pixel[0]] + 0.7152 * linear[pixel[1]] + 0.0722 * linear[pixel[2]]
+            return (luma, pixel[2] - pixel[0] > 90)
+        }
+        for (label, view, base) in samples {
+            checkSelectionColors(view, scheme: scheme)
+            let priorColor = view.backgroundColor
+            let priorDrawing = view.drawsBackground
+            defer { view.backgroundColor = priorColor; view.drawsBackground = priorDrawing }
+            view.drawsBackground = true
+            view.backgroundColor = base
+            window.makeFirstResponder(view)
+            window.simulateKey = true
+            view.layoutManager!.ensureLayout(for: view.textContainer!)
+            func capture() -> NSBitmapImageRep {
+                let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                return bitmap.converting(to: .sRGB, renderingIntent: .relativeColorimetric)!
+            }
+            view.setSelectedRange(NSRange(location: 0, length: 0))
+            let original = capture()
+            view.setSelectedRange(NSRange(location: 0, length: view.textStorage!.length))
+            let selected = capture()
+            let menu = view === reply ? ChatSelectionMenu(textView: reply) : nil
+            if let menu {
+                menu.show()
+                precondition(menu.panel.frame.width > 30 && !menu.panel.isVisible && !menu.panel.canBecomeKey)
+                precondition(capture().tiffRepresentation == selected.tiffRepresentation)
+            }
+            window.simulateKey = false
+            let inactive = capture()
+            precondition(inactive.tiffRepresentation == selected.tiffRepresentation, "\(label) inactive selection changed")
+            menu?.close(clearSelection: false)
+            var fills: [CGFloat] = []
+            var ink: CGFloat = dark ? 0 : 1
+            var unchangedInk = 0
+            var linkPixels = 0
+            let background = sample(original, 0, 0).luminance
+            for y in 0..<selected.pixelsHigh {
+                for x in 0..<selected.pixelsWide {
+                    let before = sample(original, x, y).luminance
+                    let (after, blueInk) = sample(selected, x, y)
+                    if blueInk && abs(before - after) < 0.025 { linkPixels += 1 }
+                    if abs(before - background) < 0.01 && abs(after - before) > 0.02 { fills.append(after) }
+                    if abs(before - background) > 0.4 && abs(before - after) < 0.04 { unchangedInk += 1 }
+                    ink = dark ? max(ink, after) : min(ink, after)
+                }
+            }
+            precondition(fills.count > 100 && unchangedInk > 20, "\(label) fill pixels=\(fills.count) ink=\(unchangedInk)")
+            if view === reply { precondition(linkPixels > 10, "Selected link lost its blue ink") }
+            let fill = fills.sorted()[fills.count / 2]
+            let contrast = (max(fill, ink) + 0.05) / (min(fill, ink) + 0.05)
+            print("\(scheme) \(label) luminance=\(fill) contrast=\(contrast)")
+            precondition(dark ? (0.04...0.16).contains(fill) : (0.52...0.86).contains(fill))
+            precondition(contrast >= 4.5 && (dark ? ink > fill : ink < fill))
+            window.simulateKey = true
+            view.setSelectedRange(NSRange(location: 0, length: 0))
+            precondition(capture().tiffRepresentation == original.tiffRepresentation)
+        }
+        precondition(!window.isVisible && !NSApp.isActive)
     }
 
     private static func turnSelectionRegression(app: AppModel, scheme: ColorScheme) {
@@ -6289,7 +6400,7 @@ enum AgentReplyRegression {
             checkSelectionColors(view, scheme: scheme)
             let index = view.selectedRange().location
             let ink = view.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: nil)
-            precondition(ink as? NSColor == NSColor(SolidWindowPalette.actionForeground(scheme)))
+            precondition(ink == nil, "Cross-block selection must preserve Markdown colors")
         }
         group.beginSelection(in: last, at: end)
         group.extend(to: start)
@@ -6304,6 +6415,7 @@ enum AgentReplyRegression {
         precondition(last.localSelectedContent == "Omega Last" && first.selectedContent.isEmpty)
         precondition(first.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: 6, effectiveRange: nil) == nil)
         checkSourceBadgeSelection(first, scheme: scheme)
+        selectionPixels(scheme: scheme)
         precondition(!window.isVisible)
         print("Turn selection passed: partial drags in both directions, select all, copy scopes and view reuse")
     }
@@ -7150,6 +7262,20 @@ enum AgentReplyRegression {
     static func main() async throws {
         let application = NSApplication.shared
         let offscreen = CommandLine.arguments.contains("--offscreen")
+        if offscreen && CommandLine.arguments.contains("--text-selection") {
+            application.setActivationPolicy(.prohibited)
+            let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let app = try AppModel(root: root)
+            precondition(app.keychain.isIsolated)
+            for scheme in [ColorScheme.light, .dark] {
+                turnSelectionRegression(app: app, scheme: scheme)
+            }
+            precondition(!application.isActive && !application.windows.contains(where: \.isVisible))
+            precondition(Keychain.systemOperationCount == 0)
+            print("PASS selection isActive=\(application.isActive) Keychain.systemOperationCount=\(Keychain.systemOperationCount)")
+            return
+        }
         if CommandLine.arguments.contains("--protocol-tags") {
             application.setActivationPolicy(.prohibited)
             let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

@@ -133,7 +133,7 @@ enum ComposerTextAttributes {
 
 /// Renders unordered Markdown list markers (`-`, `*`, `+`) as crisp bullets aligned with
 /// the 14 pt prose baseline while keeping the underlying text storage pure Markdown.
-private final class ComposerLayoutManager: NSLayoutManager {
+private final class ComposerLayoutManager: TextSelectionLayoutManager {
     var bulletColor: NSColor = .secondaryLabelColor
 
     override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {

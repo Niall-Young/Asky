@@ -661,8 +661,8 @@ enum NotepadRegression {
         for scheme in [originalScheme, originalScheme == .light ? .dark : .light, originalScheme] {
             if editor.editorScheme != scheme { editor.editorScheme = scheme }
             let colors = editor.selectedTextAttributes
-            try require(colors[.backgroundColor] as? NSColor == NSColor(SolidWindowPalette.actionFill(scheme)) &&
-                        colors[.foregroundColor] as? NSColor == NSColor(SolidWindowPalette.actionForeground(scheme)),
+            try require(colors[.backgroundColor] as? NSColor == DSColor.Interaction.textSelection(scheme) &&
+                        colors[.foregroundColor] == nil,
                         "Notepad selection must match AI chat in \(scheme)")
             try require(editor.selectedRange() == selection, "Changing appearance must preserve the selection")
         }

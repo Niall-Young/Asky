@@ -35,19 +35,6 @@ private final class ChatSourceBadgeAttachmentCell: NSTextAttachmentCell {
     override func cellBaselineOffset() -> NSPoint { NSPoint(x: 0, y: -baseline) }
 
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
-        drawBadge(in: cellFrame, selectionInk: nil)
-    }
-
-    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?, characterIndex charIndex: Int,
-                       layoutManager: NSLayoutManager) {
-        // Cached attachments can appear in multiple views with different selections.
-        let view = controlView as? ChatSelectableTextView
-        let ink = view?.selectedRange().contains(charIndex) == true
-            ? view?.selectedTextAttributes[.foregroundColor] as? NSColor : nil
-        drawBadge(in: cellFrame, selectionInk: ink)
-    }
-
-    private func drawBadge(in cellFrame: NSRect, selectionInk: NSColor?) {
         guard let graphics = NSGraphicsContext.current else { return }
         let context = graphics.cgContext
         let deviceUnit = context.convertToDeviceSpace(CGSize(width: 1, height: 1))
@@ -58,10 +45,10 @@ private final class ChatSourceBadgeAttachmentCell: NSTextAttachmentCell {
         let alignedBaseline = round(baseline * scaleY) / scaleY
 
         context.saveGState()
-        (selectionInk?.withAlphaComponent(background.alphaComponent) ?? background).setFill()
+        background.setFill()
         context.addPath(DSRadius.shape(DSRadius.AI.citation).path(in: alignedFrame).cgPath)
         context.fillPath()
-        (selectionInk ?? foreground).setFill()
+        foreground.setFill()
         if graphics.isFlipped {
             context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
             context.textPosition = CGPoint(x: alignedFrame.minX + DSAISizing.citationInset, y: alignedFrame.maxY - alignedBaseline)

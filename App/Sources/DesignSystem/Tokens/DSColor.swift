@@ -2,12 +2,15 @@ import SwiftUI
 
 /// Resolve through the host's appearance, including two schemes inside one window.
 enum DSColor {
+    private static func srgb(_ rgb: UInt32, alpha: CGFloat) -> NSColor {
+        NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
+                blue: CGFloat(rgb & 255) / 255, alpha: alpha)
+    }
+
     private static func pair(_ light: UInt32, _ dark: UInt32, _ day: CGFloat = 1, _ night: CGFloat = 1) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             let dim = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            let rgb = dim ? dark : light
-            return NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
-                           blue: CGFloat(rgb & 255) / 255, alpha: dim ? night : day)
+            return srgb(dim ? dark : light, alpha: dim ? night : day)
         })
     }
 
@@ -86,6 +89,10 @@ enum DSColor {
     enum Interaction {
         static let hover = neutral(0.04, 0.06), pressed = neutral(0.08, 0.10)
         static let selected = Surface.pickerSelection
+        // Resolve explicitly for TextKit, including mixed appearances in one window.
+        static func textSelection(_ scheme: ColorScheme) -> NSColor {
+            scheme == .dark ? srgb(0xa896ff, alpha: 0.26) : srgb(0x6a4fe0, alpha: 0.18)
+        }
         static let controlHoverFill = neutral(0.115, 0.145), controlPressedFill = neutral(0.155, 0.185)
         static let actionHover = controlHoverFill, actionPressed = controlPressedFill
         static let focusRing = Border.focus, disabledOpacity = 0.5

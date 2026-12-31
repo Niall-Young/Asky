@@ -980,8 +980,8 @@ private enum ScreenshotAnnotationRegression {
             host.rootView = inspector.environment(\.colorScheme, scheme)
             host.layoutSubtreeIfNeeded()
             let colors = view.selectedTextAttributes
-            precondition(colors[.backgroundColor] as? NSColor == NSColor(SolidWindowPalette.actionFill(scheme)))
-            precondition(colors[.foregroundColor] as? NSColor == NSColor(SolidWindowPalette.actionForeground(scheme)))
+            precondition(colors[.backgroundColor] as? NSColor == DSColor.Interaction.textSelection(scheme))
+            precondition(colors[.foregroundColor] == nil)
             let paragraph = view.textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
             precondition(paragraph?.minimumLineHeight == 22 && paragraph?.maximumLineHeight == 22)
             precondition(view.font?.pointSize == 14 && view.selectedRange() == NSRange(location: 6, length: 2))
