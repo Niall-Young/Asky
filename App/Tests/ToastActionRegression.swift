@@ -1,6 +1,6 @@
 import AppKit
 import SwiftUI
-import Theme
+import LocalStore
 
 /// Both hosts must route the entire button rectangle, including its padding.
 @MainActor
@@ -15,6 +15,16 @@ enum ToastActionRegression {
         let copy = ClipboardStatusToast(message: L10n.text("复制成功"), kind: .success)
         let host = NSHostingView(rootView: copy.environment(\.colorScheme, scheme))
         checkSingleLine(host.fittingSize, context: "\(context) copy")
+        let long = String(repeating: "Vérifiez les langues installées dans Traduire d’Apple. ", count: 3)
+        for title in [nil, "Réessayer"] {
+            let overlay = ClipboardStatusToast(message: long, kind: .error, actionTitle: title, action: {})
+            let size = SurfacePanel.fittingSize(of: overlay.environment(\.colorScheme, scheme), maxWidth: 260)
+            let panel = ClipboardStatusToast(message: long, kind: .error, inPanel: true, actionTitle: title, action: {})
+            let (fitted, target) = panel.fittedToPanel(maxWidth: 260)
+            precondition(fitted.fittedShape == .expanded && target.height >= 108 && size.height == target.height)
+        }
+        precondition(!SurfaceCompatibility.usesNativeGlassControl(followsLiquidGlassSetting: true,
+            reduceTransparency: true, contrast: .standard))
         for text in [L10n.format("缩放: %d%%", 125), L10n.format("不透明度: %d%%", 80)] {
             let badge = PinStatusLabel(text: text).environment(\.colorScheme, scheme)
             let size = SurfacePanel.fittingSize(of: badge, maxWidth: 460)
@@ -59,11 +69,11 @@ enum ToastActionRegression {
     /// Sample just the button, without the window glass underneath its translucent fill.
     static func checkFill(_ scheme: ColorScheme) async throws {
         let pointer = ToastActionPointer()
-        func button(_ kind: StatusToastKind) -> some View {
-            ToastActionButton(title: L10n.text("查看详情"), kind: kind, action: {}, pointer: pointer)
+        func button() -> some View {
+            ToastActionButton(item: .init(title: L10n.text("查看详情")) {}, pointer: pointer)
                 .frame(width: 76, height: 28).environment(\.colorScheme, scheme)
         }
-        let host = NSHostingView(rootView: button(.neutral))
+        let host = NSHostingView(rootView: button())
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 76, height: 28),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -71,40 +81,79 @@ enum ToastActionRegression {
         window.isOpaque = false
         window.contentView = host
         defer { window.close() }
-        for kind in [StatusToastKind.neutral, .loading, .error, .warning, .success] {
-            host.rootView = button(kind)
-            let tinted = kind != .neutral && kind != .loading
-            let tint = (tinted ? kind.accent : ThemeColor.kText).nsColor(for: scheme)
-            var restingAlpha: CGFloat = 0
-            for hover in [false, true] {
-                pointer.inside = hover
-                try await Task.sleep(for: .milliseconds(180))
-                let image = bitmap(host)
-                let sample = image.colorAt(x: 12, y: 28)!.usingColorSpace(.sRGB)!
-                let metrics = "Capsule fill \(scheme) \(kind) hover=\(hover) sample=\(sample)"
-                // Keep at least 82% of the live backdrop across the fill. The rim can be stronger.
-                for (x, y) in [(40, 3), (12, 28), (40, 52)] {
-                    let pixel = image.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
-                    let alpha = pixel.alphaComponent
-                    precondition((0.025...0.18).contains(alpha), "\(metrics) y=\(y) \(pixel)")
-                }
-                if hover {
-                    precondition(sample.alphaComponent > restingAlpha + 0.01, metrics)
-                } else {
-                    restingAlpha = sample.alphaComponent
-                }
-                let rim = image.colorAt(x: 40, y: 0)!.usingColorSpace(.sRGB)!
-                precondition(rim.alphaComponent > sample.alphaComponent, metrics)
-                // Compare premultiplied channels to tolerate rounding at very low alpha.
-                for pixel in [sample, rim] {
-                    for channel in [\NSColor.redComponent, \.greenComponent, \.blueComponent] {
-                        let delta = abs(pixel[keyPath: channel] - tint[keyPath: channel])
-                        precondition(delta * pixel.alphaComponent < 0.015, "\(metrics) \(pixel)")
-                    }
-                }
-                precondition(image.colorAt(x: 1, y: 1)!.alphaComponent < 0.01, metrics)
-                print(metrics)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        var restingAlpha: CGFloat = 0
+        for hover in [false, true] {
+            pointer.inside = hover
+            try await Task.sleep(for: .milliseconds(180))
+            let image = bitmap(host)
+            let sample = image.colorAt(x: 12, y: 28)!.usingColorSpace(.sRGB)!
+            let metrics = "Toast fill \(scheme) hover=\(hover) sample=\(sample)"
+            for (x, y) in [(40, 3), (12, 28), (40, 52)] {
+                let pixel = image.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                precondition((0.025...0.18).contains(pixel.alphaComponent), metrics)
+                precondition(abs(pixel.redComponent - pixel.greenComponent) < 0.02, metrics)
             }
+            if hover {
+                precondition(sample.alphaComponent > restingAlpha + 0.01, metrics)
+            } else {
+                restingAlpha = sample.alphaComponent
+            }
+            precondition(image.colorAt(x: 40, y: 0)!.alphaComponent > sample.alphaComponent, metrics)
+            precondition(image.colorAt(x: 1, y: 1)!.alphaComponent < 0.01, metrics)
+        }
+    }
+
+    static func checkLocalizedRecovery() throws {
+        let key = "请检查 Apple 翻译的语言包或切换到 AI 模型"
+        let panel = SurfacePanel()
+        defer { panel.remove() }
+        for language in ["zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "es", "pt", "de"] {
+            let message: String
+            let titles: [String]
+            if language == "de" {
+                message = "Prüfe die installierten Sprachpakete für Apple Übersetzen oder wechsle zu einem KI-Modell"
+                titles = ["Erneut versuchen", "Einstellungen öffnen"]
+            } else {
+                let bundle = Bundle(path: Bundle.main.path(forResource: language, ofType: "lproj")!)!
+                message = bundle.localizedString(forKey: key, value: nil, table: "QuickActions")
+                titles = ["重试", "打开设置"].map { bundle.localizedString(forKey: $0, value: nil, table: nil) }
+                if language != "zh-Hans" { precondition(message != key) }
+            }
+            let actions = titles.map { DSFeedback.Action(title: $0) {} }
+            for scheme in [ColorScheme.light, .dark] {
+                panel.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                for width: CGFloat in [210, 380] {
+                    let view = DSFeedback(message: message, actions: actions, surface: .panel)
+                        .environment(\.locale, Locale(identifier: language)).environment(\.colorScheme, scheme)
+                    let size = SurfacePanel.fittingSize(of: view, maxWidth: width)
+                    precondition(size.width <= width && size.height > 40)
+                    panel.setSurface(view, size: size, cornerRadius: DSRadius.xxl)
+                    let root = panel.contentView!
+                    root.layoutSubtreeIfNeeded()
+                    func frames(_ id: String, in view: NSView) -> [CGRect] {
+                        if view.accessibilityIdentifier() == id { return [view.convert(view.bounds, to: nil)] }
+                        return view.subviews.flatMap { frames(id, in: $0) }
+                    }
+                    let buttons = frames("settings-toast-action-frame", in: root)
+                    let text = frames("settings-toast-message-text", in: root).first!
+                    let reference = NSHostingController(rootView: DSLabel(message).dsTextStyle(.feedback)
+                        .fixedSize(horizontal: false, vertical: true))
+                        .sizeThatFits(in: CGSize(width: width - 46, height: 1000))
+                    let context = "\(language) \(scheme) \(size) body=\(text) buttons=\(buttons)"
+                    precondition(abs(reference.height - text.height) < 1 && text.maxX <= width - 9, context)
+                    precondition(buttons.count == 2 && !buttons[0].intersects(buttons[1]), context)
+                    for (button, title) in zip(buttons, titles) {
+                        let ideal = NSHostingView(rootView: DSButton(title: title) {}).fittingSize
+                        precondition(abs(button.width - ideal.width) <= 1 && button.height == 24, context)
+                        precondition(button.minX >= 9 && button.maxX <= width - 9 && button.minY >= 9, context)
+                        precondition(text.minY - button.maxY >= 7, context)
+                    }
+                    precondition(!NSApp.isActive && !panel.isVisible && Keychain.systemOperationCount == 0)
+                    try capture(root, "\(language)-\(scheme)-\(Int(width))")
+                }
+            }
+            print("PASS localized feedback", language)
         }
     }
 
@@ -120,7 +169,6 @@ enum ToastActionRegression {
         }
         let outer = desktop ? root.convert(root.bounds, to: nil) : frame("settings-status-toast-surface")
         let button = frame("settings-toast-action-frame")
-        let label = frame("settings-toast-action-text")
         let body = frame("settings-toast-message-text")
         let right = outer.maxX - button.maxX
         let top = outer.maxY - button.maxY
@@ -129,19 +177,24 @@ enum ToastActionRegression {
         let dy = outer.midY - button.midY
         let metrics = "\(context) outer=\(outer) button=\(button) top/bottom/right=\(top)/\(bottom)/\(right) centers=(\(dx), \(dy))"
         print(metrics)
-        precondition(abs(right - bottom) <= 0.5 && abs(bottom - top) <= 0.5 && abs(dx) <= 0.5 && abs(dy) <= 0.5, metrics)
-        precondition([top, bottom, right].allSatisfy { abs($0 - 6) <= 0.5 } && button.width >= button.height, metrics)
         if multiline {
-            precondition(outer.height > 40 && button.height > 28, metrics)
+            precondition(outer.height > 40 && button.height == 24 && body.height >= 44, metrics)
+            precondition(abs(right - 10) <= 0.5 && abs(bottom - 10) <= 0.5, metrics)
+            precondition(body.minY - button.maxY >= 7.5, metrics)
+            let ideal = NSHostingView(rootView: DSButton(title: title) {}).fittingSize
+            precondition(abs(button.width - ideal.width) <= 1, metrics)
         } else {
+            let label = frame("settings-toast-action-text")
+            precondition(abs(dx) <= 0.5 && abs(dy) <= 0.5, metrics)
+            precondition([top, bottom, right].allSatisfy { abs($0 - 6) <= 0.5 }, metrics)
             checkSingleLine(outer.size, context: context)
             precondition(button.height == 28, metrics)
+            let reference = NSHostingView(rootView: DSLabel(title).dsTextStyle(.feedbackAction).fixedSize()).fittingSize
+            precondition(abs(label.width - reference.width) <= 1 && abs(label.height - reference.height) <= 1
+                         && abs(label.midX - button.midX) <= 0.5 && abs(label.midY - button.midY) <= 0.5
+                         && abs(button.width - label.width - 24) <= 1, "\(metrics) label=\(label) expected=\(reference)")
+            precondition(abs(body.midY - button.midY) <= 0.5 && button.minX - body.maxX >= 9.5, "\(metrics) body=\(body)")
         }
-        let reference = NSHostingView(rootView: Text(title).font(.system(size: 13, weight: .medium)).fixedSize()).fittingSize
-        precondition(abs(label.width - reference.width) <= 1 && abs(label.height - reference.height) <= 1
-                     && abs(label.midX - button.midX) <= 0.5 && abs(label.midY - button.midY) <= 0.5
-                     && abs(button.width - label.width - 24) <= 1, "\(metrics) label=\(label) expected=\(reference)")
-        precondition(abs(body.midY - button.midY) <= 0.5 && button.minX - body.maxX >= 9.5, "\(metrics) body=\(body)")
         let host: NSView
         if desktop {
             host = views.first { $0 is ToastActionHostingView<ClipboardStatusToast> }!

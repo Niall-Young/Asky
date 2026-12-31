@@ -248,8 +248,7 @@ struct QuicklinkEditor: View {
 
     @ViewBuilder private func errorLabel(_ message: String?) -> some View {
         if let message {
-            Text(message).font(.system(size: 12)).foregroundStyle(ThemeColor.kTextNegative)
-                .fixedSize(horizontal: false, vertical: true)
+            DSFeedback(message: message)
         }
     }
 

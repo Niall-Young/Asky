@@ -115,8 +115,7 @@ struct NotepadView: View {
         .overlay(alignment: .top) {
             ZStack(alignment: .top) {
                 if let toast = model.toast {
-                    ClipboardStatusToast(message: toast.message, kind: toast.kind, lineLimit: 2)
-                        .shadow(color: .black.opacity(scheme == .dark ? 0.36 : 0.12), radius: 12, x: 0, y: 4)
+                    ClipboardStatusToast(message: toast.message, kind: toast.kind)
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("notepad-status-toast")
                         .padding(.top, Self.headerInset + 10)

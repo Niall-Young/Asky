@@ -29,14 +29,12 @@ struct UsageSettingsView: View {
                 .overlay(alignment: .top) {
                     DSActivitySlot(busy: snapshot == nil && !failed)
                     if failed {
-                        DSFormCardBlock {
-                            DSCell(title: L10n.text("无法读取使用情况")) {
-                                DSButton(title: L10n.text("重试")) {
-                                    failed = false
-                                    revision += 1
-                                }
+                        DSFeedback(message: L10n.text("无法读取使用情况"), actions: [
+                            .init(title: L10n.text("重试")) {
+                                failed = false
+                                revision += 1
                             }
-                        }
+                        ])
                     }
                 }
             }

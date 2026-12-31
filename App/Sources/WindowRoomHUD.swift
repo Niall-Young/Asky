@@ -119,7 +119,6 @@ final class WindowRoomHUD {
         kind: StatusToastKind = .success,
         duration: Duration? = nil,
         maxWidth: CGFloat = 460,
-        lineLimit: Int? = 2,
         actionTitle: String? = nil,
         action: (() -> Void)? = nil
     ) {
@@ -134,7 +133,7 @@ final class WindowRoomHUD {
 
         clearAction()
         let title = actionTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
-        var view = ClipboardStatusToast(message: trimmed, kind: kind, lineLimit: lineLimit, inPanel: true)
+        var view = ClipboardStatusToast(message: trimmed, kind: kind, inPanel: true)
         if let title, !title.isEmpty, let action {
             let region = ToastActionPointer()
             pointer = region
@@ -191,6 +190,7 @@ final class WindowRoomHUD {
         guard let host = toastHost else { return false }
         let (view, target) = view.fittedToPanel(maxWidth: maxWidth)
         let from = panel.frame
+        let shape = DSRadius.Feedback(height: target.height)
         let animate = panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if animate {
             let transition = CATransition()
@@ -205,7 +205,7 @@ final class WindowRoomHUD {
             let height = (from.height + (target.height - from.height) * progress).rounded()
             panel.setFrame(NSRect(x: (from.midX - width / 2).rounded(), y: from.minY,
                                   width: width, height: height), display: true)
-            WindowSurface.updateCorners(of: surface, radius: min(width, height) / 2, circular: true)
+            WindowSurface.updateCorners(of: surface, radius: shape.radius, circular: shape.circular)
             if panel.isVisible { self?.refreshPointer() }
         }
         if animate {

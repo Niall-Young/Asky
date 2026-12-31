@@ -3,7 +3,7 @@ import Theme
 import Contracts
 
 struct QuickActionBubble: View {
-    private static let previewWidth: CGFloat = 380
+    private static let previewWidth = StatusToastLayout.quickWidth
     static let radius = LauncherLayout.shellCornerRadius
     let runner: QuickActionRunner
     let action: QuickAction
@@ -17,9 +17,9 @@ struct QuickActionBubble: View {
     var matchesActiveAppearance = false
     @Environment(\.colorScheme) private var scheme
 
-    static func fittingSize<V: View>(of content: V, result: String) -> NSSize {
+    static func fittingSize<V: View>(of content: V) -> NSSize {
         // Status bubbles size to their localized message and recovery buttons.
-        SurfacePanel.fittingSize(of: content, maxWidth: result.isEmpty ? WindowMetrics.glassWindowWidth : previewWidth)
+        SurfacePanel.fittingSize(of: content, maxWidth: previewWidth)
     }
 
     static func screen(for anchor: NSRect, in screens: [NSScreen] = NSScreen.screens) -> NSScreen? {
@@ -56,42 +56,38 @@ struct QuickActionBubble: View {
     var body: some View {
         Group {
             if running && result.isEmpty {
-                ChatTypingDots()
-                    .frame(width: 60, height: 40)
+                DSLoadingIndicator(ink: StatusToastKind.loading.accent)
+                    .frame(width: StatusToastLayout.loadingWidth, height: StatusToastLayout.singleLineHeight)
+                    .windowSurfaceBackground(in: DSRadius.Feedback.compact.shape)
             } else if result.isEmpty {
                 status
             } else {
-                preview
+                preview.windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.radius, style: .circular))
             }
         }
         .font(.system(size: 13))
         .foregroundStyle(ThemeColor.kText)
         .environment(\.matchesActiveGlassAppearance, matchesActiveAppearance)
-        .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.radius, style: .circular))
         .accessibilityAction(named: Text(L10n.text(running ? "取消" : "关闭"))) { runner.dismiss() }
     }
 
+    static func corners(size: CGSize, result: String) -> (radius: CGFloat, circular: Bool) {
+        guard result.isEmpty else { return (radius, true) }
+        let shape = DSRadius.Feedback(height: size.height)
+        return (shape.radius, shape.circular)
+    }
+
     private var status: some View {
-        HStack(spacing: 4) {
-            Text(message).fixedSize(horizontal: false, vertical: true)
-                .frame(idealWidth: keyboard.actions.isEmpty ? nil : 218, maxWidth: 218, alignment: .leading)
-            ForEach(keyboard.actions) { command in
-                Button { runner.perform(command) } label: {
-                    Text(L10n.text(command.title))
-                        .fontWeight(.medium)
-                        .padding(.horizontal, 8).frame(height: 28)
-                        .contentShape(Capsule())
-                        .glassHoverFeedback(in: Capsule())
-                }
-                .buttonStyle(.pressScale)
-                .overlay { focusRing(command) }
-                .accessibilityValue(keyboard.preferences.shortcut(command).label)
-            }
+        let actions = keyboard.actions.map { command in
+            DSFeedback.Action(title: L10n.text(command.title),
+                              shortcut: keyboard.preferences.shortcut(command).label,
+                              focused: focused == command) { runner.perform(command) }
         }
-        .frame(minHeight: 28)
-        .padding(.vertical, 6)
-        .padding(.leading, 16)
-        .padding(.trailing, keyboard.actions.isEmpty ? 16 : 8)
+        // The first proposal can still be the 60 pt loading panel. Measure independently
+        // so the runner can resize its existing nonactivating window to the final card.
+        return DSMaxWidthLayout(maxWidth: StatusToastLayout.quickWidth) {
+            DSFeedback(message: message, actions: actions, surface: .panel)
+        }
         .fixedSize()
     }
 
@@ -123,7 +119,7 @@ struct QuickActionBubble: View {
                 }
 
             if !message.isEmpty {
-                Text(message).foregroundStyle(ThemeColor.kTextSubtle)
+                DSFeedback(message: message, kind: .warning)
             }
             if keyboard.actions.contains(.quickCopy) {
                 HStack(spacing: 8) {

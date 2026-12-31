@@ -120,3 +120,32 @@ private struct DSGuide: View {
     }
 }
 #endif
+
+enum StatusToastLayout {
+    static let singleLineHeight: CGFloat = 40
+    static let inset: CGFloat = 6
+    static let horizontalPadding = DSSpacing.lg
+    static let contentHeight = singleLineHeight - 2 * inset
+    static let icon: CGFloat = 18
+    static let gap: CGFloat = 10
+    static let cardInset = DSRadius.xxl - DSRadius.sm
+    static let quickWidth: CGFloat = 380
+    static let loadingWidth: CGFloat = 60
+}
+
+extension DSRadius {
+    enum Feedback {
+        case compact, expanded
+
+        init(height: CGFloat) {
+            self = height <= StatusToastLayout.singleLineHeight ? .compact : .expanded
+        }
+
+        var circular: Bool { self == .compact }
+        var radius: CGFloat { circular ? StatusToastLayout.singleLineHeight / 2 : DSRadius.xxl }
+        var shape: RoundedRectangle {
+            RoundedRectangle(cornerRadius: radius, style: circular ? .circular : .continuous)
+        }
+        static let action = RoundedRectangle(cornerRadius: StatusToastLayout.contentHeight / 2, style: .circular)
+    }
+}

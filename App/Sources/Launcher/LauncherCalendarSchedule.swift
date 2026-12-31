@@ -231,25 +231,25 @@ struct CalendarPageButton: View {
 
     var body: some View {
         if form.hasPage(direction) {
-            pageControl.frame(height: LauncherLayout.sectionHeaderHeight)
+            pageControl.frame(minHeight: LauncherLayout.sectionHeaderHeight)
         }
     }
 
     @ViewBuilder private var pageControl: some View {
         if form.pageRequest?.direction == direction {
             ProgressView().controlSize(.small)
+        } else if let error = form.pageErrors[direction] {
+            DSFeedback(message: error, actions: [
+                .init(title: L10n.text("重试")) { form.requestPage(direction) }
+            ])
+            .disabled(form.pageRequest != nil)
         } else {
             Button { form.requestPage(direction) } label: {
                 HStack(spacing: 10) {
-                    if let error = form.pageErrors[direction] {
-                        Text(error)
-                        Text(L10n.text("重试")).foregroundStyle(ThemeColor.kText)
-                    } else {
-                        Text(direction == .earlier ? L10n.text("加载更早的日程") : L10n.text("加载更晚的日程"))
-                        if let boundary = form.emptyBoundary(direction) {
-                            Text(boundary.formatted(date: .abbreviated, time: .omitted))
-                                .foregroundStyle(ThemeColor.kText)
-                        }
+                    Text(direction == .earlier ? L10n.text("加载更早的日程") : L10n.text("加载更晚的日程"))
+                    if let boundary = form.emptyBoundary(direction) {
+                        Text(boundary.formatted(date: .abbreviated, time: .omitted))
+                            .foregroundStyle(ThemeColor.kText)
                     }
                 }
                 .font(LauncherTypography.sectionHeader)

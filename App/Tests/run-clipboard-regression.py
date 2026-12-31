@@ -8,6 +8,7 @@ import subprocess
 import sys
 import plistlib
 import shutil
+import tempfile
 
 root = Path(__file__).resolve().parents[2]
 derived_data = Path(os.environ.get("ASKY_DERIVED_DATA", str(root / "build/DerivedData")))
@@ -26,6 +27,8 @@ for path in sorted(maps.glob("*.modulemap")):
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
 _, link_args = built_app_link_args(root, derived_data, products, sources, [root / "App/Tests/ClipboardRegression.swift"])
+if jobs := os.environ.get("ASKY_BUILD_JOBS"):
+    command += ["-j", jobs]
 command += link_args
 video_test = "--video-preview" in sys.argv
 binary = root / ("build/clipboard-video-regression" if video_test else "build/clipboard-regression")
@@ -61,4 +64,10 @@ if "--video-preview" in sys.argv:
                     "-i", "testsrc2=size=" + ("360x640" if "--portrait-video" in sys.argv else "640x360") + ":rate=24", "-t", "3", "-c:v", "libx264",
                     "-pix_fmt", "yuv420p", str(fixture)], check=True)
     environment["ASKY_CLIPBOARD_VIDEO_FIXTURE"] = str(fixture)
-subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
+if "--toast-surfaces" in sys.argv:
+    with tempfile.TemporaryDirectory(prefix="asky-clipboard-toast-") as home:
+        environment.update(HOME=home, CFFIXED_USER_HOME=home, ASKY_ISOLATED_CREDENTIALS="1",
+                           TMPDIR=home + "/", XDG_CACHE_HOME=home, SWIFT_BACKTRACE="enable=no")
+        subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True, timeout=90)
+else:
+    subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)

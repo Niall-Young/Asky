@@ -306,11 +306,9 @@ private struct PermissionAuthorizationView: View {
                 .frame(height: model.docked ? PermissionCardLayout.cardHeight : 80)
 
             if let message = model.message {
-                Text(message).font(.system(size: 13)).foregroundStyle(ThemeColor.kTextNegative)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 6)
-                Button(NSLocalizedString("打开系统设置", comment: ""), action: reopenSettings)
-                    .compatibleGlassButtonStyle()
+                DSFeedback(message: message, actions: [
+                    .init(title: L10n.text("打开系统设置"), perform: reopenSettings)
+                ])
             }
         }
         .padding(PermissionCardLayout.inset)

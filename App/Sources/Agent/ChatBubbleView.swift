@@ -415,7 +415,7 @@ struct ChatBubble: View {
                             Color.clear
                                 .frame(width: UserSideActionBar.width, height: UserSideActionBar.height)
                                 .layoutPriority(1)
-                            DSAIMaxWidthLayout(maxWidth: AgentLayout.userBubbleMaxWidth) {
+                            DSMaxWidthLayout(maxWidth: AgentLayout.userBubbleMaxWidth) {
                                 bubble(text: bodyText.isEmpty ? item.text : bodyText)
                                     .background {
                                         TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
@@ -506,7 +506,7 @@ struct ChatBubble: View {
                 : AgentLayout.groupInternalSpacing
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
-                    DSAIMaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
+                    DSMaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
                         ChatReplyView(text: item.text, isStreaming: item.isStreaming,
                             values: hasForm ? Binding(get: { model.formAnswers(item.id) },
                                                       set: { model.setFormAnswers($0, for: item.id) }) : .constant([:]),
@@ -621,7 +621,7 @@ struct ChatBubble: View {
             let contextActions = item.isStreaming ? nil : assistantContextActions
             let surface = ChatCardReplySurface(grouping, structured: !item.isStreaming && ChatCardReplySurface.hasRichBlock(item.text))
             HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
-                DSAIMaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
+                DSMaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
                     ChatMarkdownView(text: AgentReplyProtocol.visible(item.text, streaming: item.isStreaming), isStreaming: item.isStreaming).equatable()
                         .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
                         .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)

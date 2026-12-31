@@ -57,6 +57,13 @@ enum SettingsRegression {
             || CommandLine.arguments.contains("--architecture") || CommandLine.arguments.contains("--toast")
             || CommandLine.arguments.contains("--reopen-anchors")
         application.setActivationPolicy(offscreen ? .prohibited : (preview ? .regular : .accessory))
+        if CommandLine.arguments.contains("--toast") {
+            precondition(!NSApp.isActive && Keychain().isIsolated)
+            _ = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                                       object: NSApp, queue: .main) { _ in
+                preconditionFailure("Offscreen feedback test activated the application")
+            }
+        }
         Task { @MainActor in
             do {
                 if appsAndWindows {
@@ -159,11 +166,12 @@ enum SettingsRegression {
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--toast") {
-                    precondition(Keychain().isIsolated)
+                    precondition(!NSApp.isActive && Keychain().isIsolated)
+                    try ToastActionRegression.checkLocalizedRecovery()
                     try await assertSettingsToasts()
                     try await assertDesktopToastAction()
-                    precondition(Keychain.systemOperationCount == 0)
-                    print("Settings toast regression passed, system credential operations = 0")
+                    precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+                    print("Settings toast regression passed, isActive=false, system credential operations = 0")
                     exit(0)
                 }
                 let root = FileManager.default.temporaryDirectory.appending(path: "Asky-settings-\(UUID())")
@@ -5843,13 +5851,12 @@ enum SettingsRegression {
         let loading = ClipboardStatusToast(message: L10n.text("安装插件"), kind: .loading, inPanel: true)
         let start = loading.fittedToPanel(maxWidth: 460).1
         for actionTitle in [nil, title] {
-            let result = ClipboardStatusToast(message: message, kind: .error, lineLimit: 2, inPanel: true,
+            let result = ClipboardStatusToast(message: message, kind: .error, inPanel: true,
                                               actionTitle: actionTitle, action: {})
             let (fitted, target) = result.fittedToPanel(maxWidth: 460)
-            precondition(fitted.lineLimit == 1 && start.height == target.height)
+            precondition(fitted.fittedShape == .compact && start.height == target.height)
             let host = NSHostingController(rootView: fitted)
             for width in stride(from: start.width, through: target.width, by: 1) {
-                // The button expands to the height proposed by the panel, including for wrapped errors.
                 let size = host.sizeThatFits(in: CGSize(width: width, height: start.height))
                 precondition(size.height == start.height && size.height == 40, "HUD reflow at width \(width): \(size)")
             }
@@ -5912,7 +5919,7 @@ enum SettingsRegression {
                 precondition(views.contains { ($0 as? NSVisualEffectView)?.blendingMode == .behindWindow })
             }
             let area = ToastActionRegression.check(surface, title: title, context: "multiline glass=\(glass)", desktop: true, multiline: true)
-            precondition(area.height > 28)
+            precondition(area.height == 24 && surface.layer?.cornerCurve == .continuous)
             hud.updateActionPointer(at: CGPoint(x: area.midX, y: area.midY))
             if glass {
                 action()

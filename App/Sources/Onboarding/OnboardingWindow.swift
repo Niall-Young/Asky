@@ -317,7 +317,7 @@ struct OnboardingView: View {
                 OnboardingShortcutRecorder(app: app)
                 VStack(spacing: 4) {
                     if !status.isEmpty, status != L10n.text("已注册") {
-                        Text(status).foregroundStyle(ThemeColor.kTextNegative)
+                        DSFeedback(message: status)
                     }
                     Text(L10n.text("如要使用 ⌘ Space，请先在系统设置中停用 Spotlight 快捷键", table: .onboarding))
                         .foregroundStyle(SolidWindowPalette.onboardingDetail(scheme, contrast: contrast))

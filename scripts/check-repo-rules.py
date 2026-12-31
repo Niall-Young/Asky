@@ -3375,11 +3375,13 @@ def check_toast_actions(root: Path) -> list[str]:
     """E43: keep single-line status capsules on the shared layout and actions free of underlines."""
     errors = []
     layouts = {
-        'ClipboardStatusToast.swift': (
+        'DesignSystem/Tokens/DSMetrics.swift': (
             r'\bsingleLineHeight\s*:\s*CGFloat\s*=\s*40\s*$',
             r'\binset\s*:\s*CGFloat\s*=\s*6\s*$',
+        ),
+        'DesignSystem/Components/DSFeedback.swift': (
             r'\.statusToastLayout\s*\(\s*hasAction:\s*hasAction\s*\)',
-            r'\.frame\s*\(\s*minHeight:\s*StatusToastLayout\.contentHeight\s*,',
+            r'\.frame\s*\(\s*height:\s*StatusToastLayout\.contentHeight\s*\)',
         ),
         'Screenshot/ScreenshotPinWindow.swift': (r'\.statusToastLayout\s*\(\s*\)',),
     }
@@ -3688,6 +3690,36 @@ def _ds_small_text(code: str):
                 yield start + match.start('size')
 
 
+_FEEDBACK_TYPE = re.compile(
+    r'\b(?:struct|class|extension)\s+(\w*(?:Toast|ErrorBanner|ErrorBar|ErrorBubble|ErrorHUD|ErrorOverlay|ErrorPill)\w*'
+    r'|DSFeedback|QuickActionBubble|QuickActionRunner|WindowRoomHUD)\b[^{]*\{'
+)
+
+
+def _feedback_violations(source: str):
+    """Check status views and Quick Action recovery only, leaving result toolbar icons alone."""
+    code = _swift_code(source)
+    literals = _swift_strip_comments(source)
+    for view, body, start in _find_type_body(code, _FEEDBACK_TYPE):
+        if view[1] == 'QuickActionBubble':
+            if not re.search(r'\bDSFeedback\s*\(', body):
+                yield start, 'Render Quick Action recovery through DSFeedback.'
+            for _, status, offset in _find_type_body(body, re.compile(r'\bvar\s+(?:body|status)\s*:\s*some\s+View\s*\{')):
+                yield from _feedback_style_violations(status, literals, start + offset)
+        else:
+            yield from _feedback_style_violations(body, literals, start)
+
+
+def _feedback_style_violations(code: str, literals: str, start: int):
+    for match in re.finditer(r'\bCapsule\s*\(|\.\s*capsule\b|\bDSRadius\s*\.\s*pill\b'
+                             r'|\.\s*underline\s*\(|\bLink\s*\(|\bcircular\s*:\s*true\b'
+                             r'|\b(?:radius|cornerRadius)\s*[:=]\s*'
+                             r'(?:min\s*\([^)]*\)|[\w.]*[Hh]eight)\s*/\s*2\b', code):
+        yield start + match.start(), 'Use DSFeedback for recovery and reserve round ends for compact feedback.'
+    for match in re.finditer(r'[·•]', literals[start:start + len(code)]):
+        yield start + match.start(), 'Use individual feedback actions instead of dot-separated labels.'
+
+
 def check_design_system_tokens(root: Path) -> list[str]:
     """E46: Keep raw styling in Tokens and avoid trapping projections throughout DesignSystem."""
     errors = []
@@ -3695,6 +3727,11 @@ def check_design_system_tokens(root: Path) -> list[str]:
         r'\bBinding\s*(?:<[^(){};]+>\s*)?(?:\.\s*init\s*)?\(\s*'
         r'(?:\$|(?:\w+\s*\.\s*)*\$?\w+\s*\))'
     )
+    for path in sorted((root / 'App/Sources').rglob('*.swift')):
+        source = path.read_text(encoding='utf-8')
+        if _FEEDBACK_TYPE.search(source):
+            for offset, issue in _feedback_violations(source):
+                errors.append(_runtime_error(path.relative_to(root), source, offset, '[E46] ' + issue))
     shared_chrome = ('Settings/Chrome', 'Settings/Components')
     for scope in ('DesignSystem', *shared_chrome, *_DESIGN_SYSTEM_V2_PATHS):
         target = root / 'App/Sources' / scope
@@ -3752,7 +3789,8 @@ def check_design_system_tokens(root: Path) -> list[str]:
 # Keep partial rule fixtures independent by doing this only at the repository entry point.
 _RULE_TARGETS = {
     'E46': ' '.join('App/Sources/' + path for path in (*_DESIGN_SYSTEM_PATHS, *_DESIGN_SYSTEM_V2_PATHS,
-                                                       'DesignSystem/Tokens')),
+                                                       'DesignSystem/Tokens', 'QuickActions/QuickActionBubble.swift',
+                                                       'DesignSystem/Components/DSFeedback.swift')),
     'E45': ('App/Sources/DesignSystem/Blocks/DSSettingsDialogTemplate.swift App/Sources/NativeGlassBackground.swift App/Sources/Settings/Components/SettingsDialog.swift '
             'App/Sources/Settings App/Sources/Settings/Components/SettingsMetrics.swift '
             'App/Sources/Settings/Components/SettingsControls.swift App/Sources/Onboarding/OnboardingWindow.swift'),

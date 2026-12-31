@@ -68,6 +68,22 @@ struct DSComponentGallery: View {
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled { busy = false }
         }
+        DSFormCardBlock(heading: "Feedback") {
+            VStack(spacing: DSSpacing.md) {
+                DSFeedback(message: L10n.text("安装插件"), kind: .loading, surface: .overlay)
+                DSFeedback(message: L10n.text("未读取到选中文本", table: .quickActions), kind: .neutral, surface: .overlay)
+                DSFeedback(message: L10n.text("复制成功"), kind: .success, surface: .overlay)
+                DSFeedback(message: L10n.text("需要辅助功能权限"), kind: .warning,
+                           actions: [.init(title: L10n.text("去授权")) {}], surface: .overlay)
+                DSFeedback(message: L10n.text("请检查 Apple 翻译的语言包或切换到 AI 模型", table: .quickActions),
+                           actions: [.init(title: L10n.text("重试")) {}, .init(title: L10n.text("打开设置")) {}],
+                           surface: .overlay)
+                    .frame(maxWidth: StatusToastLayout.quickWidth)
+                DSFeedback(message: L10n.text("图片加载失败"), actions: [.init(title: L10n.text("重试")) {}])
+            }
+            .frame(maxWidth: .infinity)
+            .padding(DSSpacing.lg)
+        }
         fields
         DSFormCardBlock(heading: "Values") {
             DSCell(title: "Slider") {

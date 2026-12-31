@@ -16,6 +16,13 @@ enum ClipboardRegression {
         let defaultRun = CommandLine.arguments.count == 1
         let offscreen = defaultRun || ["--pagination", "--toast-surfaces", "--read-gate", "--lifecycle-offscreen"].contains(where: CommandLine.arguments.contains)
         application.setActivationPolicy(offscreen ? .prohibited : .accessory)
+        if CommandLine.arguments.contains("--toast-surfaces") {
+            precondition(!NSApp.isActive && Keychain().isIsolated)
+            _ = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                                       object: NSApp, queue: .main) { _ in
+                preconditionFailure("Offscreen feedback test activated the application")
+            }
+        }
         if let index = CommandLine.arguments.firstIndex(of: "--paste-receiver") {
             startPasteReceiver(at: URL(filePath: CommandLine.arguments[index + 1]))
             application.run()
@@ -68,7 +75,10 @@ enum ClipboardRegression {
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--toast-surfaces") {
+                    precondition(Keychain().isIsolated && !NSApp.isActive)
                     try await verifyToastSurfaces()
+                    precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+                    print("Toast surfaces isActive=false, system Keychain operations=0")
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--reveal-in-finder") {
@@ -1685,10 +1695,10 @@ enum ClipboardRegression {
     private static func verifyToastSurfaces() async throws {
         for language in ["zh-Hans", "zh-Hant"] {
             let locale = Locale(identifier: language)
-            precondition(ClipboardStatusToast.displayMessage("第一句。第二句。\n", locale: locale) == "第一句。第二句")
-            precondition(ClipboardStatusToast.displayMessage("正在加载…", locale: locale) == "正在加载…")
+            precondition(DSFeedback.displayMessage("第一句。第二句。\n", locale: locale) == "第一句。第二句")
+            precondition(DSFeedback.displayMessage("正在加载…", locale: locale) == "正在加载…")
         }
-        precondition(ClipboardStatusToast.displayMessage("エラー。", locale: Locale(identifier: "ja")) == "エラー。")
+        precondition(DSFeedback.displayMessage("エラー。", locale: Locale(identifier: "ja")) == "エラー。")
 
         let panel = SurfacePanel()
         let samples: [(StatusToastKind, String, String?)] = [
@@ -1701,7 +1711,6 @@ enum ClipboardRegression {
         ]
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             panel.appearance = NSAppearance(named: appearance)
-            var singleLineIconY: CGFloat?
             for (kind, message, symbol) in samples {
                 precondition(kind.symbol == symbol)
                 let size = panel.setToast(StatusToast(message: message, kind: kind), maxWidth: 672)
@@ -1717,9 +1726,9 @@ enum ClipboardRegression {
                              "standalone toast panel must retain key appearance across resignKeyAppearance")
                 precondition(panel.frame.size == size, "hosting must preserve the measured surface size")
                 let multiline = message.contains("\n")
-                precondition(multiline ? size.height > 48 : size.height == 48)
-                precondition(host.layer?.cornerRadius == size.height / 2 && host.layer?.cornerCurve == .circular,
-                             "the toast panel must match the capsule at every height")
+                precondition(multiline ? size.height > 40 : size.height == 40)
+                precondition(host.layer?.cornerRadius == (multiline ? 16 : 20))
+                precondition(host.layer?.cornerCurve == (multiline ? .continuous : .circular))
                 if #available(macOS 26, *), WindowSurface.usesNativeGlass {
                     precondition(host is GlassSurfaceView, "standalone toast must use panel glass")
                     var specularRimOpacity: Float = -1
@@ -1748,9 +1757,9 @@ enum ClipboardRegression {
                 precondition(bitmap.colorAt(x: 0, y: 0)!.alphaComponent < 0.1,
                              "toast corner must remain transparent rather than overflow as a rectangle")
                 if kind == .error {
-                    // Measure the filled red circle independently of the faint glow behind it.
+                    // Only the small status glyph uses semantic error ink.
                     let scale = CGFloat(bitmap.pixelsWide) / size.width
-                    let x = Int(31 * scale) // 22 pt leading inset + half the 18 pt icon
+                    let x = Int((multiline ? 19 : 25) * scale)
                     let redRows = (0..<bitmap.pixelsHigh).filter { y in
                         guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
                         return c.alphaComponent > 0.8 && c.redComponent - c.greenComponent > 0.25
@@ -1759,11 +1768,7 @@ enum ClipboardRegression {
                         preconditionFailure("missing red error icon")
                     }
                     let center = CGFloat(top + bottom) / (2 * scale)
-                    if multiline {
-                        precondition(abs(center - singleLineIconY!) <= 1, "icon must stay centered on the first line")
-                    } else {
-                        singleLineIconY = center
-                    }
+                    precondition(abs(center - (multiline ? 21 : 20)) <= 1, "icon must stay centered on the first line")
                 }
                 let variant = multiline ? "multiline" : String(describing: kind)
                 try bitmap.representation(using: .png, properties: [:])!.write(

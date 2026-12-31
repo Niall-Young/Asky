@@ -20,12 +20,15 @@ enum DSTypography {
     }
 
     enum Token: String, CaseIterable {
+        case feedback, feedbackAction
         case metricValue, heroTitle, pageTitle, dialogTitle, sectionHeader, cardTitle, body, cellTitle
         case subheadline, cellSubtitle, compactRow, control, button, tag, caption, kbd, monoCode
 
         var fontSize: CGFloat {
             switch self {
             case .metricValue: 42
+            case .feedback: 14
+            case .feedbackAction: 13
             case .dialogTitle: 16
             case .heroTitle, .pageTitle: 20
             case .cardTitle, .body, .cellTitle, .compactRow, .control, .button: 14
@@ -37,6 +40,7 @@ enum DSTypography {
             switch self {
             case .metricValue: DINish.bold(fontSize)
             case .heroTitle, .pageTitle: .systemFont(ofSize: fontSize, weight: .semibold)
+            case .feedbackAction: .systemFont(ofSize: fontSize, weight: .medium)
             case .monoCode: .monospacedSystemFont(ofSize: fontSize, weight: .regular)
             default: .systemFont(ofSize: fontSize, weight: .regular)
             }

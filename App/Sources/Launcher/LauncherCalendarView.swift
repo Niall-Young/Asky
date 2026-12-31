@@ -97,10 +97,7 @@ struct LauncherCalendarView: View {
     }
 
     private var retryButton: some View {
-        Button { retry += 1 } label: {
-            LauncherActionLabel(title: "重试", shortcut: nil, tableName: "Localizable")
-        }
-        .buttonStyle(LauncherActionButtonStyle())
+        DSButton(title: L10n.text("重试")) { retry += 1 }
     }
 }
 
@@ -143,7 +140,7 @@ struct LauncherCalendarBrowser<Retry: View>: View {
                     ProgressView().controlSize(.small)
                 } else if let error = form.loadError {
                     VStack(spacing: 12) {
-                        Text(error)
+                        DSFeedback(message: error)
                         retryButton
                     }
                 } else if form.events.isEmpty {

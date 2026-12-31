@@ -208,10 +208,10 @@ class NeutralActionMenuTests(unittest.TestCase):
 class SettingsCellFeedbackTests(unittest.TestCase):
     def test_status_toasts_share_height_and_action_inset(self):
         changes = [
-            ('ClipboardStatusToast.swift', 'singleLineHeight: CGFloat = 40', 'singleLineHeight: CGFloat = 48'),
-            ('ClipboardStatusToast.swift', 'inset: CGFloat = 6', 'inset: CGFloat = 5'),
-            ('ClipboardStatusToast.swift', '.statusToastLayout(hasAction: hasAction)', '.padding(.vertical, 15)'),
-            ('ClipboardStatusToast.swift', 'StatusToastLayout.contentHeight, maxHeight:', '28, maxHeight:'),
+            ('DesignSystem/Tokens/DSMetrics.swift', 'singleLineHeight: CGFloat = 40', 'singleLineHeight: CGFloat = 48'),
+            ('DesignSystem/Tokens/DSMetrics.swift', 'inset: CGFloat = 6', 'inset: CGFloat = 5'),
+            ('DesignSystem/Components/DSFeedback.swift', '.statusToastLayout(hasAction: hasAction)', '.padding(.vertical, 15)'),
+            ('DesignSystem/Components/DSFeedback.swift', '.frame(height: StatusToastLayout.contentHeight)', '.frame(height: 28)'),
             ('Screenshot/ScreenshotPinWindow.swift', '.statusToastLayout()', '.padding(.vertical, 6)'),
         ]
         for name, before, after in changes:
@@ -1891,8 +1891,9 @@ class SwiftSafetyTests(unittest.TestCase):
             source = SCRIPTS_DIR.parent / 'App/Sources'
             for name in ('SurfaceWindow.swift', 'ClipboardStatusToast.swift'):
                 (app / name).write_text((source / name).read_text(encoding='utf-8'), encoding='utf-8')
+            toast = app / 'DSFeedback.swift'
+            toast.write_text((source / 'DesignSystem/Components/DSFeedback.swift').read_text(encoding='utf-8'))
             self.assertEqual(rules.check_glass_surface_fallback_invariants(root), [])
-            toast = app / 'ClipboardStatusToast.swift'
             toast.write_text(toast.read_text(encoding='utf-8').replace('.windowSurfaceBackground(', '.background('),
                              encoding='utf-8')
             errors = rules.check_glass_surface_fallback_invariants(root)
