@@ -4,6 +4,54 @@ import QuartzCore
 import SwiftUI
 import Theme
 
+/// The AI and Notes workspaces share a circular AppKit mask and matching SwiftUI rim.
+/// A continuous curve has a different silhouette even at the same nominal radius.
+enum FrostedWindowChrome {
+    static let radius = DSRadius.window
+    static let shape = RoundedRectangle(cornerRadius: radius, style: .circular)
+    static let inset = DSAISizing.chromeInset
+    static let controlSize = DSAISizing.headerControl
+    static let actionWidth = DSAISizing.headerAction
+    static let iconSize: CGFloat = 20
+    static let menuShape = RoundedRectangle(cornerRadius: controlSize / 2, style: .continuous)
+
+    @MainActor
+    static func makeSurface<Content: View>(_ host: NSHostingView<Content>, size: NSSize) -> NSView {
+        host.sizingOptions = []
+        host.frame = NSRect(origin: .zero, size: size)
+        return WindowSurface.frostedContentView(host, cornerRadius: radius, circular: true)
+    }
+
+    @MainActor
+    static func install<Content: View>(_ host: NSHostingView<Content>, in window: NSWindow) {
+        let surface = makeSurface(host, size: window.contentLayoutRect.size)
+        window.contentView = surface
+        // Only after attachment can updateCorners clip the containing AppKit frame too.
+        updateCorners(of: surface)
+    }
+
+    @MainActor
+    static func makeAction(target: AnyObject, action: Selector, width: CGFloat = actionWidth) -> GlassPointerButton {
+        let button = GlassPointerButton(title: "", target: target, action: action)
+        button.setButtonType(.momentaryPushIn)
+        button.bezelStyle = .accessoryBarAction
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.imageScaling = .scaleNone
+        button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: width),
+            button.heightAnchor.constraint(equalToConstant: controlSize)
+        ])
+        return button
+    }
+
+    @MainActor
+    static func updateCorners(of surface: NSView) {
+        WindowSurface.updateCorners(of: surface, radius: radius, circular: true)
+    }
+}
+
 /// Surface geometry and active-tint settings preserved when a window swaps
 /// between native Liquid Glass and the legacy material container at runtime.
 struct WindowSurfaceConfiguration {

@@ -168,7 +168,7 @@ final class NotepadBlockControls {
                 options: custom ? [(label, label)] + Self.options : Self.options,
                 searchable: true,
                 triggerSize: .compact,
-                menuRows: .compact,
+                menuRows: AgentMenuLayout.rows,
                 onOpenChanged: { open in
                     guard !open, let editor, let window = editor.window, window.isKeyWindow,
                           window.firstResponder == nil || window.firstResponder === window else { return }
@@ -184,7 +184,7 @@ final class NotepadBlockControls {
         var invoke: ((Button) -> Void)?
         private let iconLayer = CALayer()
         private(set) var symbol = "copy"
-        private let symbolSize: CGFloat = 14
+        private let symbolSize = DSSizing.glyph
         private var hovered = false
         private var trackingClick = false
         private var scheme: ColorScheme = .light
@@ -207,7 +207,8 @@ final class NotepadBlockControls {
             target = self
             action = #selector(run)
             wantsLayer = true
-            layer?.cornerRadius = 6
+            layer?.cornerCurve = .continuous
+            layer?.cornerRadius = DSRadius.sm
 
             iconLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
             iconLayer.contentsGravity = .resizeAspect
@@ -295,12 +296,19 @@ final class NotepadBlockControls {
         }
 
         private func applyColors() {
-            layer?.backgroundColor = hovered ? ThemeColor.kInteractionHover.nsColor(for: scheme).cgColor : nil
+            layer?.backgroundColor = hovered ? resolvedColor(DSColor.Interaction.hover).cgColor : nil
             renderIcon()
         }
 
+        // Layer contents are cached, so resolve dynamic colors before comparing tints.
+        private func resolvedColor(_ color: Color) -> NSColor {
+            var environment = EnvironmentValues()
+            environment.colorScheme = scheme
+            return NSColor(cgColor: color.resolve(in: environment).cgColor) ?? NSColor(color)
+        }
+
         private func renderIcon(force: Bool = false) {
-            let tint = ((hovered || isShowingCopied) ? ThemeColor.kIcon : ThemeColor("iconSubtlest")).nsColor(for: scheme)
+            let tint = resolvedColor(hovered || isShowingCopied ? DSColor.Icon.primary : DSColor.Icon.tertiary)
             if !force, lastRenderedSymbol == symbol, lastRenderedTint == tint {
                 return
             }

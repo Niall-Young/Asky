@@ -25,7 +25,7 @@ struct AgentView: View {
         model.runtime?.agentAvatar ?? .init(rawValue: AgentAvatar.defaultPreset.rawValue, custom: nil)
     }
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular) }
+    private var shape: RoundedRectangle { FrostedWindowChrome.shape }
     private var navigationAnimation: Animation { .easeInOut(duration: reduceMotion ? 0.15 : 0.24) }
     private var conversationTransition: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8))
@@ -96,6 +96,7 @@ struct AgentView: View {
         }
         .overlay(alignment: .topLeading) {
             AgentHeaderMenu(items: headerMenuItems)
+                .measureWindowChrome("ai-menu")
                 .padding(.leading, AgentLayout.headerControlInset)
                 .padding(.top, AgentLayout.headerControlInset)
         }
@@ -243,6 +244,7 @@ struct AgentView: View {
                 })
                 .fixedSize()
                 .modifier(GlassToolbarCapsule(hoveredIndex: toolbarHovered, itemCount: 2))
+                .measureWindowChrome("ai-actions")
         }
         .padding(.horizontal, AgentLayout.headerControlInset)
         .padding(.top, AgentLayout.headerControlInset)

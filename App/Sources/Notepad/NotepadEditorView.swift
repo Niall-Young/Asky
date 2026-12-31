@@ -50,15 +50,15 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
             if oldValue != placeholderColor { needsDisplay = true }
         }
     }
-    var editorTextColor: NSColor { ThemeColor.kText.nsColor(for: editorScheme) }
+    var editorTextColor: NSColor { NSColor(DSColor.Text.primary) }
 
-    static let typography = MarkdownTextStyle(fontSize: 14)
-    static let editorFont = NSFont.systemFont(ofSize: typography.fontSize, weight: .regular)
-    static let verticalInset: CGFloat = 14
-    static let maxContentWidth: CGFloat = 680
+    static let typography = MarkdownTextStyle(fontSize: DSTypography.Token.body.fontSize)
+    static let editorFont = DSTypography.Token.body.font
+    static let verticalInset = DSSpacing.sm
+    static let maxContentWidth = DSSizing.readingWidth
 
     static func horizontalInset(for viewportWidth: CGFloat, lineFragmentPadding: CGFloat) -> CGFloat {
-        let margin = max(NotepadLayout.headerControlInset, floor((viewportWidth - maxContentWidth) / 2))
+        let margin = max(NotepadLayout.readingInset, floor((viewportWidth - maxContentWidth) / 2))
         return max(0, margin - lineFragmentPadding)
     }
 
@@ -75,7 +75,7 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
     }
 
     func baseAttributes() -> [NSAttributedString.Key: Any] {
-        let paragraph = Self.typography.paragraph()
+        let paragraph = NotepadMarkdown.paragraph()
         paragraph.paragraphSpacing = NotepadMarkdown.bodyParagraphSpacing
         return [
             .font: Self.editorFont,
@@ -140,6 +140,10 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
     /// distinguishing intentional continuation (e.g. Return inside quote/list) from AppKit's
     /// automatic `typingAttributes` copy of `storage.length - 1` on caret navigation.
     var explicitPendingBlock: NotepadBlockStyle?
+
+    // Some text clients deliver a newline and its inferred marker in separate
+    // callbacks. Only match the exact successor in the same Return transaction.
+    private var headingContinuation: (location: Int, marker: String)?
 
     /// Canonical Markdown serialized from the live semantic document.
     var markdownString: String {
@@ -358,6 +362,7 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         pendingIMEBlock = nil
         pendingIMEInlineAttributes = nil
         explicitPendingBlock = nil
+        headingContinuation = nil
         documentID = UUID()
         undoManager?.removeAllActions()
         let parsed = NotepadDocumentCodec.deserialize(
@@ -522,7 +527,12 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
 
     func toggleTask(at point: NSPoint, modifiers: NSEvent.ModifierFlags = []) -> Bool {
         guard let lineStart = taskLocation(at: point, modifiers: modifiers),
-              let storage = textStorage, lineStart < storage.length else { return false }
+              let storage = textStorage else { return false }
+        if lineStart == storage.length {
+            guard let pending = explicitPendingBlock, case .task = pending.kind else { return false }
+            applyPendingBlockStyle(pending.toggledTask())
+            return true
+        }
         let lineRange = (storage.string as NSString).lineRange(for: NSRange(location: lineStart, length: 0))
         let style = markdown.blockStyle(at: lineStart, in: storage)
         guard case .task = style.kind else { return false }
@@ -599,26 +609,27 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
     // MARK: - Placeholder & Live Empty-Line Marker Rendering
 
     override func draw(_ dirtyRect: NSRect) {
+        if let layout = layoutManager as? NotepadLayoutManager, let textContainer {
+            layout.drawExtendedBackgrounds(in: dirtyRect, at: textContainerOrigin, container: textContainer)
+        }
         drawPendingEmptyLineDecoration()
         super.draw(dirtyRect)
         guard (textStorage?.length ?? 0) == 0,
               !hasMarkedText(),
               !placeholderText.isEmpty,
               let textContainer else { return }
-        let pendingBlock = typingAttributes[.notepadBlock] as? NotepadBlockStyle
-        let indent = (pendingBlock != nil && pendingBlock != .body)
-            ? ((typingAttributes[.paragraphStyle] as? NSParagraphStyle)?.firstLineHeadIndent ?? 0)
-            : 0
+        // A live block already has its own marker/header and caret.
+        guard explicitPendingBlock == nil || explicitPendingBlock == .body else { return }
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let drawFont = (typingAttributes[.font] as? NSFont) ?? Self.editorFont
         let origin = textContainerOrigin
         let padding = textContainer.lineFragmentPadding
-        let rect = NSRect(x: origin.x + padding + indent, y: origin.y,
-                          width: max(0, bounds.width - origin.x * 2 - padding * 2 - indent),
+        let rect = NSRect(x: origin.x + padding, y: origin.y,
+                          width: max(0, bounds.width - origin.x * 2 - padding * 2),
                           height: max(24, bounds.height - origin.y * 2))
         SafeCoreTextDrawing.drawWrappedText(
             placeholderText, in: ctx, rect: rect, font: drawFont,
-            color: placeholderColor.cgColor, paragraphStyle: Self.typography.paragraph(), flipped: true
+            color: placeholderColor.cgColor, paragraphStyle: NotepadMarkdown.paragraph(), flipped: true
         )
     }
 
@@ -661,49 +672,19 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         case let .ordered(level, number):
             let x = origin.x + container.lineFragmentPadding + CGFloat(level) * 18
             SafeCoreTextDrawing.drawLine("\(number).", in: ctx, atBaseline: CGPoint(x: x, y: lineRect.minY + baselineOffset),
-                                         font: font, color: editorTextColor.cgColor, flipped: true)
-        case let .task(level, checked):
-            if let mark = markdown.taskMarkImage(checked: checked, editor: self) {
-                let capHeight = NSFont.systemFont(ofSize: mark.size.height).capHeight
-                let x = round(origin.x + container.lineFragmentPadding + CGFloat(level) * 18)
-                let y = round(lineRect.minY + baselineOffset - (capHeight + mark.size.height) / 2)
-                mark.draw(in: NSRect(x: x, y: y, width: mark.size.width, height: mark.size.height),
+                                         font: NotepadLayoutManager.numberFont, color: editorTextColor.cgColor, flipped: true)
+        case .task:
+            if let mark = layout.trailingTaskMark,
+               let rect = layout.taskRect(at: storage.length, image: mark, in: container) {
+                mark.draw(in: rect.offsetBy(dx: origin.x, dy: origin.y),
                           from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             }
         case let .quote(depth):
-            // If immediately continuing an existing quote paragraph, NotepadLayoutManager already
-            // extended both the gradient background and vertical bar seamlessly across `extraLineFragmentRect`.
-            // Only draw a standalone bar + gradient when starting fresh.
-            let prevMatches: Bool = {
-                guard storage.length > 0 else { return false }
-                let prevStyle = markdown.blockStyle(at: storage.length - 1, in: storage)
-                return prevStyle.quoteDepth == depth
-            }()
-            if !prevMatches {
-                let padding = container.lineFragmentPadding
-                let barHalf = MarkdownTextStyle.quoteWidth / 2
-                let baseline = lineRect.minY + baselineOffset
-                let top = lineRect.minY - NotepadMarkdown.quoteVerticalPadding
-                let bottom = baseline - font.descender + NotepadMarkdown.quoteVerticalPadding
-                let bgRect = NSRect(
-                    x: origin.x + padding + barHalf,
-                    y: top,
-                    width: max(0, container.containerSize.width - 2 * padding - barHalf),
-                    height: max(12, bottom - top)
-                )
-                if let gradient = NotepadMarkdown.quoteGradient(for: editorScheme) {
-                    ctx.saveGState()
-                    NotepadLayoutManager.rightRoundedPath(in: bgRect, radius: 6).addClip()
-                    gradient.draw(in: bgRect, angle: 0)
-                    ctx.restoreGState()
-                }
-                let step = MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap
-                NotepadMarkdown.quoteBarColor(for: editorScheme).setFill()
-                for level in 0..<max(1, depth) {
-                    let x = origin.x + padding + CGFloat(level) * step
-                    let rect = NSRect(x: x, y: top, width: MarkdownTextStyle.quoteWidth, height: max(12, bottom - top))
-                    NSBezierPath(roundedRect: rect, xRadius: rect.width / 2, yRadius: rect.width / 2).fill()
-                }
+            // A continuing quote already includes the final line in its full block.
+            if storage.length == 0 || markdown.blockStyle(at: storage.length - 1, in: storage).quoteDepth != depth {
+                layout.drawQuote(top: lineRect.minY - NotepadMarkdown.quoteVerticalPadding,
+                                 bottom: lineRect.maxY + NotepadMarkdown.quoteVerticalPadding,
+                                 depth: depth, originX: origin.x, container: container)
             }
         case let .codeBlock(id, _):
             let prevMatches: Bool = {
@@ -721,7 +702,7 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
                     width: max(0, container.containerSize.width - 2 * padding),
                     height: bottom - top
                 )
-                ThemeColor.kBackgroundNeutral.nsColor(for: editorScheme).setFill()
+                NSColor(DSColor.Surface.controlFill).setFill()
                 NSBezierPath(roundedRect: rect, xRadius: MarkdownTextStyle.blockRadius, yRadius: MarkdownTextStyle.blockRadius).fill()
             }
         default:
@@ -880,6 +861,9 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
 
     override func insertText(_ insertString: Any, replacementRange: NSRange) {
         let input = (insertString as? NSAttributedString)?.string ?? insertString as? String
+        if let input, !hasMarkedText(),
+           replacementRange.location == NSNotFound || replacementRange == selectedRange(),
+           consumeHeadingInput(input, in: selectedRange()) { return }
         let wasComposingIME = hasMarkedText()
         let savedIMEBlock = wasComposingIME ? pendingIMEBlock : nil
         let savedIMEInline = wasComposingIME ? pendingIMEInlineAttributes : nil
@@ -993,13 +977,17 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         let nsText = storage.string as NSString
         let lineRange = nsText.lineRange(for: NSRange(location: caret - 1, length: 0))
         let style = markdown.blockStyle(at: lineRange.location, in: storage)
-        guard style == .body else { return false }
-
         let prefixRange = NSRange(location: lineRange.location, length: caret - lineRange.location)
         let prefix = nsText.substring(with: prefixRange)
 
         var newBlock: NotepadBlockStyle?
-        if prefix.hasPrefix("#") && prefix.hasSuffix(" ") {
+        if case let .bullet(level) = style.kind, ["[ ] ", "[x] ", "[X] ", "[] "].contains(prefix) {
+            // Typing "- " has already promoted the line to a bullet by the time
+            // the checkbox suffix arrives. Keep its nesting and replace that marker.
+            newBlock = NotepadBlockStyle(.task(level: level, checked: prefix.lowercased() == "[x] "))
+        } else if style != .body {
+            return false
+        } else if prefix.hasPrefix("#") && prefix.hasSuffix(" ") {
             let hashes = prefix.dropLast()
             if (1...6).contains(hashes.count), hashes.allSatisfy({ $0 == "#" }) {
                 newBlock = NotepadBlockStyle(.heading(level: hashes.count))
@@ -1205,10 +1193,60 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         super.insertNewlineIgnoringFieldEditor(sender)
     }
 
+    /// Keep literal heading numbers out of the list input rule, including when
+    /// a text client supplies the line break as text instead of a command.
+    func consumeHeadingInput(_ input: String, in selection: NSRange) -> Bool {
+        guard isEditable, !hasMarkedText(), selection == selectedRange() else { return false }
+        if let continuation = headingContinuation {
+            headingContinuation = nil
+            if selection.length == 0, selection.location == continuation.location,
+               input == continuation.marker { return true }
+        }
+        guard let first = input.first, first.isNewline,
+              let storage = textStorage, selection.fitsNotepadLength(storage.length),
+              !isOnEmptyTrailingLine(selection) else { return false }
+        let text = storage.string as NSString
+        let line = text.lineRange(for: NSRange(location: selection.location, length: 0))
+        let style = markdown.blockStyle(at: line.location, in: storage)
+        guard style.headingLevel != nil, NSMaxRange(selection) <= lineEndBefore(NSMaxRange(line), in: text) else {
+            return false
+        }
+
+        // A heading's textual prefix is absent from NSTextStorage. Restrict
+        // matching to the same numeric syntax accepted by the space input rule.
+        let prefix = text.substring(with: NSRange(location: line.location, length: min(10, line.length)))
+        let digits = prefix.prefix { $0.isASCII && $0.isNumber }
+        var marker: String?
+        if let number = Int(digits), let delimiter = prefix.dropFirst(digits.count).first,
+           delimiter == "." || delimiter == ")" {
+            marker = "\(number + 1)\(delimiter) "
+        }
+        let suffix = input.dropFirst()
+        guard suffix.isEmpty || marker == String(suffix) else { return false }
+        let next = selection.location + 1
+        let newline = NSAttributedString(string: "\n", attributes: [.notepadBlock: style])
+        mutateStorageUndoably(in: line, newSelection: NSRange(location: next, length: 0)) { s in
+            s.replaceCharacters(in: selection, with: newline)
+            if next < s.length {
+                let nextLine = (s.string as NSString).lineRange(for: NSRange(location: next, length: 0))
+                s.addAttribute(.notepadBlock, value: NotepadBlockStyle.body, range: nextLine)
+            }
+        }
+        applyPendingBlockStyle(.body)
+        if suffix.isEmpty, let marker {
+            headingContinuation = (next, marker)
+            DispatchQueue.main.async { [weak self] in self?.headingContinuation = nil }
+        }
+        scrollRangeToVisible(selectedRange())
+        return true
+    }
+
     private func handleSemanticNewline() -> Bool {
         guard isEditable, !hasMarkedText(), let storage = textStorage else { return false }
         let selection = selectedRange()
         let nsText = storage.string as NSString
+
+        if consumeHeadingInput("\n", in: selection) { return true }
 
         // 1. Selected image/divider attachment: insert a new body line below instead of erasing the image.
         if selection.length == 1, selection.location < storage.length,
@@ -1223,8 +1261,6 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
             scrollRangeToVisible(selectedRange())
             return true
         }
-
-        guard selection.length == 0 else { return false }
 
         // Empty document with pending block style (e.g. empty heading/list): Enter clears back to body.
         if storage.length == 0 {
@@ -1254,6 +1290,8 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         let contentRange = NSRange(location: lineRange.location, length: contentEnd - lineRange.location)
         let lineText = nsText.substring(with: contentRange)
         let style = markdown.blockStyle(at: lineRange.location, in: storage)
+
+        guard selection.length == 0 else { return false }
 
         // 2. Block InputRules triggered by Enter (``` / ```lang / ---) on a plain body line.
         if style == .body, selection.location == contentEnd {
@@ -1288,22 +1326,6 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
                 applyPendingBlockStyle(.body)
                 return true
             }
-        }
-
-        // 3. Heading: Enter starts a plain `.body` paragraph below.
-        if case .heading = style.kind {
-            let nl = NSAttributedString(string: "\n", attributes: [.notepadBlock: style])
-            mutateStorageUndoably(in: selection, newSelection: NSRange(location: selection.location + 1, length: 0)) { s in
-                s.insert(nl, at: selection.location)
-                let nextStart = selection.location + 1
-                if nextStart < s.length {
-                    let nextLine = (s.string as NSString).lineRange(for: NSRange(location: nextStart, length: 0))
-                    s.addAttribute(.notepadBlock, value: NotepadBlockStyle.body, range: nextLine)
-                }
-            }
-            applyPendingBlockStyle(.body)
-            scrollRangeToVisible(selectedRange())
-            return true
         }
 
         // 4. Lists (bullet / ordered / task): empty item outdents or exits; non-empty continues & renumbers!
@@ -1650,11 +1672,16 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
     }
 
     override func keyDown(with event: NSEvent) {
+        headingContinuation = nil
         guard !hasMarkedText() else {
             super.keyDown(with: event)
             return
         }
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        // Own plain Return before the input context can infer lists from the
+        // visible title. Marked text and modified commands stay with AppKit.
+        if flags.isEmpty, event.charactersIgnoringModifiers == "\r" || event.charactersIgnoringModifiers == "\u{3}",
+           consumeHeadingInput("\n", in: selectedRange()) { return }
         if flags == [.command, .shift],
            event.charactersIgnoringModifiers?.lowercased() == "j",
            hasQuotableSelection {
@@ -1767,13 +1794,16 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
         pastePlainText(text)
     }
 
+    private func insertionBlock(in storage: NSTextStorage, selection: NSRange) -> NotepadBlockStyle {
+        if isOnEmptyTrailingLine(selection) { return explicitPendingBlock ?? .body }
+        return markdown.blockStyle(at: selection.location, in: storage)
+    }
+
     private func pastePlainText(_ pasted: String) {
         guard !hasMarkedText(), let storage = textStorage else { return }
         separateCaretFromAdjacentAttachmentIfNeeded()
         let selection = selectedRange()
-        let blockStyle = storage.length > 0
-            ? markdown.blockStyle(at: min(selection.location, storage.length - 1), in: storage)
-            : ((typingAttributes[.notepadBlock] as? NotepadBlockStyle) ?? .body)
+        let blockStyle = insertionBlock(in: storage, selection: selection)
         let attributed = NSAttributedString(string: pasted, attributes: [.notepadBlock: blockStyle])
         mutateStorageUndoably(in: selection, newSelection: NSRange(location: selection.location + attributed.length, length: 0)) { s in
             s.replaceCharacters(in: selection, with: attributed)
@@ -1800,7 +1830,7 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
 
     @discardableResult
     func pasteMarkdownOrPlainText(from board: NSPasteboard) -> Bool {
-        guard !hasMarkedText(), textStorage != nil,
+        guard !hasMarkedText(), let storage = textStorage,
               let pasted = pasteText(from: board), !pasted.isEmpty else { return false }
         separateCaretFromAdjacentAttachmentIfNeeded()
         let selection = selectedRange()
@@ -1809,14 +1839,22 @@ final class NotepadTextView: NSTextView, @preconcurrency NSTextStorageDelegate {
             pastePlainText(pasted)
             return true
         }
-        let parsed = NotepadDocumentCodec.deserialize(
-            pasted,
-            scheme: editorScheme,
-            contrast: editorContrast,
-            images: images,
-            editor: self,
-            containerWidth: availableContentWidth
-        )
+        // A marker pasted into an armed or existing heading is title text.
+        // Parsing it as a whole document would replace H1–H6 with a continuing list.
+        let block = insertionBlock(in: storage, selection: selection)
+        let parsed: NSAttributedString
+        if block.headingLevel != nil, !pasted.contains(where: \.isNewline) {
+            parsed = NotepadDocumentCodec.parseInline(pasted, block: block)
+        } else {
+            parsed = NotepadDocumentCodec.deserialize(
+                pasted,
+                scheme: editorScheme,
+                contrast: editorContrast,
+                images: images,
+                editor: self,
+                containerWidth: availableContentWidth
+            )
+        }
         mutateStorageUndoably(in: selection, newSelection: NSRange(location: selection.location + parsed.length, length: 0)) { s in
             s.replaceCharacters(in: selection, with: parsed)
         }
@@ -1972,7 +2010,7 @@ struct NotepadEditorView: NSViewRepresentable {
         textView.placeholderText = placeholder
         textView.editorScheme = colorScheme
         textView.editorContrast = contrast
-        textView.placeholderColor = ThemeColor.kTextSubtlest.nsColor(for: colorScheme)
+        textView.placeholderColor = NSColor(DSColor.Text.placeholder)
         textView.replaceEntireDocument(text)
 
         scrollView.documentView = textView
@@ -2007,7 +2045,7 @@ struct NotepadEditorView: NSViewRepresentable {
             textView.editorScheme = colorScheme
         }
         textView.editorContrast = contrast
-        textView.placeholderColor = ThemeColor.kTextSubtlest.nsColor(for: colorScheme)
+        textView.placeholderColor = NSColor(DSColor.Text.placeholder)
 
         if context.coordinator.lastDocumentNonce != documentNonce {
             context.coordinator.lastDocumentNonce = documentNonce
@@ -2047,6 +2085,13 @@ struct NotepadEditorView: NSViewRepresentable {
         init(allowsAutoFocus: Bool, onTextChange: @escaping (String) -> Void) {
             self.allowsAutoFocus = allowsAutoFocus
             self.onTextChange = onTextChange
+        }
+
+        func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange,
+                      replacementString: String?) -> Bool {
+            guard !isApplyingProgrammaticUpdate, let editor = textView as? NotepadTextView,
+                  let replacementString else { return true }
+            return !editor.consumeHeadingInput(replacementString, in: affectedCharRange)
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {

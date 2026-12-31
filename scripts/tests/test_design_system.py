@@ -235,7 +235,15 @@ class DesignSystemTokenTests(unittest.TestCase):
         self.assertIn("AgentWindowController.makeSurface(", gallery)
         controller = (source / "Agent/AgentWindowController.swift").read_text()
         self.assertIn("AgentView(model:", controller)
-        self.assertIn("w.contentView = makeSurface(", controller)
+        self.assertIn("FrostedWindowChrome.makeSurface(host, size: size)", controller)
+        self.assertIn("FrostedWindowChrome.install(host, in: w)", controller)
+        notes = (source / "Notepad/NotepadWindow.swift").read_text()
+        self.assertIn("FrostedWindowChrome.install(host, in: panel)", notes)
+        surfaces = rules._swift_code((source / "SurfaceWindow.swift").read_text())
+        chrome = surfaces.partition("enum FrostedWindowChrome {")[2].partition("\n}")[0]
+        self.assertIn("let surface = makeSurface(host, size: window.contentLayoutRect.size)", chrome)
+        self.assertIn("window.contentView = surface", chrome)
+        self.assertIn("updateCorners(of: surface)", chrome)
         production = "\n".join(rules._swift_code(file.read_text()) for file in (source / "Agent").rglob("*.swift"))
         for file in (design / "AI").rglob("*.swift"):
             for declaration in re.findall(r'\bstruct\s+(DSAI\w+)', rules._swift_code(file.read_text())):

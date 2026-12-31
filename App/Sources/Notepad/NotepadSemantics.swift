@@ -10,6 +10,7 @@ import cmark_gfm_extensions
 
 extension NSAttributedString.Key {
     static let notepadBlock = Self("NotepadBlockStyle")
+    static let notepadEmptyTerminator = Self("NotepadEmptyTerminator")
     static let notepadBold = Self("NotepadBold")
     static let notepadItalic = Self("NotepadItalic")
     static let notepadInlineCode = Self("NotepadInlineCode")
@@ -202,19 +203,18 @@ final class NotepadImageAttachmentCell: NSTextAttachmentCell {
             width: size.width,
             height: size.height
         )
-        let clip = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
+        let clip = NSBezierPath(roundedRect: rect, xRadius: DSRadius.md, yRadius: DSRadius.md)
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
 
         let loading = NotepadImages.loadingPlaceholder
         let broken = NotepadImages.brokenPlaceholder
         if previewImage === loading || previewImage === broken {
-            ThemeColor.kBackgroundNeutral.nsColor(for: colorScheme).setFill()
+            NSColor(DSColor.Surface.controlFill).setFill()
             clip.fill()
             let icon = MingCute.image("photo", size: 22)
             let iconRect = NSRect(x: round(rect.midX - 11), y: round(rect.midY - 11), width: 22, height: 22)
-            let tint = (previewImage === broken ? ThemeColor.kTextSubtlest : ThemeColor.kIconSubtle)
-                .nsColor(for: colorScheme)
+            let tint = NSColor(previewImage === broken ? DSColor.Icon.tertiary : DSColor.Icon.secondary)
             let tinted = NSImage(size: iconRect.size, flipped: false) { drawRect in
                 icon.draw(in: drawRect)
                 tint.setFill()
@@ -237,10 +237,11 @@ final class NotepadImageAttachmentCell: NSTextAttachmentCell {
         }
 
         if let editor = controlView as? NotepadTextView, let owner, editor.isAttachmentSelected(owner) {
-            let accent = NSColor.controlAccentColor
+            let accent = NSColor(DSColor.Surface.brand(colorScheme))
             accent.withAlphaComponent(0.18).setFill()
             clip.fill()
-            let border = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7)
+            let radius = DSRadius.concentric(outer: DSRadius.md, inset: DSBorderWidth.regular)
+            let border = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius)
             border.lineWidth = 2
             accent.withAlphaComponent(0.85).setStroke()
             border.stroke()
@@ -292,7 +293,7 @@ final class NotepadDividerAttachmentCell: NSTextAttachmentCell {
     }
 
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
-        let color = ThemeColor.kBorder.nsColor(for: colorScheme)
+        let color = NSColor(DSColor.Border.default)
         color.setFill()
         NSRect(x: cellFrame.minX, y: round(cellFrame.midY), width: cellFrame.width, height: 1).fill()
     }
@@ -324,25 +325,6 @@ enum NotepadDocumentCodec {
         let result = NSMutableAttributedString()
         let lines = splitLines(normalized)
         var index = 0
-
-        func appendNewline() {
-            result.append(NSAttributedString(string: "\n", attributes: [.notepadBlock: NotepadBlockStyle.body]))
-        }
-
-        func appendParagraph(_ content: NSAttributedString, block: NotepadBlockStyle, needsLeadingNewline: Bool) {
-            if needsLeadingNewline { appendNewline() }
-            let start = result.length
-            result.append(content)
-            let range = NSRange(location: start, length: result.length - start)
-            if range.length > 0 {
-                result.addAttribute(.notepadBlock, value: block, range: range)
-            } else {
-                // Empty styled line (e.g. empty heading / list / code line): tag its trailing newline or anchor later.
-                let nlStart = result.length
-                result.append(NSAttributedString(string: "", attributes: [.notepadBlock: block]))
-                _ = nlStart
-            }
-        }
 
         // Track block tag on each paragraph's trailing newline so empty lines inside code blocks / lists keep their block style.
         var paragraphBlocks: [(range: NSRange, block: NotepadBlockStyle)] = []
@@ -474,6 +456,13 @@ enum NotepadDocumentCodec {
                 result.addAttribute(.notepadBlock, value: item.block, range: NSRange(location: item.range.location, length: fullLen))
             }
         }
+        // A final empty styled paragraph has no character to carry its attributes.
+        // Give TextKit a real line terminator, but don't add a newline to the file.
+        if let last = paragraphBlocks.last, last.range.length == 0, last.block != .body {
+            result.append(NSAttributedString(string: "\n", attributes: [
+                .notepadBlock: last.block, .notepadEmptyTerminator: true
+            ]))
+        }
         return result
     }
 
@@ -559,7 +548,8 @@ enum NotepadDocumentCodec {
         }
         closeCodeIfOpen()
         var joined = outputLines.joined(separator: "\n")
-        if lastEndedWithNewline {
+        if lastEndedWithNewline,
+           storage.attribute(.notepadEmptyTerminator, at: storage.length - 1, effectiveRange: nil) == nil {
             joined.append("\n")
         }
         return joined
@@ -573,7 +563,10 @@ enum NotepadDocumentCodec {
         if !text.contains(where: { $0 == "*" || $0 == "_" || $0 == "~" || $0 == "`" || $0 == "[" }) {
             return NSAttributedString(string: text, attributes: [.notepadBlock: block])
         }
-        guard let root = NotepadMarkdown.document(for: text) else {
+        // cmark parses a standalone "1. **Title**" or "- [ ] Title" as a list
+        // and consumes the marker. Keep the heading context for inline parsing.
+        let source = block.headingLevel == nil ? text : "# " + text
+        guard let root = NotepadMarkdown.document(for: source) else {
             return NSAttributedString(string: text, attributes: [.notepadBlock: block])
         }
         defer { cmark_node_free(root) }
@@ -844,16 +837,16 @@ enum NotepadDocumentCodec {
             let afterBullet = rest.dropFirst()
             guard let sep = afterBullet.first, sep == " " || sep == "\t" else { return nil }
             let afterSpace = afterBullet.dropFirst()
-            if afterSpace.count >= 4 {
+            if afterSpace.count >= 3 {
                 let s0 = afterSpace.startIndex
                 let s1 = afterSpace.index(after: s0)
                 let s2 = afterSpace.index(after: s1)
                 let s3 = afterSpace.index(after: s2)
                 if afterSpace[s0] == "[", afterSpace[s2] == "]",
                    afterSpace[s1] == " " || afterSpace[s1] == "x" || afterSpace[s1] == "X",
-                   afterSpace[s3] == " " || afterSpace[s3] == "\t" {
+                   s3 == afterSpace.endIndex || afterSpace[s3] == " " || afterSpace[s3] == "\t" {
                     let checked = afterSpace[s1] != " "
-                    let body = String(afterSpace[afterSpace.index(after: s3)...])
+                    let body = String(afterSpace.dropFirst(4))
                     return (.task(level: level, checked: checked), body)
                 }
             }

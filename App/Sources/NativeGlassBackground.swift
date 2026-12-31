@@ -2,6 +2,29 @@ import AppKit
 import SwiftUI
 import Theme
 
+#if DEBUG
+@MainActor
+enum WindowChromeMeasurement {
+    static var record: ((String, CGRect) -> Void)?
+}
+#endif
+
+extension View {
+    @ViewBuilder func measureWindowChrome(_ part: String) -> some View {
+        #if DEBUG
+        if let record = WindowChromeMeasurement.record {
+            onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                record(part, $0)
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+}
+
 /// Debug previews exercise the pre-26 appearance without changing the host OS.
 @MainActor
 enum SurfaceCompatibility {
@@ -242,12 +265,16 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
 private struct LegacyFloatingShadow: ViewModifier {
     var radius: CGFloat
     var y: CGFloat
+    var followsLiquidGlassSetting: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var needsFallbackShadow: Bool {
-        !SurfaceCompatibility.supportsLiquidGlass || reduceTransparency || contrast == .increased
+        !SurfaceCompatibility.usesNativeGlassControl(
+            followsLiquidGlassSetting: followsLiquidGlassSetting,
+            reduceTransparency: reduceTransparency, contrast: contrast
+        )
     }
 
     @ViewBuilder
@@ -280,8 +307,8 @@ extension View {
                                        fallbackBorderWidth: fallbackBorderWidth))
     }
 
-    func legacyFloatingShadow(radius: CGFloat = 16, y: CGFloat = 6) -> some View {
-        modifier(LegacyFloatingShadow(radius: radius, y: y))
+    func legacyFloatingShadow(radius: CGFloat = 16, y: CGFloat = 6, followsLiquidGlassSetting: Bool = false) -> some View {
+        modifier(LegacyFloatingShadow(radius: radius, y: y, followsLiquidGlassSetting: followsLiquidGlassSetting))
     }
 
     /// Unified interactive glass control surface:
@@ -440,7 +467,7 @@ struct GlassToolbarCapsule: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let shape = Capsule(style: .circular)
+        let shape = DSRadius.floatingToolbar
         content
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)

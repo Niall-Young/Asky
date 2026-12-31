@@ -65,16 +65,19 @@ final class NotepadPanel: NSPanel {
 }
 
 enum NotepadLayout {
-    static let headerControlSize = DSSizing.floatingToolbarHeight
-    static let headerControlInset = headerControlSize / 2
-    static let radius = headerControlInset + headerControlSize / 2
+    static let headerControlSize = FrostedWindowChrome.controlSize
+    static let headerControlInset = FrostedWindowChrome.inset
+    static let actionPadding = DSSpacing.xs
+    static let actionsWidth = 3 * headerControlSize + 2 * actionPadding
+    static let surface = FrostedWindowChrome.shape
+    static let editorInset = headerControlInset + headerControlSize + DSSpacing.md
+    static let readingInset = DSSpacing.xl
 }
 
 /// Manages lifecycle, screen-safe placement, frame persistence, and keyboard shortcuts
 /// for the floating Notepad window.
 @MainActor
 final class NotepadWindowController: NSObject, NSWindowDelegate {
-    static let cornerRadius = NotepadLayout.radius
     private static let minimumSize = NSSize(width: 340, height: 320)
 
     private let app: AppModel
@@ -242,12 +245,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         .ignoresSafeArea()
 
         let host = NSHostingView(rootView: rootView)
-        host.sizingOptions = []
-        host.frame = NSRect(origin: .zero, size: initialRect.size)
-        panel.contentView = WindowSurface.frostedContentView(host, cornerRadius: Self.cornerRadius, circular: true)
-        if let surface = panel.contentView {
-            WindowSurface.updateCorners(of: surface, radius: Self.cornerRadius, circular: true)
-        }
+        FrostedWindowChrome.install(host, in: panel)
         self.panel = panel
         return panel
     }
@@ -270,9 +268,8 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
             isApplyingFrame = false
         }
         if let surface = panel.contentView {
-            WindowSurface.updateCorners(of: surface, radius: Self.cornerRadius, circular: true)
+            FrostedWindowChrome.updateCorners(of: surface)
         }
-        panel.invalidateShadow()
         NSApp.activate(ignoringOtherApps: true)
         panel.level = .floating
         panel.makeKeyAndOrderFront(nil)

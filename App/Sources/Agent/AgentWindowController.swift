@@ -154,16 +154,12 @@ final class AgentWindowController {
             w?.close()
         },
             setPinned: { [weak w] pinned in w?.level = pinned ? .floating : .normal }))
-        w.contentView = makeSurface(host, size: w.contentLayoutRect.size)
+        FrostedWindowChrome.install(host, in: w)
         return w
     }
 
     static func makeSurface<Content: View>(_ host: NSHostingView<Content>, size: NSSize) -> NSView {
-        host.sizingOptions = []
-        host.frame = NSRect(origin: .zero, size: size)
-        let surface = WindowSurface.frostedContentView(host, cornerRadius: AgentLayout.radius, circular: true)
-        WindowSurface.updateCorners(of: surface, radius: AgentLayout.radius, circular: true)
-        return surface
+        FrostedWindowChrome.makeSurface(host, size: size)
     }
 
     @discardableResult

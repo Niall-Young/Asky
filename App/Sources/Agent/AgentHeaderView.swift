@@ -173,18 +173,8 @@ struct AgentToolbarControls: NSViewRepresentable {
             coordinator?.attach(to: window)
         }
         for index in 0..<2 {
-            let button = GlassPointerButton(title: "", target: context.coordinator, action: #selector(Coordinator.activate(_:)))
-            button.setButtonType(.momentaryPushIn)
-            button.bezelStyle = .accessoryBarAction
+            let button = FrostedWindowChrome.makeAction(target: context.coordinator, action: #selector(Coordinator.activate(_:)))
             button.tag = index
-            button.isBordered = false
-            button.imagePosition = .imageOnly
-            button.imageScaling = .scaleNone
-            button.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                button.widthAnchor.constraint(equalToConstant: DSAISizing.headerAction),
-                button.heightAnchor.constraint(equalToConstant: AgentLayout.headerControlSize)
-            ])
             stack.addArrangedSubview(button)
         }
         updateNSView(stack, context: context)
@@ -202,7 +192,7 @@ struct AgentToolbarControls: NSViewRepresentable {
             (button as? GlassPointerButton)?.onHoverChanged = { [weak coordinator = context.coordinator] hovered in
                 coordinator?.parent.onHoverChanged(index, hovered)
             }
-            button.image = MingCute.image(symbols[index], size: 20)
+            button.image = MingCute.image(symbols[index], size: FrostedWindowChrome.iconSize)
             button.image?.accessibilityDescription = title
             button.toolTip = title
             button.setAccessibilityLabel(title)
