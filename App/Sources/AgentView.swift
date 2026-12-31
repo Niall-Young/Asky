@@ -7,8 +7,6 @@ import ToolService
 
 struct AgentView: View {
     let model: any AgentWindowState
-    // A cropped presentation can keep the real editor above its visible bottom edge.
-    var composerBottomInset: CGFloat = 0
     var close: () -> Void = {}
     var setPinned: (Bool) -> Void = { _ in }
     @State private var composerHeight: CGFloat = AgentLayout.singleLineComposerOuterHeight
@@ -44,8 +42,8 @@ struct AgentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .clipped()
                         .padding(.top, AgentLayout.headerHeight)
-                        .padding(.bottom, composerHeight + composerBottomInset)
-                        .background(EmptyComposerDitherBackdrop(composerHeight: composerHeight + composerBottomInset, revealID: emptyRevealID))
+                        .padding(.bottom, composerHeight)
+                        .background(EmptyComposerDitherBackdrop(composerHeight: composerHeight, revealID: emptyRevealID))
                         .background(WindowDragArea())
                         .transition(conversationTransition).zIndex(1)
                 } else {
@@ -81,7 +79,6 @@ struct AgentView: View {
                     ComposerMorphMotion.heightAnimation(reduceMotion: reduceMotion),
                     value: composerHeight
                 )
-                .padding(.bottom, composerBottomInset)
         }
         .clipShape(shape)
     }

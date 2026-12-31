@@ -10,10 +10,19 @@ struct OnboardingAIStage: View {
     // Lazy ownership avoids constructing a new catalog and editor for each character.
     @StateObject private var conversation = OnboardingConversation()
 
+    @State private var landing = true
+
     var body: some View {
-        // The lower 140 pt lie outside the viewport. Lift the composer clear of
-        // the fade while drafting and let it recede as the transcript arrives.
-        AgentView(model: conversation, composerBottomInset: conversation.items.isEmpty ? 252 : 0)
+        AgentView(model: conversation)
+            .environment(\.chatUserMessageOffset, landing && playing ? 12 : 0)
+            .environment(\.chatReplyContentWidth, ChatCardTokens.standardMaxWidth - 2 * ChatCardTokens.horizontalPadding)
+            .task(id: playing) {
+                guard playing, landing else { return }
+                // Commit the sent bubble before animating its short settling motion.
+                try? await Task.sleep(for: .milliseconds(20))
+                guard !Task.isCancelled else { return }
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) { landing = false }
+            }
             .onChange(of: phase, initial: true) { _, value in
                 withAnimation(playing ? OnboardingFrame.chat(value).animation : nil) {
                     conversation.display(value)
@@ -27,7 +36,7 @@ struct OnboardingAIStage: View {
 @MainActor @Observable
 final class OnboardingConversation: AgentWindowState, ObservableObject {
     enum Phase: Equatable {
-        case empty, draft(String), sent, schedule, reply(String), complete
+        case sent, loading, schedule, reply(String), complete
     }
 
     static let question = L10n.text("看看周五的日程，帮我安排评审前的准备工作", table: .onboarding)
@@ -46,9 +55,13 @@ final class OnboardingConversation: AgentWindowState, ObservableObject {
         L10n.text("检查演示链接和访问权限，预演关键流程", table: .onboarding)
     ]
     private static let markers = ["", "\n\n• **10:30**  ", "\n\n• **13:30**  "]
-    var items: [ChatItem] = []
+    private static let answer = zip(markers, paragraphs).map { $0 + $1 }.joined()
+    private let reply = ChatItem(id: "reply", kind: .assistant, text: "")
+    private(set) var items: [ChatItem] = []
+
+    init() { items = [prompt] }
     var isRunning: Bool { isGenerating }
-    var isGenerating: Bool { waitingTurn != nil || items.last?.isStreaming == true }
+    var isGenerating: Bool { items.last?.kind != .assistant || items.last?.isStreaming == true }
     let approvalRequests: [ConfirmationRequest] = []
     var waitingTurn: AgentWaitingTurn?
     let modelCatalog = ModelProfileCatalog()
@@ -58,7 +71,7 @@ final class OnboardingConversation: AgentWindowState, ObservableObject {
     let composerCapabilityEditor = ComposerCapabilityEditor()
     let attachmentHover = ComposerAttachmentHover()
     var draft = ""
-    var composerResetRevision = 0
+    let composerResetRevision = 0
     var quoteFocusRevision = 0
     var quotes: [MessageQuote] = []
     var pastedTexts: [MessagePastedText] = []
@@ -69,68 +82,59 @@ final class OnboardingConversation: AgentWindowState, ObservableObject {
     var capabilityTags: [MessageCapabilityTag] = []
 
     static func script() -> [OnboardingCue] {
-        var cues = [OnboardingCue(.chat(.empty), 810)]
-        let cadence = [116, 88, 145, 94, 125, 102]
-        var draft = ""
-        for (i, letter) in question.enumerated() {
-            draft.append(letter)
-            let beat = cadence[i % cadence.count]
-            let pause = letter.isPunctuation ? 260 : (letter.isASCII ? beat / 2 : beat)
-            cues.append(OnboardingCue(.chat(.draft(draft)), draft == question ? 720 : pause))
-        }
-        cues.append(OnboardingCue(.chat(.sent), 1260))
-        cues.append(OnboardingCue(.chat(.schedule), 970))
-        // Insert Markdown markers atomically, with a short pause between paragraphs.
+        var cues = [OnboardingCue(.chat(.sent), 190), OnboardingCue(.chat(.loading), 1080),
+                    OnboardingCue(.chat(.schedule), 520)]
         var text = ""
         for (marker, paragraph) in zip(markers, paragraphs) {
+            // The first chunk includes the entire bullet, bold time and first
+            // characters. The production splitter protects any inline markup.
+            let plan = ReplyStreamMarkdown(paragraph, streaming: false)
+            let beats = min(22, plan.steps)
+            var start = 0
             text += marker
-            for (i, letter) in paragraph.enumerated() {
-                text.append(letter)
-                let pause = letter.isPunctuation ? 145 : (letter.isASCII ? 34 : 54)
-                cues.append(OnboardingCue(.chat(.reply(text)), i + 1 == paragraph.count ? 320 : pause))
+            for beat in 0..<beats {
+                let steps = (beat + 1) * plan.steps / beats - beat * plan.steps / beats
+                let end = plan.end(from: start, advancing: steps)
+                text += paragraph.dropFirst(start).prefix(end - start)
+                start = end
+                let hold = beat == beats - 1 ? 145 : min(55, 890 / beats)
+                cues.append(OnboardingCue(.chat(.reply(text)), hold))
             }
         }
-        cues.append(OnboardingCue(.chat(.complete), 4400))
+        cues.append(OnboardingCue(.chat(.complete), 2530))
         return cues
     }
 
     func display(_ phase: Phase) {
-        if case .draft(let value) = phase {
-            // The AppKit editor consumes insertions, not a SwiftUI text binding.
-            if !value.hasPrefix(draft) {
-                pendingTextInsertions = []
-                composerResetRevision += 1
-                draft = ""
-            }
-            pendingTextInsertions.append(.init(text: String(value.dropFirst(draft.count))))
-        } else if !draft.isEmpty || !pendingTextInsertions.isEmpty {
-            pendingTextInsertions = []
-            composerResetRevision += 1
-            draft = ""
-        }
-        waitingTurn = nil
         switch phase {
-        case .empty:
-            items = []
-        case .draft(let value):
-            draft = value
-            items = []
         case .sent:
+            waitingTurn = nil
             items = [prompt]
-            // Reuse the transcript group so the native thinking-to-card transition runs.
+        case .loading:
+            // Cardless calls stay hidden. The waiting group renders ChatTypingBubble
+            // and retains its identity when the native result card replaces it.
+            items = [prompt, ChatItem(id: schedule.id, kind: .tool(nil), text: "",
+                                     toolName: schedule.toolName, responseID: schedule.id)]
             waitingTurn = AgentWaitingTurn(taskID: schedule.id, startedAt: .now, state: .running, longWaitStatus: nil)
         case .schedule:
+            waitingTurn = nil
             items = [prompt, schedule]
         case .reply(let text):
-            displayReply(text)
+            displayReply(text, streaming: true)
         case .complete:
-            displayReply()
+            displayReply(Self.answer, streaming: false)
         }
     }
 
-    private func displayReply(_ partial: String? = nil) {
-        let text = partial ?? zip(Self.markers, Self.paragraphs).map { $0 + $1 }.joined()
-        items = [prompt, schedule, ChatItem(id: "reply", kind: .assistant, text: text, isStreaming: partial != nil)]
+    private func displayReply(_ text: String, streaming: Bool) {
+        if items.last?.id != reply.id {
+            // Also support jumping straight to a fixed frame for reduced motion.
+            waitingTurn = nil
+            items = [prompt, schedule, reply]
+        }
+        let index = items.endIndex - 1
+        if items[index].text != text { items[index].text = text }
+        if items[index].isStreaming != streaming { items[index].isStreaming = streaming }
     }
 
     func modelChoices(in catalog: ModelProfileCatalog) -> [ModelProfile] { [] }

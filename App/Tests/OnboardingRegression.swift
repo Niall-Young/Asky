@@ -146,6 +146,7 @@ extension SettingsInteractionRegression {
                             if step == .shortcut {
                                 try checkScripts(app)
                                 try await checkScenePlayback(app)
+                                try await checkChatPlayback(app)
                             }
                             try await captureCues(step, root, controller.flow)
                         }
@@ -276,12 +277,9 @@ extension SettingsInteractionRegression {
         guard let field = views(CompletionTextField.self, host).first, field.stringValue.isEmpty,
               initial.height == DSLauncherSizing.expanded else { throw Failure("Initial search layout \(initial)") }
         let target = L10n.text("搜索", table: .onboarding)
-        try await wait("Search typing") { !field.stringValue.isEmpty }
-        guard target.hasPrefix(field.stringValue), host.intrinsicContentSize == initial else { throw Failure("Typing collapsed") }
-        let partial = field.stringValue
         host.rootView = OnboardingScene(app: app, step: .shortcut, playing: false).frame(width: DSLauncherSizing.width)
         try await pause(390)
-        guard partial != target, field.stringValue == partial, host.intrinsicContentSize == initial else {
+        guard field.stringValue.isEmpty, host.intrinsicContentSize == initial else {
             throw Failure("Inactive playback continued typing")
         }
         host.rootView = scene.frame(width: DSLauncherSizing.width)
@@ -291,21 +289,83 @@ extension SettingsInteractionRegression {
         print("PASS fixed-height Launcher search and paused playback")
     }
 
+    private static func checkChatPlayback(_ app: AppModel) async throws {
+        let size = WindowMetrics.agentInitialSize
+        let frame = NSRect(x: 0, y: 0, width: size.width, height: size.height)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let scene = OnboardingScene(app: app, step: .ai, playing: true)
+        let start = ProcessInfo.processInfo.systemUptime
+        let host = NSHostingView(rootView: scene.frame(width: frame.width, height: frame.height))
+        window.contentView = host
+        host.frame = frame
+        host.layoutSubtreeIfNeeded()
+        var times = [String: Double]()
+        var reply: TranscriptMarkerNSView?
+        var anchor: NSPoint?
+        var samples = 0
+        while ProcessInfo.processInfo.systemUptime - start < 9 {
+            try await pause(40)
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            let markers = views(TranscriptMarkerNSView.self, host)
+            func marker(_ id: String) -> TranscriptMarkerNSView? { markers.first { $0.identifier?.rawValue == id } }
+            guard !window.isVisible, !NSApp.isActive, Keychain.systemOperationCount == 0,
+                  views(ComposerTextView.self, host).allSatisfy({ $0.string.isEmpty }) else { throw Failure("Chat isolation") }
+            if marker("transcript-reply-prompt") != nil && times["sent"] == nil { times["sent"] = elapsed }
+            if marker("transcript-item-schedule") != nil {
+                if times["card"] == nil { times["card"] = elapsed }
+            } else if marker("transcript-group-schedule") != nil && times["loading"] == nil {
+                times["loading"] = elapsed
+            }
+            guard let current = marker("transcript-reply-reply") else {
+                if reply != nil { times["reset"] = elapsed; break }
+                continue
+            }
+            let rect = current.convert(current.bounds, to: host)
+            let point = NSPoint(x: rect.minX, y: host.isFlipped ? rect.minY : rect.maxY)
+            if reply == nil {
+                reply = current
+                anchor = point
+                times["stream"] = elapsed
+            }
+            let width = ChatCardTokens.standardMaxWidth - 2 * ChatCardTokens.horizontalPadding
+            guard reply === current, let anchor, abs(point.x - anchor.x) <= 1, abs(point.y - anchor.y) <= 1,
+                  abs(rect.width - width) <= 1, frame.contains(rect) else {
+                throw Failure("Reply moved at \(elapsed) anchor=\(String(describing: anchor)) rect=\(rect) same=\(reply === current)")
+            }
+            samples += 1
+        }
+        guard let sent = times["sent"], let loading = times["loading"], let card = times["card"],
+              let stream = times["stream"], let reset = times["reset"], sent <= 0.3, sent < loading,
+              loading < card, card < stream, reset > 7, samples > 45 else { throw Failure("Chat playback \(times)") }
+        print("PASS live chat \(times), stable reply marker and bounds across \(samples) samples")
+    }
+
     private static func checkScripts(_ app: AppModel) throws {
         typealias Session = OnboardingLauncherPreview.Session
         let welcome = OnboardingCue.script(for: .welcome).map(\.frame)
         var pages = [OnboardingFrame.Page]()
         for frame in welcome where pages.last != frame.page { pages.append(frame.page) }
-        guard pages == [.launcher, .windows, .launcher, .clipboard],
-              welcome.first == .home(0), welcome.last == .clipboard(2),
-              let push = welcome.firstIndex(of: .window(.leftHalf)), push > 0,
-              welcome[push - 1] == .home(2), welcome.contains(.clipboard(1)) else { throw Failure("Welcome loop") }
-        let home = Session(app: app, step: .welcome, frame: .home(2))
+        for step in [OnboardingFlow.Step.welcome, .shortcut, .permissions, .ready] {
+            let hold = OnboardingCue.script(for: step)[0].hold
+            guard (.milliseconds(250)...Duration.milliseconds(400)).contains(hold) else { throw Failure("Late start") }
+        }
+        guard pages == [.launcher, .clipboard, .launcher, .actions, .launcher],
+              welcome.starts(with: [.home(0), .clipboard(0), .clipboard(1), .clipboard(2)]),
+              welcome.suffix(5) == [.home(1), .actions(0), .actions(1), .actions(2), .home(1)] else {
+            throw Failure("Welcome loop")
+        }
+        let home = Session(app: app, step: .welcome, frame: .home(1))
         let clipboard = Session(app: app, step: .welcome, frame: .clipboard(1))
-        guard home.model.results[home.model.selection].target.identifier == "windowManagement",
+        let actions = Session(app: app, step: .welcome, frame: .actions(2))
+        guard home.model.results[home.model.selection].target.identifier == "systemActions",
               home.model.results.first?.target.identifier == "clipboard",
               clipboard.clipboard?.selection == 1, clipboard.clipboard?.items.count == 6,
-              clipboard.clipboard?.hasMore == false else { throw Failure("Welcome destinations") }
+              clipboard.clipboard?.items[2].kind == .image, clipboard.clipboard?.hasMore == false,
+              actions.model.filter == .systemActions, actions.model.selection == 2,
+              actions.model.results.count >= 3, actions.model.results.allSatisfy({ $0.target.kind == "system-action" })
+        else { throw Failure("Welcome destinations") }
 
         let shortcut = Session(app: app, step: .shortcut, frame: .home(0))
         var answers = [String]()
@@ -329,32 +389,44 @@ extension SettingsInteractionRegression {
         let chat = OnboardingConversation()
         let script = OnboardingCue.script(for: .ai)
         var prior = ""
-        guard chat.items.isEmpty, chat.draft.isEmpty, script.first?.frame == .chat(.empty),
-              script.last?.frame == .chat(.complete), let sent = script.firstIndex(where: { $0.frame == .chat(.sent) }),
-              sent > 0, sent + 1 < script.count, script[sent - 1].frame == .chat(.draft(chat.prompt.text)),
-              script[sent + 1].frame == .chat(.schedule) else { throw Failure("Chat opening") }
+        let duration = script.reduce(Duration.zero) { $0 + $1.hold }
+        let stream = script.dropFirst(3).dropLast().reduce(Duration.zero) { $0 + $1.hold }
+        guard chat.items == [chat.prompt], chat.draft.isEmpty,
+              script.prefix(3).map(\.frame) == [.chat(.sent), .chat(.loading), .chat(.schedule)],
+              script.last?.frame == .chat(.complete), script[0].hold <= .milliseconds(200),
+              (.milliseconds(800)...Duration.milliseconds(1200)).contains(script[1].hold),
+              (.milliseconds(2500)...Duration.milliseconds(3500)).contains(stream),
+              (.seconds(7)...Duration.seconds(8)).contains(duration) else { throw Failure("Chat timing \(duration), \(stream)") }
         for cue in script {
             guard case .chat(let phase) = cue.frame else { throw Failure("AI timeline") }
             chat.display(phase)
+            let groups = Transcript.makeGroups(from: chat.items, model: chat)
+            guard chat.draft.isEmpty, chat.items.first == chat.prompt else { throw Failure("Chat opening") }
             switch phase {
-            case .empty, .draft:
-                guard chat.items.isEmpty, !chat.isRunning else { throw Failure("Premature message") }
             case .sent:
-                guard chat.items == [chat.prompt], chat.draft.isEmpty, chat.waitingTurn?.taskID == chat.schedule.id else { throw Failure("Send") }
+                guard chat.items.count == 1, chat.waitingTurn == nil else { throw Failure("Send") }
+            case .loading:
+                guard chat.waitingTurn?.taskID == chat.schedule.id, groups.last?.id == chat.schedule.id,
+                      groups.last?.showsThinkingIndicator == true, groups.last?.content.isEmpty == true,
+                      groups.last?.tools.first?.toolName == chat.schedule.toolName else { throw Failure("Thinking dots") }
             case .schedule:
                 guard chat.items == [chat.prompt, chat.schedule], chat.schedule.resultCard?.kind == .calendarSchedule,
-                      chat.schedule.resultCard?.rows.count == 2, chat.waitingTurn == nil else { throw Failure("Schedule") }
+                      chat.schedule.resultCard?.rows.count == 2, chat.waitingTurn == nil,
+                      groups.last?.content == [chat.schedule] else { throw Failure("Schedule") }
             case .reply(let text):
                 guard chat.isGenerating, chat.items.last?.id == "reply", text.hasPrefix(prior),
-                      text.count > prior.count, chat.items.last?.text == text else { throw Failure("Stream") }
+                      text.count > prior.count, chat.items.last?.text == text, groups.last?.hasStreamingReply == true,
+                      ChatTranscriptBubbleLayout.resolve(groups).last?.itemGroupings.first?.connectsAbove == true,
+                      text.components(separatedBy: "**").count % 2 == 1, !text.hasSuffix("• ") else { throw Failure("Stream") }
                 prior = text
             case .complete:
                 guard !chat.isGenerating, prior.contains("10:30"), prior.contains("13:30"),
-                      chat.items.last?.text == prior else { throw Failure("Reply completion") }
+                      chat.items.last?.text == prior, chat.items.last?.id == "reply",
+                      groups.last?.hasStreamingReply == false else { throw Failure("Reply completion") }
             }
         }
-        chat.display(.empty)
-        guard chat.items.isEmpty, chat.draft.isEmpty, !chat.isRunning else { throw Failure("Chat reset") }
+        chat.display(.sent)
+        guard chat.items == [chat.prompt], chat.draft.isEmpty, chat.waitingTurn == nil else { throw Failure("Chat reset") }
         let ready = Session(app: app, step: .ready, frame: .home(0))
         let ids = ready.model.results.prefix(6).map { $0.target.identifier }
         guard ids == ["clipboard", "ai", "notepad", "windows", "files", "calculator"],
@@ -362,17 +434,19 @@ extension SettingsInteractionRegression {
               OnboardingCue.script(for: .ready).allSatisfy({ $0.frame.page == .launcher }) else {
             throw Failure("Ready \(ids)")
         }
-        print("PASS all five scripts, nested pages, calculator, quarters, draft to reply and ready commands")
+        print("PASS all five scripts, nested pages, calculator, quarters, sent to reply and ready commands, loop \(duration), stream \(stream)")
     }
 
     private static func captureCues(_ step: OnboardingFlow.Step, _ root: NSView, _ flow: OnboardingFlow) async throws {
         let frames: [(String, OnboardingFrame)]
         switch step {
-        case .welcome: frames = [("subpage", .window(.rightHalf)), ("clipboard", .clipboard(1))]
+        case .welcome: frames = [("subpage", .clipboard(1)), ("clipboard", .clipboard(2)), ("actions", .actions(1))]
         case .shortcut: frames = [("calculation", .home(0, "128*32"))]
         case .permissions: frames = [("quarter", .window(.topLeftQuarter))]
-        case .ai: frames = [("draft", .chat(.draft(OnboardingConversation.question))), ("sending", .chat(.sent)),
-                             ("schedule", .chat(.schedule)), ("complete", .chat(.complete))]
+        case .ai:
+            let stream = OnboardingCue.script(for: .ai).dropFirst(3).dropLast()
+            frames = [("sent", .chat(.sent)), ("loading", .chat(.loading)), ("schedule", .chat(.schedule)),
+                      ("streaming-mid", stream[stream.startIndex + stream.count / 2].frame), ("streaming-done", .chat(.complete))]
         case .ready: return
         }
         defer { flow.previewFrame = .still(for: step) }
@@ -380,13 +454,8 @@ extension SettingsInteractionRegression {
         for (name, frame) in frames {
             guard script.contains(where: { $0.frame == frame }) else { throw Failure("Unreachable cue " + name) }
             flow.previewFrame = frame
-            // Let the native greeting finish its reveal in an occluded window.
-            try await pause(name == "draft" ? 2100 : 400)
+            try await pause(400)
             if frame.page == .clipboard && views(ClipboardCardMouseView.self, root).isEmpty { throw Failure("Clipboard rows") }
-            if case .chat(.draft(let text)) = frame {
-                guard let editor = views(ComposerTextView.self, root).first, editor.string == text,
-                      editor.convert(editor.bounds, to: root).minY > 160 else { throw Failure("Draft outside visible composer") }
-            }
             try await onboardingCapture(root, "onboarding-step\(step.rawValue + 1)-\(name)-light@2x", step: step)
         }
     }

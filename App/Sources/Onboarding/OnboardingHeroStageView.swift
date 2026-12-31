@@ -24,12 +24,21 @@ struct OnboardingHeroStageView: View {
 
     private var top: CGFloat { step == .ai ? 60 : 84 }
 
+    // Keep the wrapped last line of longer translations above the fade.
+    private var bottomInset: CGFloat {
+        switch step {
+        case .welcome: 0
+        case .ai: 48
+        default: OnboardingLayout.footerHeight + 4
+        }
+    }
+
     var body: some View {
         GeometryReader { viewport in
             let current = flow == nil || (flow?.step == step && flow?.visit == visit)
             let height = step == .ai ? viewport.size.height : min(viewport.size.height, top + DSLauncherSizing.expanded)
             let still = flow?.previewFrame ?? (reduceMotion ? OnboardingFrame.still(for: step) : nil)
-            OnboardingScene(app: app, step: step, playing: active && current && still == nil, still: still)
+            OnboardingScene(app: app, step: step, playing: active && current && still == nil && flow?.contentOpacity != 0, still: still)
                 .environment(\.dsGlassOverride, false)
                 .frame(width: step == .ai ? WindowMetrics.agentInitialSize.width : DSLauncherSizing.width)
                 .fixedSize(horizontal: false, vertical: true)
@@ -38,15 +47,15 @@ struct OnboardingHeroStageView: View {
                 .frame(width: viewport.size.width, height: height, alignment: .topLeading)
                 .mask {
                     LinearGradient(stops: [
-                        .init(color: .white, location: step == .ai ? 0.78 : 0.70),
-                        .init(color: .white.opacity(0.94), location: step == .ai ? 0.84 : 0.76),
-                        .init(color: .white.opacity(0.62), location: step == .ai ? 0.90 : 0.83),
-                        .init(color: .white.opacity(0.15), location: step == .ai ? 0.97 : 0.94),
+                        .init(color: .white, location: step == .ai ? 0.86 : 0.70),
+                        .init(color: .white.opacity(0.94), location: step == .ai ? 0.92 : 0.76),
+                        .init(color: .white.opacity(0.62), location: step == .ai ? 0.95 : 0.83),
+                        .init(color: .white.opacity(0.15), location: step == .ai ? 0.98 : 0.94),
                         .init(color: .clear, location: 1)
                     ], startPoint: .top, endPoint: .bottom)
                 }
         }
-        .padding(.bottom, step == .welcome ? 0 : OnboardingLayout.footerHeight + 4)
+        .padding(.bottom, bottomInset)
         .background { WindowActivityObserver(isActive: $active) }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -71,7 +80,7 @@ struct OnboardingScene: View {
             } else {
                 OnboardingLauncherPreview(app: app, step: step, frame: frame, playing: playing)
                     .id(frame.page)
-                    .transition(.offset(x: frame.page == .launcher ? -32 : 52).combined(with: .opacity))
+                    .transition(.offset(x: frame.page == .launcher ? -22 : 38).combined(with: .opacity))
             }
         }
         .frame(height: step == .ai ? WindowMetrics.agentInitialSize.height : DSLauncherSizing.expanded)
@@ -81,8 +90,12 @@ struct OnboardingScene: View {
             guard playing else { return }
             let cues = OnboardingCue.script(for: step)
             do {
+                let clock = ContinuousClock()
+                var deadline = clock.now
                 while !Task.isCancelled {
-                    try await Task.sleep(for: cues[cursor].hold)
+                    // Account for rendering time without replaying missed cues in a burst.
+                    deadline = max(deadline + cues[cursor].hold, clock.now + .milliseconds(16))
+                    try await clock.sleep(until: deadline)
                     try Task.checkCancellation()
                     cursor = (cursor + 1) % cues.count
                     let next = cues[cursor].frame
@@ -95,7 +108,7 @@ struct OnboardingScene: View {
     private var initial: OnboardingFrame {
         switch step {
         case .permissions: .window(.leftHalf)
-        case .ai: .chat(.empty)
+        case .ai: .chat(.sent)
         default: .home(0)
         }
     }

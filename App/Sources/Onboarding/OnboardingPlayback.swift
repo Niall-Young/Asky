@@ -15,43 +15,41 @@ struct OnboardingCue {
     @MainActor static func script(for step: OnboardingFlow.Step) -> [Self] {
         switch step {
         case .welcome:
-            // Allow the opening particle reveal to land before moving off the first row.
             return [
-                Self(.home(0), 2120), Self(.home(1), 740), Self(.home(2), 1050),
-                Self(.window(.leftHalf), 1370), Self(.window(.rightHalf), 980), Self(.window(.topHalf), 1360),
-                Self(.home(2), 1050), Self(.home(1), 690), Self(.home(0), 920),
-                Self(.clipboard(0), 1420), Self(.clipboard(1), 1190), Self(.clipboard(2), 1580)
+                Self(.home(0), 350), Self(.clipboard(0), 760), Self(.clipboard(1), 790), Self(.clipboard(2), 740),
+                Self(.home(0), 560), Self(.home(1), 590),
+                Self(.actions(0), 680), Self(.actions(1), 580), Self(.actions(2), 650),
+                Self(.home(1), 610)
             ]
         case .shortcut:
             let search = L10n.text("搜索", table: .onboarding)
-            let pauses = [186, 108, 154, 93, 211, 132, 168]
-            var cues = [Self(.home(0), 930)]
+            let pauses = [61, 47, 56, 49, 65, 52, 58]
+            var cues = [Self(.home(0), 300)]
             var prefix = ""
             for (index, character) in search.enumerated() {
                 prefix.append(character)
-                cues.append(Self(.home(0, prefix), prefix == search ? 940 : pauses[index % pauses.count]))
+                cues.append(Self(.home(0, prefix), prefix == search ? 610 : pauses[index % pauses.count]))
             }
-            cues += [Self(.home(1, search), 820), Self(.home(2, search), 1080), Self(.home(0, search), 540),
-                     Self(.home(0), 780)]
-            // Show a live calculation, then extend the operand and let the answer settle.
-            for (query, delay) in [("1", 140), ("12", 96), ("128", 240), ("128*", 175),
-                                   ("128*3", 720), ("128*32", 2200)] {
+            cues += [Self(.home(1, search), 550), Self(.home(2, search), 640), Self(.home(4, search), 740),
+                     Self(.home(0), 310)]
+            for (query, delay) in [("1", 53), ("12", 45), ("128", 65), ("128*", 59),
+                                   ("128*3", 63), ("128*32", 1150)] {
                 cues.append(Self(.home(0, query), delay))
             }
             return cues
         case .permissions:
             return [
-                Self(.window(.leftHalf), 1580), Self(.window(.rightHalf), 1360),
-                Self(.window(.topHalf), 1490), Self(.window(.topLeftQuarter), 1240),
-                Self(.window(.topRightQuarter), 1500), Self(.window(.topHalf), 1160)
+                Self(.window(.leftHalf), 370), Self(.window(.rightHalf), 710),
+                Self(.window(.topHalf), 670), Self(.window(.topLeftQuarter), 720),
+                Self(.window(.topRightQuarter), 690), Self(.window(.topHalf), 620)
             ]
         case .ai:
             return OnboardingConversation.script()
         case .ready:
             return [
-                Self(.home(0), 1850), Self(.home(1), 1460), Self(.home(2), 1610),
-                Self(.home(3), 1380), Self(.home(4), 1550), Self(.home(5), 1800),
-                Self(.home(3), 1370), Self(.home(1), 1240)
+                Self(.home(0), 340), Self(.home(1), 680), Self(.home(2), 710),
+                Self(.home(3), 610), Self(.home(4), 670), Self(.home(5), 790),
+                Self(.home(3), 640), Self(.home(1), 580)
             ]
         }
     }
@@ -60,6 +58,7 @@ struct OnboardingCue {
 enum OnboardingFrame: Equatable {
     case home(Int, String = "")
     case clipboard(Int)
+    case actions(Int)
     case window(WindowTilingCommandID)
     case chat(OnboardingConversation.Phase)
 
@@ -72,23 +71,26 @@ enum OnboardingFrame: Equatable {
         }
     }
 
-    enum Page { case launcher, clipboard, windows, chat }
+    enum Page { case launcher, clipboard, actions, windows, chat }
     var page: Page {
         switch self {
         case .home: .launcher
         case .clipboard: .clipboard
+        case .actions: .actions
         case .window: .windows
         case .chat: .chat
         }
     }
 
-    var animation: Animation {
+    var animation: Animation? {
         switch self {
-        case .home(_, let query) where !query.isEmpty: .easeInOut(duration: 0.22)
-        case .window: .spring(duration: 0.62, bounce: 0.06)
-        case .chat(.reply), .chat(.draft): .easeOut(duration: 0.12)
-        case .chat(.empty): .easeInOut(duration: 0.48)
-        default: .spring(duration: 0.48, bounce: 0.04)
+        case .home(0, let query) where !query.isEmpty: .easeOut(duration: 0.12)
+        // Let the native text renderer lay out each prefix once, without
+        // interpolating stale glyph bounds across several successive updates.
+        case .chat(.reply), .chat(.complete): nil
+        case .chat(.sent): .easeInOut(duration: 0.2)
+        case .window: .spring(response: 0.36, dampingFraction: 0.86)
+        default: .spring(response: 0.33, dampingFraction: 0.86)
         }
     }
 }

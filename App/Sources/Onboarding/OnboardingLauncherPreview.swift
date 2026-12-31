@@ -48,16 +48,27 @@ struct OnboardingLauncherPreview: View {
             case .clipboard:
                 // No monitoring, history queries, paste targets or live pasteboard.
                 let samples = [
-                    L10n.text("产品原型评审", table: .onboarding),
-                    L10n.text("整理同步会反馈，更新原型并发给参会人", table: .onboarding),
-                    L10n.text("检查演示链接和访问权限，预演关键流程", table: .onboarding),
-                    L10n.text("设计同步会", table: .onboarding),
-                    L10n.text("看看周五的日程，帮我安排评审前的准备工作", table: .onboarding),
-                    L10n.text("官方使用文档", table: .onboarding)
+                    L10n.text("欢迎使用 Asky", table: .onboarding) + "\n" +
+                        L10n.text("任何操作，只需要快捷键，全部收录在启动台中", table: .onboarding),
+                    "struct Workspace {\n    let name = \"Asky\"\n    let shortcut = \"⌥ Space\"\n}",
+                    "Asky", "let tools = [\"Search\", \"Notes\", \"Clipboard\"]",
+                    "⌘ C   ⌘ V", "Niall Young"
                 ]
                 clipboard?.items = samples.enumerated().map { index, text in
-                    ClipboardItem(id: "tour-\(index)", kind: .text, text: text, byteSize: text.utf8.count,
-                                  sourceApp: "Asky", contentHash: text, createdAt: Date().addingTimeInterval(-60 * Double(index + 1)))
+                    // The bundled app icon keeps the image preview offline.
+                    let icon = index == 2 ? Bundle.main.url(forResource: "AskyNative", withExtension: "icns") : nil
+                    return ClipboardItem(id: "tour-\(index)", kind: icon == nil ? .text : .image,
+                                         text: icon == nil ? text : nil, ocrText: "", filePath: icon?.path,
+                                         byteSize: icon == nil ? text.utf8.count : 0, sourceApp: "Asky",
+                                         contentHash: text, createdAt: Date().addingTimeInterval(-60 * Double(index + 1)))
+                }
+            case .actions:
+                // Use the catalog without probing hardware or executing an action.
+                model.filter = .systemActions
+                model.results = SystemActionCatalog.all.prefix(10).map { action in
+                    SearchResult(source: .keyword, target: TargetRef(kind: "system-action", identifier: action.id.rawValue),
+                                 title: L10n.text(action.titleKey, table: .systemActions),
+                                 subtitle: model.systemActionRowStatus(for: action), actions: [.open], score: 100)
                 }
             case .window:
                 model.filter = .windowManagement
@@ -68,7 +79,7 @@ struct OnboardingLauncherPreview: View {
             case .home:
                 var suggested = ["clipboard", "ai", "notepad", "windows", "files", "calculator",
                                  "systemSettings", "applications", "bookmark", "contacts"]
-                if step == .welcome { suggested.insert("windowManagement", at: 2) }
+                if step == .welcome { suggested.insert("systemActions", at: 1) }
                 recommendations = suggested.compactMap { id in
                     guard let command = LauncherModel.preparedSearchCommands.first(where: { $0.id == id }) else { return nil }
                     return SearchResult(source: .keyword, target: TargetRef(kind: "search-command", identifier: id),
@@ -93,6 +104,7 @@ struct OnboardingLauncherPreview: View {
             case .window(let id):
                 model.selection = model.results.firstIndex { $0.target.identifier == id.rawValue } ?? 0
             case .clipboard(let index): clipboard?.selection = index
+            case .actions(let index): model.selection = index
             case .chat: break
             }
         }
