@@ -835,8 +835,7 @@ final class AppModel {
         let alert = AppDialog.make()
         alert.messageText = NSLocalizedString("清空对话历史？", comment: "")
         alert.informativeText = NSLocalizedString("删除全部聊天和附件，保留已保存的长期记忆。", comment: "")
-        let confirm = alert.addButton(withTitle: NSLocalizedString("清空", comment: ""))
-        confirm.keyEquivalent = "\r"
+        alert.addDeliberateButton(NSLocalizedString("清空", comment: ""), risk: .destructive)
         alert.addButton(withTitle: NSLocalizedString("取消", comment: "")).keyEquivalent = "\u{1b}"
         guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return .cancelled }
         historyOperations += 1

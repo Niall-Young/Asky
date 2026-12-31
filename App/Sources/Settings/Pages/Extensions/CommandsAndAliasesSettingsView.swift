@@ -281,7 +281,7 @@ struct CommandsAndAliasesSettingsView: View {
             let alert = AppDialog.make()
             alert.messageText = L10n.text("删除快速链接")
             alert.informativeText = item.name
-            alert.addButton(withTitle: L10n.text("删除"))
+            alert.addDeliberateButton(L10n.text("删除"), risk: .deletionWithWarning)
             alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
             Task {
                 guard await AppDialog.present(alert, for: window) == .alertFirstButtonReturn,
@@ -394,7 +394,7 @@ struct CommandsAndAliasesSettingsView: View {
         let alert = AppDialog.make()
         alert.messageText = L10n.text("移除", table: .systemActions)
         alert.informativeText = item.title
-        alert.addButton(withTitle: L10n.text("移除", table: .systemActions))
+        alert.addDeliberateButton(L10n.text("移除", table: .systemActions), risk: .destructive)
         alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
         Task {
             guard await AppDialog.present(alert, for: window) == .alertFirstButtonReturn,

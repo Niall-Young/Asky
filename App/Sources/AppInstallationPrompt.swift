@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import ToolService
 
 @MainActor
@@ -21,7 +22,7 @@ enum AppInstallationPrompt {
             alert.informativeText = NSLocalizedString("应用程序中已有 Asky，请打开已安装的版本。", comment: "")
             alert.addButton(withTitle: NSLocalizedString("打开已安装的版本", comment: ""))
             alert.addButton(withTitle: NSLocalizedString("退出", comment: ""))
-            if alert.runModal() == .alertFirstButtonReturn {
+            if AppDialogPresenter.shared.runStartupAlert(alert) == .alertFirstButtonReturn {
                 do { try ToolService.reopenInstalledAppAfterExit(at: installed) }
                 catch { showError(error) }
             }
@@ -30,18 +31,17 @@ enum AppInstallationPrompt {
             alert.informativeText = NSLocalizedString("Asky 需要先安装到“应用程序”，才能正常授权和更新。安装后会自动重新打开。", comment: "")
             alert.addButton(withTitle: NSLocalizedString("安装并重新打开", comment: ""))
             alert.addButton(withTitle: NSLocalizedString("退出", comment: ""))
-            guard alert.runModal() == .alertFirstButtonReturn else {
+            guard AppDialogPresenter.shared.runStartupAlert(alert) == .alertFirstButtonReturn else {
                 NSApp.terminate(nil)
                 return true
             }
-            let progress = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 100),
-                                   styleMask: [.titled], backing: .buffered, defer: false)
-            progress.isReleasedWhenClosed = false
-            progress.title = NSLocalizedString("安装 Asky", comment: "")
-            let label = NSTextField(labelWithString: NSLocalizedString("正在安装…", comment: ""))
-            label.frame = NSRect(x: 24, y: 35, width: 272, height: 24)
-            progress.contentView?.addSubview(label)
-            progress.center()
+            let card = DSAlertDialog(title: L10n.text("安装 Asky"), message: L10n.text("正在安装…"),
+                                     surface: .window, close: {}) {
+                DSLoadingIndicator(ink: DSColor.Text.secondary)
+                    .frame(width: DSSizing.glyph, height: DSSizing.glyph).padding(.top, DSSpacing.md)
+            }
+            let progress = AppDialogPresenter.shared.standalonePanel(
+                card: AnyView(card), width: DSSizing.alertWidth, relativeTo: nil)
             progress.makeKeyAndOrderFront(nil)
             Task {
                 do {
@@ -56,12 +56,13 @@ enum AppInstallationPrompt {
     }
 
     private static func showError(_ error: Error) {
-        let alert = AppDialog.make()
+        let alert = AppContentAlert.detailed(
+            message: NSLocalizedString("请在 Finder 中将 Asky.app 拖入“应用程序”，然后从那里重新打开。", comment: ""),
+            details: [error.localizedDescription])
         alert.alertStyle = .warning
         alert.messageText = NSLocalizedString("无法安装 Asky", comment: "")
-        alert.informativeText = error.localizedDescription + "\n\n" + NSLocalizedString("请在 Finder 中将 Asky.app 拖入“应用程序”，然后从那里重新打开。", comment: "")
         alert.addButton(withTitle: NSLocalizedString("打开应用程序文件夹", comment: ""))
         alert.addButton(withTitle: NSLocalizedString("退出", comment: ""))
-        if alert.runModal() == .alertFirstButtonReturn { ToolService.revealAppInstallationFolder() }
+        if AppDialogPresenter.shared.runStartupAlert(alert) == .alertFirstButtonReturn { ToolService.revealAppInstallationFolder() }
     }
 }

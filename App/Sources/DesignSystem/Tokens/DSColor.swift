@@ -24,6 +24,7 @@ enum DSColor {
         static let primary = ink(0.90), secondary = ink(0.70), tertiary = ink(0.60)
         static let quaternary = ink(0.50), disabled = ink(0.30)
         static let placeholder = neutral(0.42, 0.40)
+        static let alertDestructive = pair(0xa32024, 0xff9d99)
         static let inverse = pair(0xffffff, 0x0e0f11)
         static let accent = pair(0x6144cf, 0xb4a4ff), success = pair(0x157347, 0x4bd18b)
         static let warning = pair(0x935506, 0xe8ad52), danger = pair(0xb53a38, 0xf18c87)
@@ -61,6 +62,10 @@ enum DSColor {
         static let desktopRidge = pair(0x778eb8, 0x25273b)
         static let desktopLake = pair(0x434e77, 0x141525)
         static let dialogAction = neutral(0.05, 0.10)
+        static let alertDetail = neutral(0.05, 0.075)
+        static let alertDestructive = pair(0xd72930, 0xc23b40, 0.11, 0.22)
+        static let alertDestructiveHover = pair(0xd72930, 0xc23b40, 0.16, 0.29)
+        static let alertPrimary = ink(0.90), alertPrimaryHover = ink(0.80)
         static let action = controlFill, tag = tagNeutral
         static let input = pair(0xffffff, 0x2a2a2e), pickerSelection = neutral(0.075, 0.11)
         static let segment = pair(0xffffff, 0x515156)

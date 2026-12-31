@@ -41,6 +41,7 @@ extension View {
 extension EnvironmentValues {
     @Entry var dsInlineField = false
     @Entry var dsSettingsDialog = false
+    @Entry var dsDialogCellAccessory = false
 }
 
 /// One cell owns the text stack, first-line alignment and insets. A catalog
@@ -137,7 +138,9 @@ struct DSCellLayout<Artwork: View, Label: View, Accessory: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .modifier(DSCellLabelActions(helpText: helpText, edit: edit))
             HStack(spacing: DSSpacing.accessoryGap) { accessory() }
-                .environment(\.dsInlineField, !dialog).layoutPriority(1)
+                .environment(\.dsInlineField, true)
+                .environment(\.dsDialogCellAccessory, dialog)
+                .layoutPriority(1)
         }
         .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
         .padding(.vertical, multiline ? (dialog ? DSSpacing.sm : DSSpacing.md) : DSSpacing.none)

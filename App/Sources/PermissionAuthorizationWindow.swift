@@ -5,7 +5,7 @@ import Theme
 import ToolService
 
 @MainActor @Observable
-private final class PermissionAuthorizationModel {
+final class PermissionAuthorizationModel {
     let permission: SystemPermission
     var docked = false
     var preparing = true
@@ -67,7 +67,7 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         self.generation = generation
         let model = PermissionAuthorizationModel(permission: permission)
         self.model = model
-        let view = PermissionAuthorizationView(model: model, close: { [weak self] in self?.cancel() },
+        let view = DSPermissionDialog.Compact(model: model, canDrag: SystemPermissions.canDragApp(at: SystemPermissions.appURL), close: { [weak self] in self?.cancel() },
             reopenSettings: { [weak self] in self?.openSettings(for: model) },
             relaunch: {
                 do { try SystemPermissions.relaunchApp() }
@@ -75,6 +75,7 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
             },
             dropEnded: { [weak self] accepted in self?.dropEnded(accepted, model: model, generation: generation) })
             .environment(\.colorScheme, colorScheme)
+            .windowSurfaceBackground(in: DSRadius.shape(DSRadius.xxl))
         let host = NSHostingView(rootView: view)
         let panel = AuthorizationPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                        backing: .buffered, defer: false)
@@ -182,6 +183,8 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
             followSettings()
         } catch {
             model.message = error.localizedDescription
+            undock()
+            resizeToContent()
             showUnattachedPanel()
         }
     }
@@ -210,7 +213,7 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) { cancel() }
 
     private func resizeToContent() {
-        guard model?.docked != true, let panel, let content = hostingView else { return }
+        guard let panel, let content = hostingView else { return }
         content.layoutSubtreeIfNeeded()
         let size = content.fittingSize
         if size.width > 0, size.height > 0, size != panel.frame.size {
@@ -247,17 +250,15 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         let animate = !model.docked && panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         model.docked = true
         panel.isMovableByWindowBackground = false
-        let target = Self.dockedFrame(settings: frame, visible: screen.visibleFrame)
+        let target = Self.dockedFrame(settings: frame, visible: screen.visibleFrame, height: panel.frame.height)
         if panel.frame != target { panel.setFrame(target, display: true, animate: animate) }
         if !panel.isVisible { panel.makeKeyAndOrderFront(nil) }
     }
 
-    private static func dockedFrame(settings: CGRect, visible: CGRect) -> CGRect {
-        // Before Accessibility is granted Quartz exposes only the outer frame.
-        // The standard 740 pt Settings window has a 232 pt sidebar and a 508 pt detail pane.
-        let width = min(max(settings.width - 232, 420), visible.width)
-        let height = PermissionCardLayout.dockedHeight
-        let x = min(max(settings.maxX - width, visible.minX), visible.maxX - width)
+    static func dockedFrame(settings: CGRect, visible: CGRect, height: CGFloat) -> CGRect {
+        // Keep the permission list available as a drop target alongside the alert.
+        let width = min(DSSizing.permissionWidth, visible.width)
+        let x = min(max(settings.minX, visible.minX), visible.maxX - width)
         let top = min(max(settings.maxY, visible.minY + height), visible.maxY)
         return CGRect(x: x, y: top - height, width: width, height: height)
     }
@@ -267,86 +268,4 @@ private final class AuthorizationPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) { close() }
-}
-
-private struct PermissionAuthorizationView: View {
-    let model: PermissionAuthorizationModel
-    let close: () -> Void
-    let reopenSettings: () -> Void
-    let relaunch: () -> Void
-    let dropEnded: (Bool) -> Void
-
-    private var canDrag: Bool { SystemPermissions.canDragApp(at: SystemPermissions.appURL) }
-
-    var body: some View {
-        VStack(spacing: PermissionCardLayout.spacing) {
-            HStack(spacing: 8) {
-                Text(model.permission.title)
-                    .font(.system(size: 14, weight: .medium))
-                Spacer(minLength: 0)
-                if model.needsRelaunch {
-                    Button(NSLocalizedString("重新启动 Asky", comment: ""), action: relaunch)
-                        .compatibleGlassButtonStyle(prominent: true)
-                        .controlSize(.small)
-                }
-                Button(action: close) {
-                    Image(mingCute: "xmark", size: 12)
-                        .frame(width: 28, height: 28)
-                        .contentShape(.circle)
-                        .glassHoverFeedback(in: Circle())
-                }
-                .buttonStyle(.pressScale).foregroundStyle(ThemeColor.kTextSubtle)
-                .accessibilityLabel(NSLocalizedString("关闭", comment: ""))
-            }
-            .padding(.leading, 8)
-            .frame(height: PermissionCardLayout.headerHeight)
-
-            card
-                .frame(maxWidth: .infinity)
-                .frame(height: model.docked ? PermissionCardLayout.cardHeight : 80)
-
-            if let message = model.message {
-                DSFeedback(message: message, actions: [
-                    .init(title: L10n.text("打开系统设置"), perform: reopenSettings)
-                ])
-            }
-        }
-        .padding(PermissionCardLayout.inset)
-        .frame(width: model.docked ? nil : 400)
-        .foregroundStyle(ThemeColor.kText)
-        .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: PermissionCardLayout.radius, style: .continuous))
-    }
-
-    private var card: some View {
-        let visible = canDrag && !model.preparing && !model.cardAbsent
-        return ZStack {
-            // Keep the drag source mounted until AppKit reports completion or cancellation.
-            if canDrag {
-                PermissionAppDragCard(onStarted: { model.cardAbsent = true }, onEnded: dropEnded,
-                                      instruction: instruction)
-                    .opacity(visible ? 1 : 0)
-                    .allowsHitTesting(visible)
-                    .accessibilityHidden(!visible)
-            }
-            if !visible {
-                Text(instruction)
-                    .font(.system(size: 13))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 8)
-            }
-        }
-    }
-
-    private var instruction: String {
-        if model.preparing { return L10n.text("正在准备授权…") }
-        if !canDrag { return L10n.text("请先将 Asky.app 移到“应用程序”文件夹并重新打开，再拖拽授权。") }
-        if model.cardAbsent && model.dropped {
-            return model.needsRelaunch ? L10n.text("开启 Asky 后，重新启动应用。") : L10n.text("在列表中开启 Asky。")
-        }
-        if model.dropped { return L10n.text("仍未生效，请再拖一次。") }
-        if model.regrant { return L10n.text("先移除旧的 Asky，再拖入列表并开启。") }
-        if model.needsRelaunch { return L10n.text("拖入列表并开启，然后重启 Asky。") }
-        return L10n.text("拖入权限列表并开启。")
-    }
 }

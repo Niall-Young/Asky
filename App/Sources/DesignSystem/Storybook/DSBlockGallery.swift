@@ -69,7 +69,7 @@ struct DSBlockGallery: View {
 
     var body: some View {
         DSSettingsPreview()
-        DSDialogPreview().padding(.vertical, DSSpacing.xxl).frame(maxWidth: .infinity)
+        DSDialogPreview().environment(\.dsDialogKeyboardEnabled, false).padding(.vertical, DSSpacing.xxl).frame(maxWidth: .infinity)
         DSCompactListBlock(title: "Search Scopes", subtitle: "Folders included in file search.",
                                  items: folders, empty: "No folders") {
             DSButton(title: "Add Folder", style: .iconOnly, icon: "plus") {
@@ -109,41 +109,6 @@ struct DSBlockGallery: View {
                 if requests.contains(item.name) { DSTag(title: "Connected", tone: .success) }
                 DSButton(title: requests.contains(item.name) ? "Disconnect" : "Connect") {
                     if !requests.insert(item.name).inserted { requests.remove(item.name) }
-                }
-            }
-        }
-    }
-}
-
-struct DSDialogPreview: View {
-    @State private var source = "Detect Language"
-    @State private var target = "English"
-    @State private var output = "Show in Asky"
-    @State private var name = "Translate to English"
-    @State private var savedName = "Translate to English"
-    private let languages = ["English", "French", "Japanese"]
-
-    var body: some View {
-        DSSettingsDialogTemplate(
-            title: "New Translate Command",
-            width: SettingsMetrics.dialogWidthStandard, primaryTitle: "Create Command",
-            primaryDisabled: name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            primaryAction: { savedName = name }, cancelTitle: "Cancel", close: { name = savedName }
-        ) {
-            DSSectionCard {
-                DSCell(title: "Translate From", subtitle: "Language to translate from") {
-                    DSSelect(selection: $source, options: (["Detect Language"] + languages).map { ($0, $0) })
-                }
-                DSCell(title: "Translate To", subtitle: "Language to translate to") {
-                    DSSelect(selection: $target, options: languages.map { ($0, $0) })
-                }
-                DSCell(title: "Output Behavior", subtitle: "Where to put the translation") {
-                    DSSelect(selection: $output, options: ["Show in Asky", "Copy to Clipboard"].map { ($0, $0) })
-                }
-            }
-            DSSectionCard {
-                DSCell(title: "Command Name") {
-                    DSInput(text: $name, placeholder: "Command Name").frame(width: DSSizing.ruleField)
                 }
             }
         }

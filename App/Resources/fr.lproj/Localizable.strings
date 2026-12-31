@@ -961,7 +961,7 @@
 "添加 API 供应商" = "Ajouter un fournisseur d’API";
 "编辑 API 供应商" = "Modifier le fournisseur d’API";
 "删除此供应商配置？" = "Supprimer la configuration de ce fournisseur ?";
-"将移除「%@」（%@）及其保存在钥匙串中的 API Key" = "Cela supprimera « %@ » (%@) et sa clé API enregistrée dans le Trousseau.";
+"将同时删除保存在钥匙串中的 API Key" = "La clé API enregistrée dans le Trousseau sera également supprimée.";
 "请等待当前 AI 任务结束后切换模型" = "Attendez la fin de la tâche IA en cours avant de changer de modèle.";
 "请等待当前 AI 任务结束后删除当前模型" = "Attendez la fin de la tâche IA en cours avant de supprimer le modèle actif.";
 "你说，我在听" = "Allez-y, je vous écoute";

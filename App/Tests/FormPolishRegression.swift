@@ -108,6 +108,8 @@ extension ScriptCommandsRegression {
             precondition(owner?.isVisible == false && alert.informativeText == QuickAction.Preset.grammar.title)
             precondition(alert.buttons.map(\.title) == [L10n.text("删除"), L10n.text("取消")])
             precondition(!alert.buttons.contains(where: \.hasDestructiveAction))
+            let specs = AppDialogPresenter.makeButtonSpecs(from: alert.buttons) { _ in }
+            precondition(specs[0].isDestructive && !specs[1].isDestructive && specs[0].keyEquivalent.isEmpty)
             count += 1
             return count == 1 ? .alertSecondButtonReturn : .alertFirstButtonReturn
         }

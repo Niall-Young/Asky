@@ -117,15 +117,13 @@ struct CommandLinkDispatcher {
     }
 
     private static func askConsent(title: String, url: URL, query: String?) async -> NSApplication.ModalResponse {
-        let alert = AppDialog.make()
+        let alert = AppContentAlert.detailed(
+            message: L10n.text("始终允许后，任何应用或网页都能使用此链接"),
+            details: [title, url.absoluteString, query].compactMap { $0 })
         alert.messageText = L10n.text("允许外部链接运行此指令？")
-        alert.informativeText = [title, url.absoluteString, query,
-                                 L10n.text("始终允许后，任何应用或网页都能使用此链接")]
-            .compactMap { $0 }.joined(separator: "\n\n")
-        // The shared presenter routes Return to the first button.
         alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
-        alert.addButton(withTitle: L10n.text("仅运行一次"))
-        alert.addButton(withTitle: L10n.text("始终允许"))
+        alert.addDeliberateButton(L10n.text("仅运行一次"))
+        alert.addDeliberateButton(L10n.text("始终允许"))
         return await AppDialog.present(alert)
     }
 

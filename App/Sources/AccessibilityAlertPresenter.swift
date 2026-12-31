@@ -14,11 +14,7 @@ enum AccessibilityAlertPresenter {
         isPresenting = true
         defer { isPresenting = false }
 
-        let alert = AppDialog.make()
-        alert.messageText = message
-        alert.addButton(withTitle: L10n.text("前往系统权限"))
-        alert.addButton(withTitle: L10n.text("好")).keyEquivalent = "\u{1b}"
-        NSApp.activate()
+        let alert = DSPermissionDialog.alert(.system(.accessibility), reason: message, step: .permissionsPage)
         if await AppDialog.present(alert) == .alertFirstButtonReturn {
             app.openSettings(.permissions)
         }

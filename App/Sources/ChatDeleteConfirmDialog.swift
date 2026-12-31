@@ -3,7 +3,6 @@ import SwiftUI
 import Theme
 
 /// Centered in-window Liquid Glass confirmation dialog for permanently deleting a chat message.
-/// Shares Asky's unified `AppDialogCard` glass chrome, generous spacing, and native macOS 26 capsule controls.
 struct ChatDeleteConfirmPresentation: ViewModifier {
     let isPresented: Bool
     let confirmDisabled: Bool
@@ -39,6 +38,7 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .accessibilityHidden(isPresented)
             .background(AppDialogViewReader(box: anchorBox).allowsHitTesting(false))
             .background {
                 ChatLocalEventMonitor(enabled: isPresented, surface: .modal(owner: { anchorBox.view?.window }),
@@ -52,23 +52,24 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
                             .contentShape(.rect)
                             .accessibilityHidden(true)
 
-                        AppDialogCard(
+                        DSConfirmDialog(
                             title: NSLocalizedString("删除这条消息？", comment: ""),
                             message: NSLocalizedString("这会永久删除你的消息。此操作无法撤销", comment: ""),
                             buttons: [
                                 AppDialogButtonSpec(
                                     id: 0,
                                     title: NSLocalizedString("删除", comment: ""),
-                                    role: .neutral,
-                                    keyEquivalent: "\r",
+                                    role: .prominent,
+                                    keyEquivalent: "",
                                     isDisabled: confirmDisabled,
+                                    isDestructive: true,
                                     accessibilityID: "chat-delete-confirm-delete",
                                     action: onConfirm
                                 ),
                                 AppDialogButtonSpec(
                                     id: 1,
                                     title: NSLocalizedString("取消", comment: ""),
-                                    role: .neutral,
+                                    role: .cancel,
                                     keyEquivalent: "\u{1b}",
                                     accessibilityID: "chat-delete-confirm-cancel",
                                     action: onCancel
@@ -136,14 +137,10 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
     }
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if event.keyCode == 53 {
-            onCancel()
-        } else if (event.keyCode == 36 || event.keyCode == 76) && flags.isEmpty {
-            if !confirmDisabled { onConfirm() }
-        } else if flags.contains(.command) {
-            return false
-        }
+        // The scoped shell owns Escape, Tab and focused button activation.
+        if [53, 48, 49].contains(event.keyCode) { return false }
+        if (event.keyCode == 36 || event.keyCode == 76),
+           event.window?.firstResponder is FormButtonAnchor.Anchor { return false }
         return true
     }
 }

@@ -81,7 +81,7 @@ final class StorybookWindow: NSObject, NSWindowDelegate {
 }
 
 struct DSStorybook: View {
-    enum Tab: String, CaseIterable { case tokens = "Tokens", settings = "Settings", launcher = "Launcher", ai = "AI" }
+    enum Tab: String, CaseIterable { case tokens = "Tokens", settings = "Settings", launcher = "Launcher", ai = "AI", dialogs = "Dialogs" }
     enum SettingsPage: String, CaseIterable { case components = "Components", blocks = "Blocks & Templates" }
     enum Appearance: String, CaseIterable { case light = "Light", dark = "Dark", split = "Split" }
     @State var tab: Tab = .settings
@@ -116,6 +116,9 @@ struct DSStorybook: View {
             }
             if tab == .ai {
                 DSAIGallery(appearance: appearance, metrics: metrics)
+            } else if tab == .dialogs {
+                DSDialogGallery(appearance: appearance, exporting: exporting)
+                    .environment(\.dsShowMetrics, metrics)
             } else if exporting {
                 pages
             } else {
@@ -169,7 +172,7 @@ struct DSStorybook: View {
                         AskyScrollView(.horizontal) { gallery }
                     }
                 }
-            case .ai: EmptyView()
+            case .ai, .dialogs: EmptyView()
             }
         }
         .frame(maxWidth: tab == .launcher ? DSLauncherSizing.width :

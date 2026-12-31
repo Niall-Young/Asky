@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import Contracts
 import SwiftUI
 import Theme
+import ToolService
 
 /// Inline snippet editing actions shared by the editor toolbar and keyboard shortcuts.
 enum SnippetFormatAction: String, CaseIterable {
@@ -293,28 +294,24 @@ enum RichTextFormatting {
             return
         }
         guard let window = editor.window else { return }
-        let alert = NSAlert()
+        let alert = AppContentAlert()
         alert.messageText = L10n.text("插入链接", table: .snippets)
-        alert.informativeText = L10n.text("输入链接地址", table: .snippets)
-        let field = NSTextField(string: currentStyle.link ?? "")
-        field.placeholderString = "https://example.com"
-        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
-        alert.accessoryView = field
-        let confirm = alert.addButton(withTitle: L10n.text("确定"))
-        confirm.keyEquivalent = "\r"
-        let cancel = alert.addButton(withTitle: L10n.text("取消"))
-        cancel.keyEquivalent = "\u{1b}"
-        alert.window.initialFirstResponder = field
-        alert.beginSheetModal(for: window) { response in
-            MainActor.assumeIsolated {
-                defer { window.makeFirstResponder(editor) }
-                guard response == .alertFirstButtonReturn else { return }
-                let raw = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if raw.isEmpty {
-                    applyLink("", in: editor, selection: selection, baseStyle: currentStyle, base: base, scheme: scheme)
-                } else if let url = normalizedURL(raw) {
-                    applyLink(url, in: editor, selection: selection, baseStyle: currentStyle, base: base, scheme: scheme)
-                }
+        alert.addButton(withTitle: L10n.text("确定"))
+        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+        var submitted: String?
+        alert.render = { buttons, surface, _ in
+            AnyView(DSLinkDialog(original: currentStyle.link ?? "", surface: surface, submit: { value in
+                submitted = value
+                buttons[0].action()
+            }, close: buttons[1].action))
+        }
+        Task { @MainActor [weak editor, weak window] in
+            guard let window, let editor, editor.window === window else { return }
+            let response = await AppDialog.present(alert, for: window)
+            guard editor.window === window, editor.string == nsText as String else { return }
+            editor.setSelectedRange(selection)
+            if response == .alertFirstButtonReturn, let submitted {
+                applyLink(submitted, in: editor, selection: selection, baseStyle: currentStyle, base: base, scheme: scheme)
             }
         }
     }

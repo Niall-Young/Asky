@@ -8,7 +8,9 @@ struct PermissionAppDragCard: NSViewRepresentable {
     let onStarted: () -> Void
     let onEnded: (Bool) -> Void
     let instruction: String
+    var simulateDrop = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dsGlassOverride) private var glassOverride
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func makeNSView(context: Context) -> PermissionCardHostingView {
@@ -17,12 +19,14 @@ struct PermissionAppDragCard: NSViewRepresentable {
 
     func updateNSView(_ view: PermissionCardHostingView, context: Context) {
         view.rootView = card
+        view.simulateDrop = simulateDrop
         view.onStarted = onStarted
         view.onEnded = onEnded
     }
 
     private var card: PermissionAppCard {
-        PermissionAppCard(colorScheme: colorScheme, reduceTransparency: reduceTransparency, instruction: instruction)
+        PermissionAppCard(colorScheme: colorScheme, reduceTransparency: reduceTransparency,
+                          instruction: instruction, glassOverride: glassOverride)
     }
 }
 
@@ -36,6 +40,7 @@ final class PermissionCardHostingView: NSView, NSDraggingSource {
     var onStarted: () -> Void
     var onEnded: (Bool) -> Void
     private var mouseDownPoint: NSPoint?
+    var simulateDrop = false
     private var dragging = false
 
     init(rootView: PermissionAppCard, onStarted: @escaping () -> Void, onEnded: @escaping (Bool) -> Void) {
@@ -69,8 +74,13 @@ final class PermissionCardHostingView: NSView, NSDraggingSource {
 
     override func mouseDragged(with event: NSEvent) {
         guard !dragging, let start = mouseDownPoint,
-              hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) >= 3,
-              SystemPermissions.canDragApp(at: SystemPermissions.appURL),
+              hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) >= 3 else { return }
+        if simulateDrop {
+            beginCardDrag()
+            finishCardDrag(operation: .copy)
+            return
+        }
+        guard SystemPermissions.canDragApp(at: SystemPermissions.appURL),
               let image = cardSnapshot() else { return }
         let item = NSDraggingItem(pasteboardWriter: SystemPermissions.appURL as NSURL)
         item.setDraggingFrame(bounds, contents: image)
@@ -112,33 +122,25 @@ final class PermissionCardHostingView: NSView, NSDraggingSource {
 }
 
 enum PermissionCardLayout {
-    static let radius: CGFloat = 16
+    static let radius = DSRadius.xxl
     static let inset: CGFloat = 8
-    static let headerHeight: CGFloat = 28
-    static let spacing: CGFloat = 4
     static let cardHeight: CGFloat = 60
-    static let dockedHeight = headerHeight + spacing + cardHeight + 2 * inset
 }
 
 struct PermissionAppCard: View {
     let colorScheme: ColorScheme
     let reduceTransparency: Bool
     let instruction: String
+    var glassOverride: Bool?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: PermissionCardLayout.radius - PermissionCardLayout.inset,
                                      style: .continuous)
         HStack(spacing: 10) {
-            Image(nsImage: SystemPermissions.appIcon)
+            Image(nsImage: NSApp.applicationIconImage)
                 .resizable().frame(width: 44, height: 44)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Asky.app").font(.system(size: 15, weight: .medium))
-                Text(instruction)
-                    .font(.system(size: 13))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            DSLabel("Asky.app").dsTextStyle(.cellTitle)
             Spacer(minLength: 0)
             Image(mingCute: "hand.draw", size: 18)
                 .foregroundStyle(ThemeColor.kIconSubtle)
@@ -154,5 +156,6 @@ struct PermissionAppCard: View {
         .accessibilityLabel(NSLocalizedString("Asky 应用授权卡片，拖到系统设置的应用列表", comment: ""))
         .accessibilityHint(instruction)
         .environment(\.colorScheme, colorScheme)
+        .environment(\.dsGlassOverride, glassOverride)
     }
 }

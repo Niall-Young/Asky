@@ -21,7 +21,7 @@ enum DSTypography {
 
     enum Token: String, CaseIterable {
         case feedback, feedbackAction
-        case metricValue, heroTitle, pageTitle, dialogTitle, sectionHeader, cardTitle, body, cellTitle
+        case metricValue, heroTitle, pageTitle, dialogTitle, alertTitle, alertBody, sectionHeader, cardTitle, body, cellTitle
         case subheadline, cellSubtitle, compactRow, control, button, tag, caption, kbd, monoCode
 
         var fontSize: CGFloat {
@@ -29,7 +29,8 @@ enum DSTypography {
             case .metricValue: 42
             case .feedback: 14
             case .feedbackAction: 13
-            case .dialogTitle: 16
+            case .dialogTitle, .alertTitle: 16
+            case .alertBody: 13
             case .heroTitle, .pageTitle: 20
             case .cardTitle, .body, .cellTitle, .compactRow, .control, .button: 14
             case .sectionHeader, .subheadline, .cellSubtitle, .tag, .caption, .kbd, .monoCode: 12
@@ -39,7 +40,7 @@ enum DSTypography {
         @MainActor var font: NSFont {
             switch self {
             case .metricValue: DINish.bold(fontSize)
-            case .heroTitle, .pageTitle: .systemFont(ofSize: fontSize, weight: .semibold)
+            case .heroTitle, .pageTitle, .alertTitle: .systemFont(ofSize: fontSize, weight: .semibold)
             case .feedbackAction: .systemFont(ofSize: fontSize, weight: .medium)
             case .monoCode: .monospacedSystemFont(ofSize: fontSize, weight: .regular)
             default: .systemFont(ofSize: fontSize, weight: .regular)

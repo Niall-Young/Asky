@@ -9,6 +9,10 @@ enum DSRadius {
         max(minRadius, outer - inset)
     }
 
+    static func button(height: CGFloat) -> CGFloat {
+        height == DSSizing.formInputHeight ? md : sm
+    }
+
     static func shape(_ radius: CGFloat) -> RoundedRectangle {
         RoundedRectangle(cornerRadius: radius, style: .continuous)
     }
@@ -44,6 +48,8 @@ enum DSSpacing {
 }
 
 enum DSSizing {
+    static let alertWidth: CGFloat = 284, permissionWidth: CGFloat = 300, inputAlertWidth: CGFloat = 312
+    static let alertIcon: CGFloat = 56, alertDetailLimit: CGFloat = 132
     static let cellSingleHeight: CGFloat = 46, cellCompactRowHeight: CGFloat = 34
     static let floatingToolbarHeight: CGFloat = 36
     static let switchWidth: CGFloat = 36, switchHeight: CGFloat = 16

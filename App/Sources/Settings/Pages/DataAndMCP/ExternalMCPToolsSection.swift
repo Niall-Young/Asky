@@ -73,31 +73,22 @@ struct ExternalMCPAuthorizationDialog: View {
     }
 
     var body: some View {
-        DSSettingsDialogTemplate(
-            title: L10n.text("授权"),
-            width: SettingsMetrics.dialogWidthCompact,
-            primaryTitle: state.loginTitle,
-            primaryDisabled: !state.enabled || state.authorizing || state.status == .connecting,
-            primaryLoading: state.authorizing || state.status == .connecting,
-            primaryAction: { state.authorize(app, id: id) },
-            cancelTitle: L10n.text("取消"),
-            close: {
-                if state.authorizing { state.cancelAuthorization(app, id: id) }
-                close()
-            },
-            leadingLink: state.hasCredential ? SettingsDialogLink(
-                title: L10n.text("退出授权"), identifier: "external-mcp-logout", disabled: state.authorizing,
-                action: { state.logout(app, id: id) }
-            ) : nil
-        ) {
-            DSSectionCard {
-                DSCell(title: state.name) {
-                    DSActivitySnapshot(value: state, busy: state.busy, fallback: MCPServerState()) { sample, visible in
-                        DSTag(title: sample.authorizationSummary, tone: sample.authorizationTone).dsActivityFade(visible)
-                    }
-                }.help(detail ?? state.name)
-            }
+        let cancel = DSDialogAction(title: state.authorizing ? L10n.text("取消") : L10n.text("关闭"),
+                                    identifier: "settings-dialog-close") {
+            if state.authorizing { state.cancelAuthorization(app, id: id) }
+            close()
         }
+        let login = DSDialogAction(title: state.loginTitle, identifier: "settings-dialog-submit",
+                                   disabled: !state.enabled || state.authorizing || state.status == .connecting,
+                                   loading: state.authorizing || state.status == .connecting) {
+            state.authorize(app, id: id)
+        }
+        let logout = DSDialogAction(title: L10n.text("退出授权"), identifier: "external-mcp-logout",
+                                    disabled: state.authorizing) { state.logout(app, id: id) }
+        DSAlertDialog(title: L10n.text("授权"), subtitle: state.authorizationSummary, message: state.name,
+                      details: detail.map { [$0] } ?? [], width: DSSizing.permissionWidth, surface: .settings,
+                      cancel: cancel, alternatives: state.hasCredential ? [logout] : [],
+                      primary: login, close: cancel.invoke) { EmptyView() }
     }
 }
 

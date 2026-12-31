@@ -114,6 +114,24 @@ private actor LauncherArtworkWorker {
         return value
     }
 
+    // Keep alert-size images out of the small, heavily reused row cache.
+    func alertArtwork(_ request: LauncherArtworkRequest) -> LauncherRowPresentation? {
+        guard !Task.isCancelled else { return nil }
+        let pixels = 128
+        let icon: NSImage?
+        switch request {
+        case .systemSetting(let id):
+            icon = SystemSettingArtwork.icon(for: id, pixels: pixels)
+        case .privacyGraphic(let graphic):
+            icon = SystemSettingArtwork.registeredIcon(graphic.rawValue, pixels: pixels)
+        case .application(let bundleID):
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+            icon = ToolService.rasterizedIconIfPossible(NSWorkspace.shared.icon(forFile: url.path), pixelSize: pixels)
+        default: return nil
+        }
+        return LauncherRowPresentation(icon: icon, fileType: nil)
+    }
+
     private static func bitmap(for path: String) -> NSImage? {
         ToolService.rasterizedIconIfPossible(NSWorkspace.shared.icon(forFile: path),
                                              pixelSize: ToolService.launcherArtworkPixels)
@@ -129,6 +147,10 @@ extension ToolService {
     /// Synchronous insert for main-actor callers that must answer without awaiting the worker.
     static func storeLauncherPresentation(_ value: LauncherRowPresentation, for request: LauncherArtworkRequest) {
         PresentationCache.shared.store(value, for: request)
+    }
+
+    public static func loadAlertArtwork(for request: LauncherArtworkRequest) async -> LauncherRowPresentation? {
+        await LauncherArtworkWorker.shared.alertArtwork(request)
     }
 
     public static func loadLauncherPresentation(for request: LauncherArtworkRequest) async -> LauncherRowPresentation? {

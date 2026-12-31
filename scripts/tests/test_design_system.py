@@ -22,6 +22,55 @@ class DesignSystemTokenTests(unittest.TestCase):
             path.write_text(code)
             return rules.check_design_system_tokens(root)
 
+    def test_warning_style_is_reserved_for_alert_primary(self):
+        for style in (".destructive", "DSButton.Style.destructive", ".alertDestructive", "DSButton.Style.alertDestructive"):
+            self.assertTrue(self.check(f'DSButton(title: label, style: {style}) {{}}'))
+        self.assertFalse(self.check('DSButton(title: "Delete", style: .dialogSubmit) {}'))
+
+    def test_dialog_gallery_uses_production_views_offline(self):
+        design = scripts.parent / "App/Sources/DesignSystem"
+        files = list((design / "Storybook").rglob("DSDialog*.swift"))
+        gallery = "\n".join(rules._swift_code(file.read_text()) for file in files)
+        for name in ("DSConfirmDialog", "DSPermissionDialog", "DSPermissionDialog.Compact",
+                     "DSFormDialog", "DSLinkDialog", "RaycastPasswordDialog", "DSSectionCard", "DSSelect", "DSInput"):
+            self.assertRegex(gallery, re.escape(name) + r"\s*[(\{]")
+        self.assertIn("simulateDrop: true", gallery)
+        self.assertIn("DSDialogGallery(", (design / "Storybook/Storybook.swift").read_text())
+        self.assertNotRegex(gallery, r"\b(?:Text|Button|SecureField|TextField|DSKeycaps|KeycapBadge|"
+                           r"NSAlert|NSPanel|NSWindow|RoundedRectangle|Rectangle|Canvas|Image)\s*\(")
+        self.assertNotRegex(gallery, r"\b(?:Keychain|SecItem\w*|URLSession|NSWorkspace|NSApp|SystemPermissions|"
+                           r"AppModel|AppDialog|NSOpenPanel|NSSavePanel|FileManager|UserDefaults)\b")
+        self.assertNotRegex(gallery, r"\.(?:alert|sheet|confirmationDialog|keyboardShortcut|onDrag)\s*\(")
+        for name in ("DSConfirmDialog", "DSPermissionDialog"):
+            source = (design / f"Blocks/{name}.swift").read_text()
+            self.assertIn("DSAlertDialog(", source)
+            self.assertNotIn("DSDialogShell(", source)
+        self.assertIn("DSDialogShell(", (design / "Blocks/DSFormDialog.swift").read_text())
+        alert = (design / "Blocks/DSAlertDialog.swift").read_text()
+        self.assertNotRegex(alert, r"DSSectionCard|DSCell\(|Border\.divider|Divider\(")
+        self.assertIn("DSColor.Surface.alertDetail", alert)
+        self.assertIn("AskyScrollView { detailRows }", alert)
+        self.assertIn("prominent ? (destructivePrimary ? .alertDestructive", alert)
+        permission = (design / "Blocks/DSPermissionDialog.swift").read_text()
+        self.assertIn("subtitle: step.status", permission)
+        self.assertNotIn("DSTag(", permission)
+        self.assertIn("DSAlertInput(", (design / "Blocks/DSLinkDialog.swift").read_text())
+        adapter = (design / "Blocks/DSSettingsDialogTemplate.swift").read_text()
+        self.assertIn("DSFormDialog(", adapter)
+        self.assertNotIn("DSButton(", adapter)
+
+    def test_text_only_form_dialog_titles(self):
+        for name in ("DSFormDialog", "DSSettingsDialogTemplate", "DSDialogShell"):
+            for example in ("var iconAsset: String?", "let headerIcon: AnyView?",
+                            'HStack { Image("star"); DSLabel(title) }',
+                            'Label(title, systemImage: "star")', "titleIcon?.frame(width: 16)"):
+                with self.subTest(name=name, example=example):
+                    errors = self.check(f"struct {name}<Content: View>: View {{ {example} }}")
+                    self.assertTrue(any("[E46] Form dialog titles" in issue for issue in errors))
+            self.assertTrue(self.check(f'{name}(title: title, icon: appIcon) {{ fields }}', "Settings/Pages/Model"))
+            self.assertFalse(self.check(f'{name}(title: title) {{ DSCell(title: value, icon: icon) {{}} }}'))
+        self.assertFalse(self.check('DSAlertDialog(title: title, artwork: artwork) { Image("app") }'))
+
     def test_forbidden_styles(self):
         for code in (
             "NSFont.systemFont(ofSize: 14)", "let font = Font.system(size: 12)",

@@ -22,7 +22,7 @@ enum SystemSettingArtwork {
         return paths
     }()
 
-    static func icon(for id: SystemSettingID) -> NSImage? {
+    static func icon(for id: SystemSettingID, pixels: Int = ToolService.launcherArtworkPixels) -> NSImage? {
         // Some sidebar items have a registered icon distinct from the containing
         // extension. Treat these identifiers as optional on every macOS release.
         let identifier: String
@@ -41,14 +41,14 @@ enum SystemSettingArtwork {
             guard let bundleID = SystemSettingCatalog.pane(for: id).preferenceURLs.first?.path,
                   let path = extensionPaths[bundleID] else { return nil }
             return ToolService.rasterizedIconIfPossible(NSWorkspace.shared.icon(forFile: path),
-                                                        pixelSize: ToolService.launcherArtworkPixels)
+                                                        pixelSize: pixels)
         }
-        return registeredIcon(identifier)
+        return registeredIcon(identifier, pixels: pixels)
     }
 
-    static func registeredIcon(_ identifier: String) -> NSImage? {
+    static func registeredIcon(_ identifier: String, pixels: Int = ToolService.launcherArtworkPixels) -> NSImage? {
         guard let type = UTType(identifier), type.isDeclared else { return nil }
         return ToolService.rasterizedIconIfPossible(NSWorkspace.shared.icon(for: type),
-                                                    pixelSize: ToolService.launcherArtworkPixels)
+                                                    pixelSize: pixels)
     }
 }

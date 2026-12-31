@@ -38,7 +38,7 @@ struct SettingsEditableListSubpage: View {
             }
         }
         .appDialog(NSLocalizedString("删除这一项？", comment: ""), isPresented: $confirmingRemoval,
-                   message: pendingRemoval ?? "",
+                   details: [pendingRemoval ?? ""], risk: .destructive,
                    buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")]) { response in
             if response == 0, let item = pendingRemoval {
                 items.removeAll { $0 == item }

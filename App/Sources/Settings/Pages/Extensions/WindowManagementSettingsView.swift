@@ -169,8 +169,7 @@ private struct WindowShortcutPresetRow: View {
                 table: .windowManagement,
                 plan.overwritten.count
             )
-            let confirm = alert.addButton(withTitle: L10n.text("套用", table: .windowManagement))
-            confirm.keyEquivalent = "\r"
+            alert.addDeliberateButton(L10n.text("套用", table: .windowManagement), risk: .destructive)
             alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
             guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
         }
@@ -196,8 +195,7 @@ private struct WindowShortcutPresetRow: View {
         let alert = AppDialog.make()
         alert.messageText = L10n.text("清空全部分屏快捷键？", table: .windowManagement)
         alert.informativeText = L10n.text("清空后仍可在启动器中搜索并执行分屏指令", table: .windowManagement)
-        let confirm = alert.addButton(withTitle: L10n.text("清空"))
-        confirm.keyEquivalent = "\r"
+        alert.addDeliberateButton(L10n.text("清空"), risk: .destructive)
         alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
         guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
         app.shortcutCoordinator.clearAllWindowHotKeys()

@@ -22,7 +22,7 @@ enum QuitAskyCommand {
         let alert = AppDialog.make()
         alert.messageText = NSLocalizedString("关闭 Asky？", comment: "Quit confirmation title")
         alert.informativeText = NSLocalizedString("关闭后，Asky 将退出。你可以随时重新打开应用。", comment: "Quit confirmation message")
-        alert.addButton(withTitle: NSLocalizedString("关闭 Asky", comment: "Quit confirmation action")).keyEquivalent = "\r"
+        alert.addDeliberateButton(NSLocalizedString("关闭 Asky", comment: "Quit confirmation action"), risk: .destructive)
         alert.addButton(withTitle: NSLocalizedString("取消", comment: "Cancel")).keyEquivalent = "\u{1b}"
         return alert
     }

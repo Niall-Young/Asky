@@ -209,9 +209,9 @@ struct AgentAvatarPicker: View {
             self.sourceURL = nil
             do { draft.source = try result.get() } catch { errorMessage = error.localizedDescription }
         }
-        .alert(errorMessage ?? "", isPresented: Binding(
+        .appDialog(errorMessage ?? "", isPresented: Binding(
             get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
-        )) { Button(NSLocalizedString("确定", comment: "")) { errorMessage = nil } }
+        ), message: "", buttons: [L10n.text("确定")])
         .accessibilityElement(children: .contain)
         .accessibilityLabel(NSLocalizedString("Asky 的伙伴", comment: ""))
         .accessibilityIdentifier(context == .chat ? "agent-header-avatar-picker" : "settings-agent-avatar-picker")
