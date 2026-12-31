@@ -62,16 +62,35 @@ public enum WindowTilingCommandID: String, CaseIterable, Codable, Identifiable, 
     case previousDisplay = "previous-display"
     case nextDisplay = "next-display"
 
+    // Desktop Spaces
+    case previousSpace = "previous-space"
+    case nextSpace = "next-space"
+    case moveToPreviousSpace = "move-to-previous-space"
+    case moveToNextSpace = "move-to-next-space"
+
     // Fullscreen
     case toggleFullscreen = "toggle-fullscreen"
 
     public var id: String { rawValue }
+
+    /// `-1` for the previous and `1` for the next Space; `nil` for commands that do not change Spaces.
+    public var spaceDirection: Int? {
+        switch self {
+        case .previousSpace, .moveToPreviousSpace: -1
+        case .nextSpace, .moveToNextSpace: 1
+        default: nil
+        }
+    }
+
+    /// `true` when the command carries the target window along to the adjacent Space.
+    public var movesWindowAcrossSpaces: Bool { self == .moveToPreviousSpace || self == .moveToNextSpace }
 }
 
 public enum WindowTilingCommandKind: String, Sendable {
     case geometry
     case restore
     case fullscreen
+    case space
 }
 
 public enum WindowTilingCommandGroup: String, CaseIterable, Identifiable, Sendable {
@@ -82,6 +101,7 @@ public enum WindowTilingCommandGroup: String, CaseIterable, Identifiable, Sendab
     case thirds
     case sizing
     case moving
+    case spaces
     case fullscreen
 
     public var id: String { rawValue }
@@ -96,6 +116,7 @@ public enum WindowTilingCommandGroup: String, CaseIterable, Identifiable, Sendab
         case .thirds: "三分屏"
         case .sizing: "尺寸与居中"
         case .moving: "移动与跨屏"
+        case .spaces: "桌面空间"
         case .fullscreen: "全屏"
         }
     }
@@ -158,6 +179,11 @@ public enum WindowTilingCatalog {
         .moveToLeftEdge, .moveToRightEdge, .moveToTopEdge, .moveToBottomEdge,
     ]
 
+    /// Commands that switch Spaces instead of changing window geometry.
+    public static let spaceCommandIDs: Set<WindowTilingCommandID> = [
+        .previousSpace, .nextSpace, .moveToPreviousSpace, .moveToNextSpace,
+    ]
+
     public static let all: [WindowTilingCommand] = WindowTilingCommandID.allCases.map { id in
         let meta = metadata(for: id)
         return WindowTilingCommand(
@@ -168,7 +194,7 @@ public enum WindowTilingCatalog {
             kind: kind(for: id),
             group: group(for: id),
             cyclesOnRepeat: cyclingCommandIDs.contains(id),
-            resizes: !moveOnlyCommandIDs.contains(id)
+            resizes: !moveOnlyCommandIDs.contains(id) && !spaceCommandIDs.contains(id)
         )
     }
 
@@ -195,6 +221,7 @@ public enum WindowTilingCatalog {
         switch id {
         case .restore: .restore
         case .toggleFullscreen: .fullscreen
+        case .previousSpace, .nextSpace, .moveToPreviousSpace, .moveToNextSpace: .space
         default: .geometry
         }
     }
@@ -213,6 +240,7 @@ public enum WindowTilingCatalog {
         case .moveLeft, .moveRight, .moveUp, .moveDown,
              .moveToLeftEdge, .moveToRightEdge, .moveToTopEdge, .moveToBottomEdge,
              .previousDisplay, .nextDisplay: .moving
+        case .previousSpace, .nextSpace, .moveToPreviousSpace, .moveToNextSpace: .spaces
         case .toggleFullscreen: .fullscreen
         }
     }
@@ -266,6 +294,10 @@ public enum WindowTilingCatalog {
         case .moveToBottomEdge: ("贴齐底边缘", "Move to Bottom Edge", "arrow.down.to.line")
         case .previousDisplay: ("移到上一块屏幕", "Move to Previous Display", "rectangle.on.rectangle.angled")
         case .nextDisplay: ("移到下一块屏幕", "Move to Next Display", "rectangle.on.rectangle.angled")
+        case .previousSpace: ("切换到上一个空间", "Previous Space", "arrow.left")
+        case .nextSpace: ("切换到下一个空间", "Next Space", "arrow.right")
+        case .moveToPreviousSpace: ("将窗口移到上一个空间", "Move Window to Previous Space", "rectangle.on.rectangle.angled")
+        case .moveToNextSpace: ("将窗口移到下一个空间", "Move Window to Next Space", "rectangle.on.rectangle.angled")
         case .toggleFullscreen: ("切换全屏", "Toggle Fullscreen", "arrow.up.left.and.arrow.down.right.square")
         }
     }

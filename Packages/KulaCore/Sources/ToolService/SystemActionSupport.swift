@@ -569,12 +569,17 @@ enum DesktopRevealBridge {
     )
 
     static func toggleShowDesktop() -> Bool {
+        send("com.apple.showdesktop.awake")
+    }
+
+    /// Posts a Dock notification such as `com.apple.expose.awake` (toggle Mission Control).
+    static func send(_ notification: String) -> Bool {
         _ = frameworkHandle
         guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CoreDockSendNotification") else {
             return false
         }
         let sendFn = unsafeBitCast(sym, to: SendNotificationFn.self)
-        return sendFn("com.apple.showdesktop.awake" as CFString, nil) == noErr
+        return sendFn(notification as CFString, nil) == noErr
     }
 }
 

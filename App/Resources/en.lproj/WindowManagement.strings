@@ -99,3 +99,8 @@
 "九宫格" = "3 × 3 grid";
 "已打开的窗口" = "Open Windows";
 "全部应用" = "All Apps";
+"桌面空间" = "Spaces";
+"切换到上一个空间" = "Previous Space";
+"切换到下一个空间" = "Next Space";
+"将窗口移到上一个空间" = "Move Window to Previous Space";
+"将窗口移到下一个空间" = "Move Window to Next Space";

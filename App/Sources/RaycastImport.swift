@@ -198,7 +198,9 @@ struct RaycastImport: Sendable {
                            "lefttwothirds": "firsttwothirds", "righttwothirds": "lasttwothirds",
                            "leftthreefourths": "firstthreefourths", "rightthreefourths": "lastthreefourths",
                            "fullscreen": "togglefullscreen", "movetonextdisplay": "nextdisplay",
-                           "movetopreviousdisplay": "previousdisplay"]
+                           "movetopreviousdisplay": "previousdisplay",
+                           "previousdesktop": "previousspace", "nextdesktop": "nextspace",
+                           "movetopreviousdesktop": "movetopreviousspace", "movetonextdesktop": "movetonextspace"]
             if let command = WindowTilingCommandID.allCases.first(where: {
                 $0.rawValue.filter(\.isLetter) == (equivalents[name] ?? name)
             }) { return .windowCommand(command) }
