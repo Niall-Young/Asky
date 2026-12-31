@@ -578,7 +578,8 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
                 ScrollEdgeFade(frame: geometry.frame(in: .scrollView),
                                viewport: geometry.bounds(of: .scrollView)?.height ?? 0,
                                header: AgentLayout.headerHeight, footer: bottom,
-                               fadeEnd: max(0.35, 1 - 40 / max(1, bottom)))
+                               fadeEnd: max(0.35, 1 - 40 / max(1, bottom)),
+                               clearTop: AgentLayout.avatarBlockBottom)
             } action: { fade = $0 }
             .anchorPreference(key: TranscriptBoundsKey.self, value: .bounds) { $0 }
         }

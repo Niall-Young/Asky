@@ -1084,6 +1084,28 @@ enum NotepadRegression {
                         "Caret must track the text font at offset \(offset) in \(source.debugDescription): \(caret.frame)")
         }
 
+        // A brand-new empty trailing line must not resize the caret on a later frame. AppKit copies
+        // typingAttributes from the character before the caret, which is still the preceding block
+        // until the selection delegate resolves them.
+        for source in ["正文\n", "# 标题\n", "## 二级标题\n", "```\n代码\n```\n"] {
+            editor.replaceEntireDocument(source)
+            let end = (source as NSString).length
+            for scheme in [originalScheme, originalScheme == .light ? .dark : .light] {
+                if editor.editorScheme != scheme { editor.editorScheme = scheme }
+                editor.explicitPendingBlock = nil
+                editor.setSelectedRange(NSRange(location: end, length: 0))
+                let first = editor.caretRect(NSRect(x: 0, y: 0, width: 1, height: 16))
+                try require(editor.typingAttributes[.notepadBlock] as? NotepadBlockStyle == .body,
+                            "A new empty line after \(source.debugDescription) must resolve the block style before the caret is drawn")
+                editor.updateMarkdownSelection()
+                let settled = editor.caretRect(NSRect(x: 0, y: 0, width: 1, height: 16))
+                try require(abs(first.height - settled.height) < 0.01 && abs(first.minY - settled.minY) < 0.01,
+                            "Caret must not jump on a new empty line after \(source.debugDescription) in \(scheme): first=\(first) settled=\(settled)")
+                try require(abs(first.height - bodyHeight) < 0.5,
+                            "A new empty line after \(source.debugDescription) must use the body caret height in \(scheme): \(first)")
+            }
+        }
+
         // Code block caret must stay strictly inside the drawn code block card bounds.
         let codeDoc = "三块理发师哪里看\n\n```\nprintf:(fasnl)\n```"
         editor.replaceEntireDocument(codeDoc)

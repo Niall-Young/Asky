@@ -218,6 +218,13 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
     case search, calculator, terminal, sources, agent, models, mcp
 
     static let all = Set(allCases)
+    /// Script Commands retired in #180 / PR #199. Backups written by older builds still decode and
+    /// import it, and rollback snapshots still carry it, but the export picker must not offer a
+    /// section the app can no longer show.
+    static let retired: Set<BackupSection> = [.scriptCommands]
+    /// Every section a user may tick when exporting, in `allCases` order.
+    static let exportable: [BackupSection] = allCases.filter { !retired.contains($0) }
+    static let exportableAll = Set(exportable)
     var id: Self { self }
 
     var tab: SettingsTab {

@@ -278,7 +278,10 @@ struct SettingsModuleHeader: View {
                     .onGeometryChange(for: CGFloat.self) {
                         SettingsPageLayout.titleProgress(top: $0.frame(in: .scrollView).minY)
                     } action: { progress in
-                        scroll?.titleProgress = progress
+                        // Geometry callbacks can repeat within one frame, and the same view reads
+                        // `titleProgress` for its opacity. Only store a genuinely new value.
+                        guard let scroll, scroll.titleProgress != progress else { return }
+                        scroll.titleProgress = progress
                     }
                 DSLabel(subtitle).dsTextStyle(.body, color: DSColor.Text.secondary, alignment: .center)
             }

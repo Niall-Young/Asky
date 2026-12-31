@@ -98,14 +98,20 @@ struct ScrollEdgeFade: Equatable, Sendable {
     }()
 
     static let footerClearFraction: CGFloat = 0.16
+    /// Distance below `clearTop` over which rows fade back in, so text never reappears
+    /// at full contrast right under the chrome it just scrolled behind.
+    static let topFadeSpan: CGFloat = 28
     private(set) var blurSpec = ScrollEdgeBlurSpec()
     private var clearFraction = footerClearFraction
+    /// Distance from the top edge that stays fully transparent, for chrome that must
+    /// never have readable rows behind it. `0` keeps the default compact ramp.
+    private var clearTop: CGFloat = 0
     private(set) var top: CGFloat = 0
     private(set) var bottom: CGFloat = 0
 
     init(offset: CGFloat = 0, viewport: CGFloat = 0, total: CGFloat = 0,
          header: CGFloat = 0, footer: CGFloat = 0, fadeEnd: CGFloat = footerClearFraction,
-         compact: Bool = false, fadesBottom: Bool = true) {
+         compact: Bool = false, fadesBottom: Bool = true, clearTop: CGFloat = 0) {
         guard ScrollIndicatorStyle.isScrollable(viewport: viewport, total: total) else { return }
         let travel = max(0, offset)
         let remaining = total - viewport - travel
@@ -117,6 +123,7 @@ struct ScrollEdgeFade: Equatable, Sendable {
         let bottomProgress = remaining <= tolerance ? 0 : min(1, remaining / 20)
         let upper = header > 0 ? header : LauncherLayout.inputHeight * scale * topProgress
         let lower = footer > 0 ? footer : LauncherLayout.actionBarHeight * scale * bottomProgress
+        self.clearTop = clearTop
         if topProgress > 0 {
             top = upper + min(8, upper * 0.125) * topProgress
             blurSpec.topFadeEnd = upper
@@ -131,18 +138,26 @@ struct ScrollEdgeFade: Equatable, Sendable {
     }
 
     init(frame: CGRect, viewport: CGFloat, header: CGFloat = 0, footer: CGFloat = 0,
-         fadeEnd: CGFloat = footerClearFraction, compact: Bool = false, fadesBottom: Bool = true) {
+         fadeEnd: CGFloat = footerClearFraction, compact: Bool = false, fadesBottom: Bool = true,
+         clearTop: CGFloat = 0) {
         self.init(offset: -frame.minY, viewport: viewport, total: frame.height,
                   header: header, footer: footer, fadeEnd: fadeEnd, compact: compact, fadesBottom: fadesBottom)
+        self.clearTop = clearTop
     }
 
     func stops(height: CGFloat) -> [Gradient.Stop] {
         let height = max(1, height)
         let start = max(0, height - bottom)
-        let end = min(start, top)
+        // Only panes that pin opaque chrome above the rows extend the ramp past the blur band.
+        let pinnedTop = clearTop > 0 ? max(top, clearTop + Self.topFadeSpan) : top
+        let end = min(start, pinnedTop)
         var stops: [Gradient.Stop] = end > 0 ? ScrollEdgeFadeCurve.topHeaderStops(
             height: height, clearEnd: min(end, blurSpec.topFadeEnd * 0.06), fadeEnd: end
         ) : [.init(color: .black, location: 0)]
+        if end > 0, clearTop > 0 {
+            // Rows must be fully faded out before they pass behind the pinned chrome.
+            stops = ScrollEdgeFadeCurve.topHeaderStops(height: height, clearEnd: min(end, clearTop), fadeEnd: end)
+        }
         if bottom > 0 {
             stops += ScrollEdgeFadeCurve.bottomFooterStops(
                 height: height, fadeStartY: start,
