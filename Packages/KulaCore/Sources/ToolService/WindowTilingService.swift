@@ -62,12 +62,14 @@ final class WindowTilingController {
             switch self {
             case .external(let ax):
                 guard let pid else { return nil }
-                let lights = await ax.read { window -> CGRect? in
-                    [kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, kAXZoomButtonAttribute]
+                let (lights, windowID) = await ax.read { window -> (CGRect?, CGWindowID?) in
+                    let lights = [kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, kAXZoomButtonAttribute]
                         .compactMap { AXWindowHelper.element(window, $0).flatMap(AXWindowHelper.frame(of:)) }
                         .reduce(nil) { $0?.union($1) ?? $1 }
+                    return (lights, WindowSpaceController.windowID(of: window))
                 }
-                return .init(pid: pid, window: ax.window, frame: frame, trafficLights: lights, isFullScreen: isFullScreen)
+                return .init(pid: pid, window: ax.window, windowID: windowID, frame: frame,
+                             trafficLights: lights, isFullScreen: isFullScreen)
             case .own(let window):
                 NSApp.activate()
                 window.makeKeyAndOrderFront(nil)
@@ -77,7 +79,9 @@ final class WindowTilingController {
                         return geometry.flip(window.convertToScreen(button.convert(button.bounds, to: nil)))
                     }
                     .reduce(nil) { $0?.union($1) ?? $1 }
-                return .init(pid: getpid(), window: nil, frame: frame, trafficLights: lights, isFullScreen: isFullScreen)
+                let windowID = window.windowNumber > 0 ? CGWindowID(window.windowNumber) : nil
+                return .init(pid: getpid(), window: nil, windowID: windowID, frame: frame,
+                             trafficLights: lights, isFullScreen: isFullScreen)
             }
         }
 
@@ -311,7 +315,8 @@ final class WindowTilingController {
             guard let moveTarget = await target.surface.spaceMoveTarget(
                 pid: pid, frame: currentFrame, isFullScreen: isFullScreen, geometry: displays.geometry
             ) else { throw WindowSearchError.unavailable }
-            return try await WindowSpaceController.moveWindow(moveTarget, direction: direction)
+            return try await WindowSpaceController.moveWindow(moveTarget, direction: direction,
+                                                              createsSpaceAtEnd: options.createsSpaceAtEnd)
         }
 
         // 1. Toggle Fullscreen

@@ -271,41 +271,60 @@ struct WindowCommandSettingsRow: View {
     @Bindable var app: AppModel
     let command: WindowTilingCommand
     var shortcutWidth: CGFloat = DSSizing.shortcutColumn
+    @State private var expanded = false
     private var isVisible: Bool { app.preferences.isWindowCommandVisibleInLauncher(command.id) }
 
     var body: some View {
         let title = L10n.text(command.titleKey, table: .windowManagement)
         let showsInLauncher = app.preferences.windowManagementShowInLauncher
         let icon = LauncherFunctionIcon.Kind.windowTiling(command)
-        HStack(spacing: DSSpacing.sm) {
-            LauncherFunctionIcon(kind: icon).dsRowIcon()
-            DSLabel(title).dsTextStyle(.body).lineLimit(1).help(title)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            WindowAliasField(title: title, identifier: "window-command-alias-" + command.id.rawValue,
-                             value: app.preferences.windowCommandAlias(command.id), toast: app.settingsToast) {
-                app.commandCoordinator.saveAlias($0, for: .windowCommand(command.id.rawValue))
-            }.disabled(!showsInLauncher || !isVisible)
-            // Hiding a tiling action in Launcher must not disable its direct shortcut.
-            LauncherCatalogRecorder(app: app, title: title, icon: icon, shortcut: .init(
-                label: app.preferences.windowHotKey(for: command.id)?.label ?? "",
-                error: app.windowCommandHotKeyErrors[command.id],
-                clear: { app.shortcutCoordinator.clearWindowCommand(command.id) },
-                apply: { app.shortcutCoordinator.applyWindowCommand(command.id, code: $0, modifiers: $1, label: $2) }
-            )).frame(width: shortcutWidth, alignment: .leading)
-            DSCheckbox(title: title, value: Binding(
-                get: { isVisible ? .on : .off },
-                set: { value in
-                    if value == .on { app.preferences.disabledWindowCommands.remove(command.id.rawValue) }
-                    else { app.preferences.disabledWindowCommands.insert(command.id.rawValue) }
+        let hasSpaceOption = command.id.offersSpaceCreationOption
+        VStack(spacing: DSSpacing.none) {
+            HStack(spacing: DSSpacing.sm) {
+                LauncherFunctionIcon(kind: icon).dsRowIcon()
+                if hasSpaceOption {
+                    DSDisclosureTitle(title: title, expanded: $expanded, fillsRow: true)
+                        .accessibilityIdentifier("window-command-disclosure-" + command.id.rawValue)
+                } else {
+                    DSLabel(title).dsTextStyle(.body).lineLimit(1).help(title)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            ), isDisabled: !showsInLauncher)
-            .offset(x: DSSpacing.cardRowHorizontalPadding - DSSizing.checkInset)
-            .help(L10n.text("在启动器中显示此指令", table: .windowManagement))
-            .accessibilityIdentifier("window-command-visible-" + command.id.rawValue)
+                WindowAliasField(title: title, identifier: "window-command-alias-" + command.id.rawValue,
+                                 value: app.preferences.windowCommandAlias(command.id), toast: app.settingsToast) {
+                    app.commandCoordinator.saveAlias($0, for: .windowCommand(command.id.rawValue))
+                }.disabled(!showsInLauncher || !isVisible)
+                // Hiding a tiling action in Launcher must not disable its direct shortcut.
+                LauncherCatalogRecorder(app: app, title: title, icon: icon, shortcut: .init(
+                    label: app.preferences.windowHotKey(for: command.id)?.label ?? "",
+                    error: app.windowCommandHotKeyErrors[command.id],
+                    clear: { app.shortcutCoordinator.clearWindowCommand(command.id) },
+                    apply: { app.shortcutCoordinator.applyWindowCommand(command.id, code: $0, modifiers: $1, label: $2) }
+                )).frame(width: shortcutWidth, alignment: .leading)
+                DSCheckbox(title: title, value: Binding(
+                    get: { isVisible ? .on : .off },
+                    set: { value in
+                        if value == .on { app.preferences.disabledWindowCommands.remove(command.id.rawValue) }
+                        else { app.preferences.disabledWindowCommands.insert(command.id.rawValue) }
+                    }
+                ), isDisabled: !showsInLauncher)
+                .offset(x: DSSpacing.cardRowHorizontalPadding - DSSizing.checkInset)
+                .help(L10n.text("在启动器中显示此指令", table: .windowManagement))
+                .accessibilityIdentifier("window-command-visible-" + command.id.rawValue)
+            }
+            .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+            .frame(height: DSSizing.commandRow).dsRowBoundary()
+            .dsCommandAppearance(enabled: showsInLauncher && isVisible)
+            if hasSpaceOption {
+                DSDisclosureContent(expanded: expanded) {
+                    DSCell(title: L10n.text("没有下一个空间时自动新建", table: .windowManagement)) {
+                        DSSwitch(title: L10n.text("没有下一个空间时自动新建", table: .windowManagement),
+                                 isOn: $app.preferences.windowMoveCreatesSpace)
+                            .accessibilityIdentifier("window-command-create-space-toggle")
+                    }
+                    .padding(.leading, DSSizing.cellIconSize + DSSpacing.sm)
+                }
+            }
         }
-        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
-        .frame(height: DSSizing.commandRow).dsRowBoundary()
-        .dsCommandAppearance(enabled: showsInLauncher && isVisible)
     }
 }
 

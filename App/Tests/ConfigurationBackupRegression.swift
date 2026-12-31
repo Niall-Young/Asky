@@ -529,6 +529,7 @@ enum ConfigurationBackupRegression {
         srcPrefs.windowCycleMode = .sizes
         srcPrefs.windowWrapsDisplays = false
         srcPrefs.windowKeepsProportions = false
+        srcPrefs.windowMoveCreatesSpace = false
         srcPrefs.windowCommandHotKeys = [
             WindowTilingCommandID.leftHalf.rawValue: LauncherActionShortcut(code: UInt32(kVK_LeftArrow), modifiers: UInt32(optionKey | controlKey), label: "⌃⌥ ←"),
         ]
@@ -735,6 +736,7 @@ enum ConfigurationBackupRegression {
         try require(targetApp.preferences.aliases == srcPrefs.aliases, "aliases mismatch")
         try require(targetApp.preferences.quicklinks == srcPrefs.quicklinks, "quicklinks mismatch")
         try require(targetApp.preferences.windowRooms == srcPrefs.windowRooms, "windowRooms mismatch")
+        try require(!targetApp.preferences.windowMoveCreatesSpace, "windowMoveCreatesSpace mismatch")
         try require(targetApp.preferences.systemActionsEnabled == false
                     && targetApp.preferences.showSystemActionsMenuBarIcon == true
                     && targetApp.preferences.systemActionsMenuBarItems == srcPrefs.systemActionsMenuBarItems

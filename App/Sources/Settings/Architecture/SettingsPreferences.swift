@@ -150,6 +150,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var windowCycleMode: WindowCycleMode = .largerFirst
     var windowWrapsDisplays = true
     var windowKeepsProportions = true
+    var windowMoveCreatesSpace = true
     // Custom (nil) can retain every key from a preset. Only explicit application selects a preset.
     var windowShortcutPreset: WindowShortcutPreset?
     var windowCommandHotKeys: [String: LauncherActionShortcut] = [:] {
@@ -318,7 +319,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
             gap: windowGap, screenGap: windowScreenGap,
             cycle: windowCycleMode,
             wrapsDisplays: windowWrapsDisplays,
-            keepsProportions: windowKeepsProportions
+            keepsProportions: windowKeepsProportions,
+            createsSpaceAtEnd: windowMoveCreatesSpace
         )
     }
 
@@ -487,7 +489,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         case hiddenApplicationPaths, hiddenShortcutNames, quickActions, quicklinks, commandKeywords, disabledRecords
         case disabledBuiltInCommands, disabledSearchCommands
         case windowManagementEnabled, windowDragSnapEnabled, windowManagementShowInLauncher, windowGap, windowScreenGap, windowCycleMode
-        case windowWrapsDisplays, windowKeepsProportions, windowCommandHotKeys, windowShortcutPreset, disabledWindowCommands
+        case windowWrapsDisplays, windowKeepsProportions, windowMoveCreatesSpace, windowCommandHotKeys, windowShortcutPreset, disabledWindowCommands
         case windowCommandAliases, pluginsEnabled, pluginHotKeys, pluginsHotKey
         case contactsEnabled, snippetsEnabled, notepadEnabled, showNotepadMenuBarIcon, notepadHotKey
         case snippetLayoutSettings, snippetHotKeys, snippetAutoExpandEnabled, windowRooms
@@ -610,6 +612,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         windowCycleMode = try c.decodeIfPresent(WindowCycleMode.self, forKey: .windowCycleMode) ?? d.windowCycleMode
         windowWrapsDisplays = try c.decodeIfPresent(Bool.self, forKey: .windowWrapsDisplays) ?? d.windowWrapsDisplays
         windowKeepsProportions = try c.decodeIfPresent(Bool.self, forKey: .windowKeepsProportions) ?? d.windowKeepsProportions
+        windowMoveCreatesSpace = try c.decodeIfPresent(Bool.self, forKey: .windowMoveCreatesSpace) ?? d.windowMoveCreatesSpace
         windowCommandHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .windowCommandHotKeys) ?? [:]
         disabledWindowCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledWindowCommands) ?? []
         windowCommandAliases = try c.decodeIfPresent([String: String].self, forKey: .windowCommandAliases) ?? [:]
@@ -755,6 +758,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(windowCycleMode, forKey: .windowCycleMode)
         try c.encode(windowWrapsDisplays, forKey: .windowWrapsDisplays)
         try c.encode(windowKeepsProportions, forKey: .windowKeepsProportions)
+        try c.encode(windowMoveCreatesSpace, forKey: .windowMoveCreatesSpace)
         try c.encode(windowCommandHotKeys, forKey: .windowCommandHotKeys)
         try c.encodeIfPresent(windowShortcutPreset?.rawValue, forKey: .windowShortcutPreset)
         try c.encode(disabledWindowCommands, forKey: .disabledWindowCommands)

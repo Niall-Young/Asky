@@ -104,3 +104,4 @@
 "切换到下一个空间" = "Espace suivant";
 "将窗口移到上一个空间" = "Déplacer la fenêtre vers l'espace précédent";
 "将窗口移到下一个空间" = "Déplacer la fenêtre vers l'espace suivant";
+"没有下一个空间时自动新建" = "Créer un espace lorsqu’il n’y a pas d’espace suivant";

@@ -84,6 +84,9 @@ public enum WindowTilingCommandID: String, CaseIterable, Codable, Identifiable, 
 
     /// `true` when the command carries the target window along to the adjacent Space.
     public var movesWindowAcrossSpaces: Bool { self == .moveToPreviousSpace || self == .moveToNextSpace }
+
+    /// `true` when the Settings row offers the "create a Space at the end" option.
+    public var offersSpaceCreationOption: Bool { self == .moveToNextSpace }
 }
 
 public enum WindowTilingCommandKind: String, Sendable {
@@ -340,19 +343,23 @@ public struct WindowTilingOptions: Equatable, Sendable {
     public var cycle: WindowCycleMode
     public var wrapsDisplays: Bool
     public var keepsProportions: Bool
+    /// Whether moving a window forward past the last Space adds a new Space first.
+    public var createsSpaceAtEnd: Bool
 
     public init(
         gap: Int = 0,
         screenGap: Int? = nil,
         cycle: WindowCycleMode = .off,
         wrapsDisplays: Bool = true,
-        keepsProportions: Bool = true
+        keepsProportions: Bool = true,
+        createsSpaceAtEnd: Bool = true
     ) {
         self.gap = min(max(gap, WindowTilingEngine.gapRange.lowerBound), WindowTilingEngine.gapRange.upperBound)
         self.screenGap = min(max(screenGap ?? gap, 0), WindowTilingEngine.gapRange.upperBound)
         self.cycle = cycle
         self.wrapsDisplays = wrapsDisplays
         self.keepsProportions = keepsProportions
+        self.createsSpaceAtEnd = createsSpaceAtEnd
     }
 }
 

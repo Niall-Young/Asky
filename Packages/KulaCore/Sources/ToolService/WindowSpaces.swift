@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import MachO
 
 /// Failures surfaced to the user as a toast. `messageKey` is a Chinese base key in the App's `Localizable` table.
 public enum WindowSpaceError: Error, Equatable, Sendable {
@@ -115,9 +116,32 @@ public enum WindowSpaceLayout {
         return displays.count == 1 ? displays.first : nil
     }
 
+    /// Display a Space switch acts on. The pointer's display wins when it has several Spaces,
+    /// matching the system shortcut; a single-Space display falls back to the active display,
+    /// then to the first display with Spaces to switch between.
+    public static func switchDisplay(pointerIdentifier: String?, activeSpaceID: UInt64?, displays: [DisplaySpaces]) -> DisplaySpaces? {
+        if let pointerIdentifier,
+           let pointer = displays.first(where: { $0.displayIdentifier.caseInsensitiveCompare(pointerIdentifier) == .orderedSame }) {
+            if pointer.spaces.count > 1 { return pointer }
+        } else if displays.count == 1 {
+            return displays.first
+        }
+        if let activeSpaceID,
+           let active = displays.first(where: { $0.currentID == activeSpaceID }),
+           active.spaces.count > 1 {
+            return active
+        }
+        return displays.first { $0.spaces.count > 1 } ?? displays.first
+    }
+
     /// Resolves the adjacent Space. Only moving a window forward past the last Space creates a new one.
     public static func step(on display: DisplaySpaces, direction: Int, createsAtEnd: Bool) throws -> Step {
-        guard let index = display.currentIndex else { throw WindowSpaceError.spacesUnavailable }
+        try step(on: display, from: display.currentIndex, direction: direction, createsAtEnd: createsAtEnd)
+    }
+
+    /// Resolves the adjacent Space of the Space at `index`.
+    public static func step(on display: DisplaySpaces, from index: Int?, direction: Int, createsAtEnd: Bool) throws -> Step {
+        guard let index, display.spaces.indices.contains(index) else { throw WindowSpaceError.spacesUnavailable }
         let target = index + (direction < 0 ? -1 : 1)
         guard display.spaces.indices.contains(target) else {
             if direction > 0 && createsAtEnd { return .createSpace }
@@ -156,11 +180,14 @@ public enum WindowSpaceLayout {
 
 // MARK: - Window Server Bridge
 
-/// Read-only SkyLight queries. They work with SIP enabled and degrade to `nil` when the symbols disappear.
+/// Read-only SkyLight queries plus the direct display/Space switch. They work with SIP enabled
+/// and degrade to `nil`/`false` when the symbols disappear.
 enum SpacesServerBridge {
     private typealias MainConnection = @convention(c) () -> Int32
     private typealias CopySpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
     private typealias ActiveSpace = @convention(c) (Int32) -> UInt64
+    private typealias SetCurrentSpace = @convention(c) (Int32, CFString, UInt64) -> Int32
+    private typealias CopySpacesForWindows = @convention(c) (Int32, UInt32, CFArray) -> Unmanaged<CFArray>?
 
     nonisolated(unsafe) private static let handle: UnsafeMutableRawPointer? = dlopen(
         "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",
@@ -190,21 +217,186 @@ enum SpacesServerBridge {
         let id = unsafeBitCast(sym, to: ActiveSpace.self)(connection)
         return id == 0 ? nil : id
     }
+
+    /// Switches `displayIdentifier` to `spaceID` directly in the window server, without
+    /// synthetic input. Returns `true` when the call was accepted; callers verify the result.
+    static func setCurrentSpace(displayIdentifier: String, spaceID: UInt64) -> Bool {
+        guard let connection,
+              let sym = symbol("CGSManagedDisplaySetCurrentSpace", "SLSManagedDisplaySetCurrentSpace") else { return false }
+        let set = unsafeBitCast(sym, to: SetCurrentSpace.self)
+        return set(connection, displayIdentifier as CFString, spaceID) == 0
+    }
+
+    /// Spaces the window currently belongs to. `nil` when the window server cannot answer.
+    static func spaces(forWindow windowID: CGWindowID) -> [UInt64]? {
+        guard let connection, let sym = symbol("SLSCopySpacesForWindows") else { return nil }
+        let windows = [NSNumber(value: windowID)] as CFArray
+        guard let raw = unsafeBitCast(sym, to: CopySpacesForWindows.self)(connection, 0x7, windows)?
+            .takeRetainedValue() as? [NSNumber] else { return nil }
+        return raw.map(\.uint64Value)
+    }
+}
+
+// MARK: - Bridged Window Management Operations
+
+/// The bridged WindowServer operations introduced with macOS 26. They are ObjC classes plus a
+/// local dispatch function in SkyLight, only dispatch while AppKit is loaded, and some later
+/// releases refuse them. Callers always verify the outcome by re-querying the window server and
+/// keep the synthetic-input/Mission Control fallbacks.
+@MainActor
+enum SpacesBridge {
+    private typealias AsyncPerform = @convention(c) (UnsafeMutableRawPointer) -> Int64
+    private typealias SyncPerform = @convention(c) (UnsafeMutableRawPointer) -> Unmanaged<AnyObject>?
+    private typealias AllocFn = @convention(c) (AnyObject, Selector) -> Unmanaged<AnyObject>?
+    private typealias MoveInitFn = @convention(c) (AnyObject, Selector, NSArray, UInt64) -> Unmanaged<AnyObject>?
+    private typealias CreateInitFn = @convention(c) (AnyObject, Selector, UInt32, NSDictionary) -> Unmanaged<AnyObject>?
+    private typealias DestroyInitFn = @convention(c) (AnyObject, Selector, UInt64) -> Unmanaged<AnyObject>?
+    private typealias SpaceIDFn = @convention(c) (AnyObject, Selector) -> UInt64
+
+    private static let skyLightPath = "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
+    nonisolated(unsafe) private static let skyLightHandle: UnsafeMutableRawPointer? = dlopen(
+        "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight", RTLD_LAZY
+    )
+
+    private static let asyncPerform: AsyncPerform? = symbol(
+        "__ZL54SLSPerformAsynchronousBridgedWindowManagementOperationP47SLSAsynchronousBridgedWindowManagementOperation"
+    ).map { unsafeBitCast($0, to: AsyncPerform.self) }
+
+    private static let syncPerform: SyncPerform? = symbol(
+        "__ZL54_SLSPerformSynchronousBridgedWindowManagementOperationP46SLSSynchronousBridgedWindowManagementOperation"
+    ).map { unsafeBitCast($0, to: SyncPerform.self) }
+
+    /// Operations are asynchronous; keep them alive until the window server applies them.
+    private static var retained: [AnyObject] = []
+
+    static var supportsMove: Bool {
+        asyncPerform != nil && NSClassFromString("SLSBridgedMoveWindowsToManagedSpaceOperation") != nil
+    }
+
+    static var supportsSpaceCreation: Bool {
+        syncPerform != nil && NSClassFromString("SLSBridgedSpaceCreateOperation") != nil
+    }
+
+    /// Asks the bridge to move `windowID` to `spaceID`. `true` means submitted, not applied.
+    static func moveWindow(_ windowID: CGWindowID, to spaceID: UInt64) -> Bool {
+        guard let asyncPerform,
+              let cls = NSClassFromString("SLSBridgedMoveWindowsToManagedSpaceOperation"),
+              let allocated = allocate(cls) else { return false }
+        let selector = Selector(("initWithWindows:spaceID:"))
+        guard let imp = class_getMethodImplementation(cls, selector),
+              let initialized = unsafeBitCast(imp, to: MoveInitFn.self)(
+                  allocated.takeUnretainedValue(), selector, [NSNumber(value: windowID)], spaceID
+              ) else { return false }
+        let operation = initialized.takeRetainedValue()
+        _ = asyncPerform(Unmanaged.passUnretained(operation).toOpaque())
+        retain(operation)
+        return true
+    }
+
+    /// Creates a Space on the active display and returns its Space ID.
+    static func createSpace() -> UInt64? {
+        guard let syncPerform,
+              let cls = NSClassFromString("SLSBridgedSpaceCreateOperation"),
+              let allocated = allocate(cls) else { return nil }
+        let selector = Selector(("initWithOptions:values:"))
+        guard let imp = class_getMethodImplementation(cls, selector),
+              let initialized = unsafeBitCast(imp, to: CreateInitFn.self)(
+                  allocated.takeUnretainedValue(), selector, 0, [:]
+              ) else { return nil }
+        let operation = initialized.takeRetainedValue()
+        // The bridge hands back an unowned (autoreleased) result object.
+        guard let result = syncPerform(Unmanaged.passUnretained(operation).toOpaque())?.takeUnretainedValue() else { return nil }
+        let spaceSelector = Selector(("spaceID"))
+        guard result.responds(to: spaceSelector),
+              let resultIMP = class_getMethodImplementation(type(of: result), spaceSelector) else { return nil }
+        let id = unsafeBitCast(resultIMP, to: SpaceIDFn.self)(result, spaceSelector)
+        return id == 0 ? nil : id
+    }
+
+    /// Removes a Space this process created, e.g. when it landed on another display.
+    static func destroySpace(_ spaceID: UInt64) {
+        guard let asyncPerform,
+              let cls = NSClassFromString("SLSBridgedSpaceDestroyOperation"),
+              let allocated = allocate(cls) else { return }
+        let selector = Selector(("initWithSpaceID:"))
+        guard let imp = class_getMethodImplementation(cls, selector),
+              let initialized = unsafeBitCast(imp, to: DestroyInitFn.self)(
+                  allocated.takeUnretainedValue(), selector, spaceID
+              ) else { return }
+        let operation = initialized.takeRetainedValue()
+        _ = asyncPerform(Unmanaged.passUnretained(operation).toOpaque())
+        retain(operation)
+    }
+
+    /// Raw `alloc` result. Ownership of the single +1 stays with the caller so the
+    /// `init...` result below is never claimed twice.
+    private static func allocate(_ cls: AnyClass) -> Unmanaged<AnyObject>? {
+        let selector = Selector(("alloc"))
+        guard let metaclass = object_getClass(cls),
+              let imp = class_getMethodImplementation(metaclass, selector) else { return nil }
+        return unsafeBitCast(imp, to: AllocFn.self)(cls, selector)
+    }
+
+    private static func retain(_ operation: AnyObject) {
+        retained.append(operation)
+        if retained.count > 4 { retained.removeFirst(retained.count - 4) }
+    }
+
+    /// Reads a local SkyLight symbol from the loaded shared-cache image. `dlsym` only sees
+    /// exported symbols, and the bridge entry points are file-local C++ functions.
+    private static func symbol(_ name: String) -> UnsafeMutableRawPointer? {
+        _ = skyLightHandle
+        for index in 0..<_dyld_image_count() {
+            guard let image = _dyld_get_image_name(index), String(cString: image) == skyLightPath else { continue }
+            let header = _dyld_get_image_header(index).withMemoryRebound(to: mach_header_64.self, capacity: 1) { $0 }
+            let slide = UInt(_dyld_get_image_vmaddr_slide(index))
+            var cursor = UnsafeRawPointer(header).advanced(by: MemoryLayout<mach_header_64>.size)
+            var linkedit: segment_command_64?
+            var symtab: symtab_command?
+            for _ in 0..<Int(header.pointee.ncmds) {
+                let command = cursor.load(as: load_command.self)
+                if command.cmd == UInt32(LC_SEGMENT_64) {
+                    let segment = cursor.load(as: segment_command_64.self)
+                    let segmentName = withUnsafeBytes(of: segment.segname) {
+                        String(cString: $0.bindMemory(to: CChar.self).baseAddress!)
+                    }
+                    if segmentName == "__LINKEDIT" { linkedit = segment }
+                } else if command.cmd == UInt32(LC_SYMTAB) {
+                    symtab = cursor.load(as: symtab_command.self)
+                }
+                cursor = cursor.advanced(by: Int(command.cmdsize))
+            }
+            guard let symtab, let linkedit else { break }
+            let base = slide + UInt(linkedit.vmaddr) - UInt(linkedit.fileoff)
+            guard let strings = UnsafePointer<CChar>(bitPattern: base + UInt(symtab.stroff)),
+                  let symbols = UnsafePointer<nlist_64>(bitPattern: base + UInt(symtab.symoff)) else { break }
+            for index in 0..<Int(symtab.nsyms) {
+                let offset = symbols[index].n_un.n_strx
+                guard offset != 0, String(cString: strings + Int(offset)) == name else { continue }
+                return UnsafeMutableRawPointer(bitPattern: slide + UInt(symbols[index].n_value))
+            }
+            break
+        }
+        return nil
+    }
 }
 
 // MARK: - Controller
 
-/// Space switching without SIP changes: the system Mission Control shortcut, a title bar drag
-/// handoff for window moves and Mission Control's "+" button for new Spaces.
+/// Space switching without SIP changes: the window server's direct display switch, the bridged
+/// window move operation, and synthetic-input/Mission Control fallbacks for older systems.
 @MainActor
 enum WindowSpaceController {
     static let switchSettleTimeout = Duration.milliseconds(900)
+    static let bridgeApplyTimeout = Duration.milliseconds(800)
     static let pollInterval = Duration.milliseconds(40)
 
     struct MoveTarget {
         let pid: pid_t
         /// `nil` for Asky's own windows, which cannot be hit-tested through AX from the main thread.
         let window: AXUIElement?
+        /// Window server ID used by the bridged move operation.
+        let windowID: CGWindowID?
         let frame: CGRect
         let trafficLights: CGRect?
         let isFullScreen: Bool
@@ -214,39 +406,87 @@ enum WindowSpaceController {
 
     static func switchSpace(_ direction: Int) async throws {
         guard AXIsProcessTrusted() else { throw WindowSpaceError.accessibility }
-        let shortcut = try shortcut(direction)
-        if let displays = SpacesServerBridge.displays(),
-           let display = WindowSpaceLayout.display(identifier: cursorDisplayIdentifier(),
-                                                   activeSpaceID: SpacesServerBridge.activeSpaceID(), in: displays) {
-            _ = try WindowSpaceLayout.step(on: display, direction: direction, createsAtEnd: false)
+        guard let displays = SpacesServerBridge.displays() else {
+            // Without the display list there is nothing to validate; post the system shortcut.
+            post(try shortcut(direction))
+            HapticFeedback.perform(.medium)
+            return
         }
-        post(shortcut)
-        HapticFeedback.perform(.medium)
+        let pointer = cursorDisplayIdentifier()
+        guard let display = WindowSpaceLayout.switchDisplay(
+            pointerIdentifier: pointer, activeSpaceID: SpacesServerBridge.activeSpaceID(), displays: displays
+        ) else { throw WindowSpaceError.spacesUnavailable }
+        guard case .neighbor(let destination) = try WindowSpaceLayout.step(on: display, direction: direction, createsAtEnd: false) else {
+            throw WindowSpaceError.lastSpace
+        }
+        if SpacesServerBridge.setCurrentSpace(displayIdentifier: display.displayIdentifier, spaceID: destination.id),
+           await waitForCurrentSpace(destination.id, on: display.displayIdentifier) {
+            HapticFeedback.perform(.medium)
+            return
+        }
+        // Fall back to the system shortcut on systems without the direct switch. The shortcut
+        // only acts on the display under the pointer, so it helps when that is our target.
+        if let pointer, pointer.caseInsensitiveCompare(display.displayIdentifier) == .orderedSame {
+            post(try shortcut(direction))
+            HapticFeedback.perform(.medium)
+            return
+        }
+        throw WindowSpaceError.spacesUnavailable
     }
 
     // MARK: Moving
 
-    static func moveWindow(_ target: MoveTarget, direction: Int) async throws {
+    static func moveWindow(_ target: MoveTarget, direction: Int, createsSpaceAtEnd: Bool) async throws {
         guard AXIsProcessTrusted() else { throw WindowSpaceError.accessibility }
         guard !target.isFullScreen else { throw WindowSpaceError.fullScreenWindow }
-        let shortcut = try shortcut(direction)
         let identifier = displayIdentifier(containing: target.frame)
         guard let displays = SpacesServerBridge.displays(),
               var display = WindowSpaceLayout.display(identifier: identifier, activeSpaceID: SpacesServerBridge.activeSpaceID(), in: displays)
         else { throw WindowSpaceError.spacesUnavailable }
         if display.current?.isFullScreen == true { throw WindowSpaceError.fullScreenWindow }
 
-        var step = try WindowSpaceLayout.step(on: display, direction: direction, createsAtEnd: true)
+        var step = try WindowSpaceLayout.step(on: display, from: spaceIndex(of: target, in: display),
+                                               direction: direction, createsAtEnd: createsSpaceAtEnd)
         if step == .createSpace {
             display = try await addSpace(after: display, screenFrame: target.frame)
-            step = try WindowSpaceLayout.step(on: display, direction: direction, createsAtEnd: false)
+            step = try WindowSpaceLayout.step(on: display, from: spaceIndex(of: target, in: display),
+                                               direction: direction, createsAtEnd: false)
         }
         guard case .neighbor(let destination) = step else { throw WindowSpaceError.spaceCreationFailed }
         guard !destination.isFullScreen else { throw WindowSpaceError.targetSpaceFullScreen }
 
+        if let windowID = target.windowID, await moveWithBridge(windowID, to: destination.id) {
+            // Follow the window so it stays visible on the destination Space.
+            if SpacesServerBridge.setCurrentSpace(displayIdentifier: display.displayIdentifier, spaceID: destination.id) {
+                _ = await waitForCurrentSpace(destination.id, on: display.displayIdentifier)
+            }
+            HapticFeedback.perform(.medium)
+            return
+        }
+
+        // Fallback for systems without the bridged move: hold the title bar while the Space changes.
         guard let grab = await dragHandle(for: target) else { throw WindowSpaceError.noDragHandle }
-        try await carry(from: grab, with: shortcut, expecting: destination.id, on: display.displayIdentifier)
+        try await carry(from: grab, with: try shortcut(direction), expecting: destination.id, on: display.displayIdentifier)
         HapticFeedback.perform(.medium)
+    }
+
+    /// Index of the Space the target window currently lives in. Falls back to the display's
+    /// current Space when the window server cannot tell which Space holds the window.
+    private static func spaceIndex(of target: MoveTarget, in display: DisplaySpaces) -> Int? {
+        guard let windowID = target.windowID,
+              let spaces = SpacesServerBridge.spaces(forWindow: windowID) else { return display.currentIndex }
+        return spaces.lazy.compactMap { id in display.spaces.firstIndex { $0.id == id } }.first ?? display.currentIndex
+    }
+
+    private static func moveWithBridge(_ windowID: CGWindowID, to destination: UInt64) async -> Bool {
+        guard SpacesBridge.supportsMove, SpacesBridge.moveWindow(windowID, to: destination) else { return false }
+        let clock = ContinuousClock()
+        let deadline = clock.now + bridgeApplyTimeout
+        while clock.now < deadline {
+            if SpacesServerBridge.spaces(forWindow: windowID)?.contains(destination) == true { return true }
+            try? await Task.sleep(for: pollInterval)
+        }
+        return false
     }
 
     /// Holds the window by its title bar while the Space changes, so the window server takes it along.
@@ -261,17 +501,17 @@ enum WindowSpaceController {
             event.post(tap: .cghidEventTap)
         }
         mouse(.mouseMoved, grab)
-        try? await Task.sleep(for: .milliseconds(30))
+        try? await Task.sleep(for: .milliseconds(50))
         mouse(.leftMouseDown, grab)
         defer {
             mouse(.leftMouseUp, grab)
             if let restore { CGWarpMouseCursorPosition(restore) }
         }
-        try? await Task.sleep(for: .milliseconds(60))
+        try? await Task.sleep(for: .milliseconds(100))
         mouse(.leftMouseDragged, CGPoint(x: grab.x + 1, y: grab.y))
-        try? await Task.sleep(for: .milliseconds(30))
+        try? await Task.sleep(for: .milliseconds(50))
         mouse(.leftMouseDragged, grab)
-        try? await Task.sleep(for: .milliseconds(60))
+        try? await Task.sleep(for: .milliseconds(100))
         post(shortcut)
         guard await waitForCurrentSpace(destination, on: identifier) else { throw WindowSpaceError.moveFailed }
         // Let the Space animation finish before the drop.
@@ -316,10 +556,21 @@ enum WindowSpaceController {
         return CFEqual(owner, window)
     }
 
+    /// Window server ID for an AX window, used by the bridged move operation.
+    nonisolated static func windowID(of window: AXUIElement) -> CGWindowID? {
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else { return nil }
+        typealias Lookup = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+        var id: CGWindowID = 0
+        return unsafeBitCast(symbol, to: Lookup.self)(window, &id) == .success && id != 0 ? id : nil
+    }
+
     // MARK: Creating Spaces
 
-    /// Presses Mission Control's "+" for the window's display, then closes Mission Control.
+    /// Adds a Space after the display's last Space and returns the refreshed list.
     private static func addSpace(after display: DisplaySpaces, screenFrame: CGRect) async throws -> DisplaySpaces {
+        if let created = await createSpaceWithBridge(on: display) { return created }
+
+        // Fallback: press Mission Control's "+" button for the window's display, then close it.
         guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
             throw WindowSpaceError.spaceCreationFailed
         }
@@ -357,6 +608,25 @@ enum WindowSpaceController {
         return updated
     }
 
+    /// Creates the Space through the bridged window server operation when available and waits
+    /// until it is attached to the window's display.
+    private static func createSpaceWithBridge(on display: DisplaySpaces) async -> DisplaySpaces? {
+        guard SpacesBridge.supportsSpaceCreation, let newID = SpacesBridge.createSpace() else { return nil }
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(1.5)
+        while clock.now < deadline {
+            if let displays = SpacesServerBridge.displays(),
+               let match = WindowSpaceLayout.display(identifier: display.displayIdentifier, activeSpaceID: nil, in: displays),
+               match.spaces.contains(where: { $0.id == newID }) {
+                return match
+            }
+            try? await Task.sleep(for: .milliseconds(60))
+        }
+        // The Space landed on another display: remove it again instead of leaking it.
+        SpacesBridge.destroySpace(newID)
+        return nil
+    }
+
     nonisolated private static func pressAddSpaceButton(dockPID: pid_t, displayID: CGDirectDisplayID?) -> Bool {
         let dock = AXWindowHelper.application(for: dockPID, timeout: AXWindowHelper.sweepTimeout)
         guard let missionControl = children(of: dock).first(where: { identifier($0) == "mc" }) else { return false }
@@ -365,17 +635,42 @@ enum WindowSpaceController {
             guard let displayID, let value = attribute(element, "AXDisplayID") as? NSNumber else { return false }
             return value.uint32Value == displayID
         } ?? (displays.count == 1 ? displays.first : nil)
-        guard let button = descendant(of: display ?? missionControl, identifier: "mc.spaces.add", depth: 5) else { return false }
+        let root = display ?? missionControl
+        let button = descendant(of: root, identifier: "mc.spaces.add", depth: 6)
+            ?? descendant(of: root, matching: isAddDesktopButton, depth: 6)
+        guard let button else { return false }
         return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
     }
 
+    /// macOS 26+ exposes Mission Control's add button by title ("Add Desktop") inside "Spaces Bar".
+    nonisolated private static func isAddDesktopButton(_ element: AXUIElement) -> Bool {
+        guard AXWindowHelper.string(element, kAXRoleAttribute) == kAXButtonRole else { return false }
+        let titles: Set<String> = [
+            "add desktop", "add space", "添加桌面", "添加空间", "新增桌面", "新增空间", "添加桌面空间", "新增桌面空间",
+            "加入桌面", "加入空間", "デスクトップを追加", "スペースを追加", "데스크탑 추가", "공간 추가",
+            "ajouter un bureau", "ajouter un espace", "añadir escritorio", "añadir un espacio",
+            "adicionar área de trabalho", "adicionar um espaço",
+        ]
+        let title = (AXWindowHelper.string(element, kAXTitleAttribute) ?? "").lowercased()
+        let description = (AXWindowHelper.string(element, kAXDescriptionAttribute) ?? "").lowercased()
+        return titles.contains(title) || titles.contains(description)
+    }
+
     nonisolated private static func descendant(of root: AXUIElement, identifier wanted: String, depth: Int) -> AXUIElement? {
+        descendant(of: root, depth: depth) { identifier($0) == wanted }
+    }
+
+    nonisolated private static func descendant(of root: AXUIElement, matching predicate: (AXUIElement) -> Bool, depth: Int) -> AXUIElement? {
+        descendant(of: root, depth: depth, matching: predicate)
+    }
+
+    nonisolated private static func descendant(of root: AXUIElement, depth: Int, matching predicate: (AXUIElement) -> Bool) -> AXUIElement? {
         var level = [root]
         for _ in 0..<depth {
             var next: [AXUIElement] = []
             for element in level {
                 for child in children(of: element) {
-                    if identifier(child) == wanted { return child }
+                    if predicate(child) { return child }
                     next.append(child)
                 }
             }
@@ -417,6 +712,7 @@ enum WindowSpaceController {
             guard let event = CGEvent(keyboardEventSource: source, virtualKey: shortcut.keyCode, keyDown: down) else { continue }
             event.flags = CGEventFlags(rawValue: shortcut.flags)
             event.post(tap: .cghidEventTap)
+            if down { usleep(20_000) }
         }
     }
 

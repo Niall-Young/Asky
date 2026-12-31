@@ -52,6 +52,30 @@ struct WindowSpacesTests {
         #expect(WindowSpaceLayout.parse([["Display Identifier": "X"]]).isEmpty)
     }
 
+    @Test func switchDisplayFallsBackFromASingleSpaceDisplay() {
+        let displays = WindowSpaceLayout.parse(raw([
+            ("A", current: 5, spaces: [(1, 0), (5, 0)]),
+            ("B", current: 7, spaces: [(7, 0)]),
+        ]))
+        // The pointer's display wins when it has Spaces to switch between.
+        #expect(WindowSpaceLayout.switchDisplay(pointerIdentifier: "a", activeSpaceID: 7, displays: displays)?.displayIdentifier == "A")
+        // A single-Space pointer display falls back to the active display, then to any display with Spaces.
+        #expect(WindowSpaceLayout.switchDisplay(pointerIdentifier: "B", activeSpaceID: 5, displays: displays)?.displayIdentifier == "A")
+        #expect(WindowSpaceLayout.switchDisplay(pointerIdentifier: "B", activeSpaceID: 7, displays: displays)?.displayIdentifier == "A")
+        #expect(WindowSpaceLayout.switchDisplay(pointerIdentifier: "missing", activeSpaceID: 5, displays: displays)?.displayIdentifier == "A")
+        // A single display stays the target so the boundary error is reported.
+        let single = WindowSpaceLayout.parse(raw([("A", current: 1, spaces: [(1, 0)])]))
+        #expect(WindowSpaceLayout.switchDisplay(pointerIdentifier: "A", activeSpaceID: 1, displays: single)?.displayIdentifier == "A")
+    }
+
+    @Test func spaceCreationOptionDefaultsOnAndBelongsToMoveNext() {
+        #expect(WindowTilingOptions().createsSpaceAtEnd)
+        #expect(!WindowTilingOptions(createsSpaceAtEnd: false).createsSpaceAtEnd)
+        #expect(WindowTilingCommandID.moveToNextSpace.offersSpaceCreationOption)
+        #expect(!WindowTilingCommandID.moveToPreviousSpace.offersSpaceCreationOption)
+        #expect(!WindowTilingCommandID.nextSpace.offersSpaceCreationOption)
+    }
+
     @Test func stepsCreateOnlyWhenMovingPastTheLastSpace() throws {
         let display = DisplaySpaces(displayIdentifier: "A", spaces: [
             .init(id: 1, isFullScreen: false), .init(id: 2, isFullScreen: false),
@@ -68,6 +92,13 @@ struct WindowSpacesTests {
         let stale = DisplaySpaces(displayIdentifier: "A", spaces: display.spaces, currentID: 99)
         #expect(throws: WindowSpaceError.spacesUnavailable) {
             try WindowSpaceLayout.step(on: stale, direction: 1, createsAtEnd: true)
+        }
+        // A window on the first Space moves from its own Space even when another Space is current.
+        #expect(try WindowSpaceLayout.step(on: display, from: 0, direction: 1, createsAtEnd: false)
+            == .neighbor(.init(id: 2, isFullScreen: false)))
+        #expect(try WindowSpaceLayout.step(on: display, from: 1, direction: 1, createsAtEnd: true) == .createSpace)
+        #expect(throws: WindowSpaceError.spacesUnavailable) {
+            try WindowSpaceLayout.step(on: display, from: nil, direction: 1, createsAtEnd: true)
         }
     }
 

@@ -104,3 +104,4 @@
 "切换到下一个空间" = "Next Space";
 "将窗口移到上一个空间" = "Move Window to Previous Space";
 "将窗口移到下一个空间" = "Move Window to Next Space";
+"没有下一个空间时自动新建" = "Create a Space when there is no next Space";
