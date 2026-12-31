@@ -537,10 +537,10 @@ final class AppModel {
         // A switch change must not clear other rows' verified access while providers rebuild.
         if let previous {
             browserBookmarkStates = browserBookmarkStates.filter { browser, _ in
-                browserSearch.bookmarkSources.contains(browser) && previous.folders[browser] == browserSearch.folders[browser]
+                browserSearch.bookmarkEnabled.contains(browser) && previous.folders[browser] == browserSearch.folders[browser]
             }
             browserHistoryStates = browserHistoryStates.filter { browser, _ in
-                browserSearch.historySources.contains(browser) &&
+                browserSearch.historyEnabled.contains(browser) &&
                     previous.historyGrant(for: browser, chromeAccess: settings.chromeBookmarkFolderAccess) ==
                     browserSearch.historyGrant(for: browser, chromeAccess: settings.chromeBookmarkFolderAccess)
             }
@@ -604,6 +604,7 @@ final class AppModel {
         if browserBookmarkStates != states {
             browserBookmarkStates = states
             syncHotKeys()
+            onChromeConfigurationChange?()
         }
         return hasBrowserBookmarks ? .authorized : .denied
     }

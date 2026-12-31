@@ -192,7 +192,11 @@ final class LauncherModel {
             state.aiToken = app.isSearchCommandEnabled("ai") ? app.commandKeyword("ai") : ""
             return state
         }
-        set { storedInputState = newValue }
+        set {
+            // A fresh tab scope must recheck Automation even if root search cached a denial.
+            if newValue.tabs && !storedInputState.tabs { chrome.invalidate() }
+            storedInputState = newValue
+        }
     }
 
     /// A space may enter a unique scope. Shared triggers stay in the result list until selected.
@@ -520,7 +524,7 @@ final class LauncherModel {
         rebuildChromeProviders()
         BrowserHistoryService.clearCache()
         if let target = actionMenuTarget, [.chromeTab, .bookmark, .browserHistory, .link].contains(target.source) { closeActionsMenu() }
-        if isBrowserHistoryScope {
+        if isBrowserHistoryScope || (isTabScope && !canSearchTabs) || (isBookmarkScope && !canSearchBookmarks) {
             searchTask?.cancel()
             inputRevision += 1
             inputState.replaceRawQuery("", keywords: app.keywords)
@@ -532,8 +536,11 @@ final class LauncherModel {
                 ($0.target.kind == "search-command" && BuiltInSearchFeature.browserSearch.commandIDs.contains($0.target.identifier))
         }
         batches.removeAll { [.chromeTab, .bookmark, .browserHistory, .link].contains($0.provider) }
-        if (isTabScope && !canSearchTabs) || (isBookmarkScope && !canSearchBookmarks) {
-            inputState.replaceRawQuery("", keywords: app.keywords, bookmarksEnabled: false)
+        // The user may already have typed the trigger and a space during a permission check.
+        if !hasScope, inputState.pendingKeyword == nil, query.contains(where: \.isWhitespace) {
+            var state = inputState
+            state.edit(query, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks)
+            if state.tabs || state.bookmarks || state.browserHistory { inputState = state }
         }
         refreshProvidersIfPresented()
     }
@@ -605,18 +612,10 @@ final class LauncherModel {
             await self.app.refreshBrowserHistoryAccess()
             guard !Task.isCancelled, self.app.isSearchCommandEnabled("bookmark"), self.chromeAccessOverride == nil else { return }
             let state = await self.app.refreshChromeBookmarkAccess()
-            guard !Task.isCancelled else { return }
-            let allowed = state == .authorized
-            guard allowed != self.chromeBookmarkAccessAllowed else { return }
-            self.chromeBookmarkAccessAllowed = allowed
-            self.configureProviders()
-            guard self.scriptScope == nil, self.quicklinkScope == nil, self.pluginScope == nil else { return }
-            let rawQuery = self.query
-            if self.filter == .all, self.folderScope == nil, !self.isBrowserHistoryScope {
-                self.inputState.replaceRawQuery(rawQuery, keywords: self.app.keywords,
-                                                bookmarksEnabled: self.canSearchBookmarks)
+            // Standalone launchers may have no AppDelegate to forward the access change.
+            if !Task.isCancelled, (state == .authorized) != self.chromeBookmarkAccessAllowed {
+                self.chromeConfigurationChanged()
             }
-            self.refreshProvidersIfPresented()
         }
     }
 
@@ -1462,7 +1461,8 @@ final class LauncherModel {
         }
         #if DEBUG
         if rootSearch, !hasScope, StorybookWindow.matches(trimmed) {
-            merged.insert(StorybookWindow.launcherResult, at: 0)
+            // A partial gallery match (e.g. "st" in "storybook") must not take Return from an exact trigger.
+            merged.insert(StorybookWindow.launcherResult, at: min(triggers.count, merged.count))
         }
         #endif
         if isActionsMenuPresented, merged.indices.contains(selection), merged[selection] != actionMenuTarget {

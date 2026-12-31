@@ -251,6 +251,7 @@ private struct BrowserSearchRow: View {
     @Binding var expandedBrowser: SearchBrowser?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var requesting: BrowserSearchOption?
+    @State private var needsAutomationGrant = false
     @Environment(\.colorScheme) private var scheme
 
     private var disclosureAnimation: Animation? {
@@ -311,11 +312,6 @@ private struct BrowserSearchRow: View {
                 .disabled(requesting != nil)
                 .padding(.leading, SettingsMetrics.listTextInset)
                 .onPermissionRefresh(poll: false) { await refreshAccess() }
-                .task(id: requesting) {
-                    guard let option = requesting else { return }
-                    defer { requesting = nil }
-                    await BrowserSearchAuthorization(app: app, browser: browser, scheme: scheme).enable(option)
-                }
                 .transition(.opacity)
             }
         }
@@ -328,12 +324,16 @@ private struct BrowserSearchRow: View {
             switch option {
             case .bookmarks: return app.browserBookmarkStates[browser] == .authorized
             case .history: return app.browserHistoryStates[browser] == .authorized
-            case .tabs: return true
+            case .tabs: return !needsAutomationGrant
             }
         }, set: { enabled in
             guard requesting == nil else { return }
             if enabled {
                 requesting = option
+                BrowserSearchAuthorization(app: app, browser: browser, scheme: scheme).start(option) {
+                    if option == .tabs { needsAutomationGrant = false }
+                    requesting = nil
+                }
             } else {
                 app.browserSearch[keyPath: option.selection].remove(browser)
             }
@@ -348,6 +348,7 @@ private struct BrowserSearchRow: View {
         let revision = app.chromeRevision
         let permission = await browser.automationPermission()
         guard !Task.isCancelled, revision == app.chromeRevision, requesting == nil, browser.isRunning else { return }
-        if permission != .authorized { app.browserSearch.tabsEnabled.remove(browser) }
+        // A passive preflight can race a grant or a browser restart. Keep the explicit opt-in.
+        needsAutomationGrant = permission != .authorized
     }
 }
