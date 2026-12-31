@@ -25,6 +25,9 @@ final class SettingsRouter {
     var selectedTab: SettingsTab = .general {
         didSet {
             guard selectedTab != oldValue else { return }
+            #if DEBUG
+            if oldValue == .shortcuts { shortcutBannerPreview = .off }
+            #endif
             sidebarSelection[oldValue]?.selected = false
             sidebarSelection[selectedTab]?.selected = true
         }
@@ -51,6 +54,10 @@ final class SettingsRouter {
     var focusSearchNonce: UInt64 = 0
 
     #if DEBUG
+    // Keep a simulated success hidden until leaving this page or starting another preview.
+    enum ShortcutBannerPreview { case off, active, completed }
+    var shortcutBannerPreview: ShortcutBannerPreview = .off
+
     @ObservationIgnored var didMountHighlight: ((String, UInt64) -> Void)?
     #endif
     var highlightTargetID: String?

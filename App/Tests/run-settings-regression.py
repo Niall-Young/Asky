@@ -162,7 +162,9 @@ test_source = ("DesignSystemRegression.swift" if "--design-system-storybook" in 
 test_files = [root / "App/Tests" / test_source]
 if test_source in ("SettingsRegression.swift", "SettingsInteractionRegression.swift", "PluginSettingsRegression.swift"):
     test_files.append(root / "App/Tests/SettingsControlRegression.swift")
-if test_source in ("DesignSystemRegression.swift", "ScriptCommandsRegression.swift"):
+if test_source == "LocalShortcutsRegression.swift":
+    test_files.append(root / "App/Tests/RecommendedShortcutsRegression.swift")
+if test_source in ("DesignSystemRegression.swift", "ScriptCommandsRegression.swift", "LocalShortcutsRegression.swift"):
     test_files.append(root / "App/Tests/OffscreenWindowRenderer.swift")
 if test_source in ("SettingsRegression.swift", "SettingsInteractionRegression.swift", "ScriptCommandsRegression.swift"):
     test_files.append(root / "App/Tests/ToastActionRegression.swift")

@@ -217,11 +217,21 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var windowManagementHotKey: LauncherActionShortcut? = nil
     var systemActionsHotKey: LauncherActionShortcut? = nil
     static let key = "app.preferences.v1"
+    // Local onboarding state. Only a fresh install opts in, so even legacy users
+    // who explicitly cleared every binding keep their existing setup undisturbed.
+    static let shortcutBannerDismissedKey = "settings.shortcutBannerDismissed"
 
     /// Run before the first settings write and before PluginManager takes its snapshot.
     static func migrateBuiltInFeatures(in store: LocalStore) throws {
         let marker = "migration.builtInFeatures.v2"
-        guard store.setting(marker) == nil else { return }
+        guard store.setting(marker) == nil else {
+            // A pre-preset installation may never have edited its implicit shortcuts.
+            if store.setting(key) == nil {
+                let legacy = try JSONEncoder().encode(Self(legacyShortcuts: true))
+                try store.replaceSettings([(key, String(decoding: legacy, as: UTF8.self))])
+            }
+            return
+        }
         let previous = "migration.builtInFeatures.v1"
         let installedKey = "plugins.installed"
         let decoder = JSONDecoder()
@@ -229,8 +239,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         let existing = store.setting(key)
         let installed = store.setting(installedKey)
         var updates: [(key: String, value: String?)] = [(marker, "1"), (previous, "1")]
-        if existing != nil || installed != nil || store.setting(AppSettings.key) != nil {
-            var prefs = try existing.map { try decoder.decode(Self.self, from: Data($0.utf8)) } ?? Self()
+        if existing != nil || installed != nil || store.setting(AppSettings.key) != nil || store.setting(previous) != nil {
+            var prefs = try existing.map { try decoder.decode(Self.self, from: Data($0.utf8)) } ?? Self(legacyShortcuts: true)
             var records = try installed.map { try decoder.decode([InstalledPlugin].self, from: Data($0.utf8)) } ?? []
             let enabled = Set(records.filter(\.enabled).map(\.id))
             // Direct upgrades from the plugin era also need the first migration.
@@ -246,6 +256,10 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
                 records.removeAll { PluginManifest.retiredIDs.contains($0.id) }
                 updates.append((installedKey, String(decoding: try encoder.encode(records), as: UTF8.self)))
             }
+        } else {
+            // Persist cleared slots atomically with the first-run marker, even if Settings never opens.
+            updates.append((key, String(decoding: try encoder.encode(Self()), as: UTF8.self)))
+            updates.append((shortcutBannerDismissedKey, "0"))
         }
         try store.replaceSettings(updates)
     }
@@ -269,6 +283,19 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         code: UInt32(kVK_Space), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ Space"
     )
     static let defaultAgentHotKey = (code: UInt32(kVK_ANSI_A), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ A")
+
+    // Adding or renaming an unbound record must not count as recording a shortcut.
+    func embeddedShortcutsDiffer(from other: Self) -> Bool {
+        func bindings<T: Identifiable, Key: Equatable>(_ records: [T], _ key: KeyPath<T, Key?>) -> [T.ID: Key] {
+            var result = [T.ID: Key]()
+            for record in records { result[record.id] = record[keyPath: key] }
+            return result
+        }
+        return (aliases != other.aliases && bindings(aliases, \.hotKey) != bindings(other.aliases, \.hotKey))
+            || (windowRooms != other.windowRooms && bindings(windowRooms, \.hotKey) != bindings(other.windowRooms, \.hotKey))
+            || (quickActions.actions != other.quickActions.actions &&
+                bindings(quickActions.actions, \.shortcut) != bindings(other.quickActions.actions, \.shortcut))
+    }
 
     var launcherHotKey: LauncherActionShortcut {
         .init(code: hotKeyCode, modifiers: hotKeyModifiers, label: hotKeyLabel)
@@ -476,12 +503,18 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         case windowManagementHotKey, systemActionsHotKey
     }
 
-    init() {}
+    init(legacyShortcuts: Bool = false) {
+        guard !legacyShortcuts else { return }
+        for slot in RecommendedShortcuts.globalSlots {
+            slot.write(.unassignedGlobal, into: &self)
+        }
+        notepadHotKey = nil
+    }
 
     // Saved preferences from older builds lack newer fields; fill defaults instead of discarding everything.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let d = SettingsPreferences()
+        let d = SettingsPreferences(legacyShortcuts: true)
         folderBackspaceBehavior = try c.decodeIfPresent(FolderBackspaceBehavior.self, forKey: .folderBackspaceBehavior) ?? d.folderBackspaceBehavior
         fileSearchEnabled = try c.decodeIfPresent(Bool.self, forKey: .fileSearchEnabled) ?? d.fileSearchEnabled
         terminalEnabled = try c.decodeIfPresent(Bool.self, forKey: .terminalEnabled) ?? d.terminalEnabled

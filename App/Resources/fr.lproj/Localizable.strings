@@ -1876,3 +1876,12 @@
 "连接失败，无法加载工具" = "Échec de la connexion. Impossible de charger les outils";
 "清除筛选" = "Effacer les filtres";
 "暂无项目" = "Aucun élément";
+"一键应用推荐快捷键" = "Raccourcis recommandés";
+"为五项常用功能设置快捷键，省去逐条录制" = "Configurez cinq raccourcis courants en un clic";
+"一键应用" = "Appliquer";
+"预览未应用推荐快捷键横幅" = "Aperçu de la bannière avant application des raccourcis";
+"应用推荐快捷键？" = "Appliquer les raccourcis recommandés ?";
+"将更新搜索窗口、剪贴板历史、AI 对话、语音输入和记事本的快捷键，其他快捷键保持不变" = "Les raccourcis de recherche de fenêtres, du presse-papiers, du chat IA, de la dictée et du bloc-notes seront remplacés. Les autres seront conservés.";
+"应用快捷键方案" = "Appliquer";
+"已应用推荐快捷键" = "Raccourcis recommandés appliqués";
+"快捷键 %@ 已被占用" = "Le raccourci %@ est déjà utilisé";

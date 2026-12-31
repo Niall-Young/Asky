@@ -125,6 +125,7 @@ struct SettingsScrollView<Content: View>: View {
 struct SettingsPageScrollView<Content: View>: View {
     @Environment(\.settingsScrollTopInset) private var topInset
     @Environment(\.settingsModuleHeader) private var moduleHeader
+    var horizontalPadding = SettingsMetrics.contentHorizontalPadding
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -134,7 +135,7 @@ struct SettingsPageScrollView<Content: View>: View {
                 content()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
+            .padding(.horizontal, horizontalPadding)
             .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
             .padding(.bottom, SettingsMetrics.contentBottomSpacing)
         }

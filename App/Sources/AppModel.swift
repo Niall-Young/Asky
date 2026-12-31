@@ -297,6 +297,16 @@ final class AppModel {
     @ObservationIgnored var onConfigurationImported: (() -> Void)?
     @ObservationIgnored private var isApplyingImportedConfiguration = false
     var pluginHotKeyErrors: [String: String] = [:]
+    @ObservationIgnored private(set) var shortcutBannerDismissed = true
+    @ObservationIgnored private var installingShortcutPreset = false
+
+    // Installing the preset (or rolling it back) is not a manual shortcut edit.
+    func setRecommendedShortcutPreferences(_ value: SettingsPreferences) {
+        installingShortcutPreset = true
+        defer { installingShortcutPreset = false }
+        preferences = value
+    }
+
     var preferences: SettingsPreferences {
         didSet {
             if preferences.showMenuBarIcon != oldValue.showMenuBarIcon {
@@ -386,39 +396,26 @@ final class AppModel {
             let voiceChanged = preferences.voiceInputHotKey != oldValue.voiceInputHotKey
                 || preferences.voiceInputEnabled != oldValue.voiceInputEnabled
             if voiceChanged || preferences.voiceModel != oldValue.voiceModel { voiceInputController.forceTeardown() }
-            if voiceChanged || featuresChanged || preferences.menuSearchHotKey != oldValue.menuSearchHotKey
+            let bindingsChanged = preferences.voiceInputHotKey != oldValue.voiceInputHotKey
+                || preferences.menuSearchHotKey != oldValue.menuSearchHotKey
                 || preferences.launcherHotKey != oldValue.launcherHotKey
                 || preferences.agentHotKey != oldValue.agentHotKey
                 || preferences.windowSearchHotKey != oldValue.windowSearchHotKey
                 || preferences.clipboardHotKey != oldValue.clipboardHotKey
                 || preferences.windowCommandHotKeys != oldValue.windowCommandHotKeys
-                || preferences.windowRooms != oldValue.windowRooms
-                || preferences.quickActions != oldValue.quickActions
                 || preferences.pluginHotKeys != oldValue.pluginHotKeys
                 || preferences.pluginsHotKey != oldValue.pluginsHotKey
                 || preferences.snippetHotKeys != oldValue.snippetHotKeys
                 || preferences.applicationHotKeys != oldValue.applicationHotKeys
-                || preferences.hiddenApplicationPaths != oldValue.hiddenApplicationPaths
                 || preferences.settingsPageHotKeys != oldValue.settingsPageHotKeys
-                || preferences.disabledSettingsPageCommands != oldValue.disabledSettingsPageCommands
                 || preferences.systemSettingHotKeys != oldValue.systemSettingHotKeys
-                || preferences.disabledSystemSettings != oldValue.disabledSystemSettings
                 || preferences.localShortcuts != oldValue.localShortcuts
                 || preferences.copyPathHotKey != oldValue.copyPathHotKey
                 || preferences.revealInFinderHotKey != oldValue.revealInFinderHotKey
                 || preferences.searchCommandHotKeys != oldValue.searchCommandHotKeys
-                || preferences.disabledSearchCommands != oldValue.disabledSearchCommands
-                || preferences.disabledBuiltInCommands != oldValue.disabledBuiltInCommands
-                || preferences.fileSearchEnabled != oldValue.fileSearchEnabled
-                || preferences.terminalEnabled != oldValue.terminalEnabled
                 || preferences.terminalHotKey != oldValue.terminalHotKey
                 || preferences.systemActionHotKeys != oldValue.systemActionHotKeys
-                || preferences.disabledSystemActions != oldValue.disabledSystemActions
                 || preferences.quicklinkHotKeys != oldValue.quicklinkHotKeys
-                || preferences.quicklinks != oldValue.quicklinks
-                || preferences.disabledRecords != oldValue.disabledRecords
-                || preferences.aliases != oldValue.aliases
-                || preferences.hiddenShortcutNames != oldValue.hiddenShortcutNames
                 || preferences.calculationHotKeys != oldValue.calculationHotKeys
                 || preferences.snippetsHotKey != oldValue.snippetsHotKey
                 || preferences.notepadHotKey != oldValue.notepadHotKey
@@ -427,6 +424,26 @@ final class AppModel {
                 || preferences.windowManagementHotKey != oldValue.windowManagementHotKey
                 || preferences.systemActionsHotKey != oldValue.systemActionsHotKey
                 || preferences.systemSettingsHotKey != oldValue.systemSettingsHotKey
+            if !shortcutBannerDismissed, !installingShortcutPreset, !isApplyingImportedConfiguration,
+               bindingsChanged || preferences.embeddedShortcutsDiffer(from: oldValue) {
+                shortcutBannerDismissed = true
+                store.setSetting(SettingsPreferences.shortcutBannerDismissedKey, "1")
+            }
+            if voiceChanged || featuresChanged || bindingsChanged
+                || preferences.windowRooms != oldValue.windowRooms
+                || preferences.quickActions != oldValue.quickActions
+                || preferences.hiddenApplicationPaths != oldValue.hiddenApplicationPaths
+                || preferences.disabledSettingsPageCommands != oldValue.disabledSettingsPageCommands
+                || preferences.disabledSystemSettings != oldValue.disabledSystemSettings
+                || preferences.disabledSearchCommands != oldValue.disabledSearchCommands
+                || preferences.disabledBuiltInCommands != oldValue.disabledBuiltInCommands
+                || preferences.fileSearchEnabled != oldValue.fileSearchEnabled
+                || preferences.terminalEnabled != oldValue.terminalEnabled
+                || preferences.disabledSystemActions != oldValue.disabledSystemActions
+                || preferences.quicklinks != oldValue.quicklinks
+                || preferences.disabledRecords != oldValue.disabledRecords
+                || preferences.aliases != oldValue.aliases
+                || preferences.hiddenShortcutNames != oldValue.hiddenShortcutNames
                 || preferences.systemSettingsEnabled != oldValue.systemSettingsEnabled {
                 syncHotKeys()
             }
@@ -1087,6 +1104,7 @@ final class AppModel {
         settings = loadedSettings
         let savedPreferences = store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self) ?? SettingsPreferences()
         preferences = savedPreferences
+        shortcutBannerDismissed = store.setting(SettingsPreferences.shortcutBannerDismissedKey) != "0"
         voiceInputController.glowStyle = savedPreferences.voiceGlowStyle
         SurfaceCompatibility.state.liquidGlassEnabled = savedPreferences.liquidGlass
         BrandTheme.shared.color = BrandColor(rawValue: savedPreferences.brandColor) ?? .purple

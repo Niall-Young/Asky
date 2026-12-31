@@ -1876,3 +1876,12 @@
 "连接失败，无法加载工具" = "Connection failed. Unable to load tools";
 "清除筛选" = "Clear Filters";
 "暂无项目" = "No items";
+"一键应用推荐快捷键" = "Recommended shortcuts";
+"为五项常用功能设置快捷键，省去逐条录制" = "Set up five common shortcuts in one click";
+"一键应用" = "Apply";
+"预览未应用推荐快捷键横幅" = "Preview Unapplied Shortcut Recommendations";
+"应用推荐快捷键？" = "Apply recommended shortcuts?";
+"将更新搜索窗口、剪贴板历史、AI 对话、语音输入和记事本的快捷键，其他快捷键保持不变" = "This replaces shortcuts for Window Search, Clipboard History, AI Chat, Voice Input, and Notepad. All other shortcuts stay the same.";
+"应用快捷键方案" = "Apply";
+"已应用推荐快捷键" = "Recommended shortcuts applied";
+"快捷键 %@ 已被占用" = "Shortcut %@ is already in use";

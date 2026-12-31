@@ -2,13 +2,13 @@ import SwiftUI
 
 struct DSButton: View {
     enum Style: CaseIterable {
-        case secondary, primaryAccent, destructive, iconOnly, liquidGlassCircle, dialogCancel, dialogSubmit
+        case secondary, banner, primaryAccent, destructive, iconOnly, liquidGlassCircle, dialogCancel, dialogSubmit
         case alertSecondary, alertPrimary, alertDestructive
 
         var isAlert: Bool { self == .alertSecondary || self == .alertPrimary || self == .alertDestructive }
 
         private var isDialogAction: Bool { self == .dialogSubmit || self == .dialogCancel }
-        var height: CGFloat { isDialogAction || isAlert ? DSSizing.formInputHeight : DSSizing.buttonHeight }
+        var height: CGFloat { isDialogAction || isAlert || self == .banner ? DSSizing.formInputHeight : DSSizing.buttonHeight }
         var radius: CGFloat { DSRadius.button(height: height) }
     }
     let title: String
@@ -79,8 +79,9 @@ struct DSButton: View {
     private func labelInsets(spinner: Bool) -> EdgeInsets {
         if iconOnly { return EdgeInsets() }
         if shortcutKeys != nil { return DSSpacing.shortcutInsets(height: style.height, capsule: false) }
-        return EdgeInsets(top: 0, leading: spinner ? DSSpacing.buttonIconInset : DSSpacing.buttonInset,
-                          bottom: 0, trailing: DSSpacing.buttonInset)
+        let inset = style == .banner ? DSSpacing.lg : DSSpacing.buttonInset
+        return EdgeInsets(top: 0, leading: spinner ? DSSpacing.buttonIconInset : inset,
+                          bottom: 0, trailing: inset)
     }
 
     private func label(_ text: String, spinner: Bool, visible: Bool = false) -> some View {
@@ -135,10 +136,16 @@ struct DSButton: View {
                 labels.frame(width: iconOnly ? iconSize : nil, height: iconOnly ? iconSize : style.height)
                     .frame(minWidth: style.isAlert ? 0 : nil, maxWidth: style.isAlert ? .infinity : nil)
                     .dsGeometrySample("button")
-                    .background { shape.fill(fill).dsElevation(style == .dialogSubmit ? .subtle : .none) }
+                    .background {
+                        if style == .banner {
+                            shape.fill(DSColor.Surface.bannerAction)
+                        } else {
+                            shape.fill(fill).dsElevation(style == .dialogSubmit ? .subtle : .none)
+                        }
+                    }
                     .overlay {
                         if visible { DSLoadingSheen().clipShape(shape) }
-                        if !visible && hovered && enabled && (style == .primaryAccent || style == .destructive) {
+                        if !visible && hovered && enabled && (style == .primaryAccent || style == .destructive || style == .banner) {
                             shape.fill(DSColor.Interaction.hover)
                         }
                     }

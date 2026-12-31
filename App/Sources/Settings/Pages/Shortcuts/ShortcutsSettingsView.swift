@@ -23,7 +23,17 @@ struct ShortcutsSettingsView: View {
 
     private var coordinator: ShortcutCoordinator { app.shortcutCoordinator }
 
-    @State var query = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State var query: String
+    @State private var offerForThisVisit: Bool
+
+    init(app: AppModel, query: String = "") {
+        self.app = app
+        _query = State(initialValue: query)
+        // Freeze eligibility for this visit so editing a row never moves it out from under the pointer.
+        _offerForThisVisit = State(initialValue: !app.shortcutBannerDismissed && !RecommendedShortcuts(in: app.preferences).isApplied)
+    }
+
     @State private var categories = Set<String>()
     @State private var filter = SettingsListMenu()
     @State private var collapsed = Set(ShortcutCategory.allCases.map(\.rawValue)
@@ -33,22 +43,43 @@ struct ShortcutsSettingsView: View {
     @State private var applications: [LauncherCatalogItem] = []
     @State private var resolvedPaths: [String: String] = [:]
 
+    private var showsRecommendations: Bool {
+        #if DEBUG
+        switch app.settingsRouter.shortcutBannerPreview {
+        case .active: return true
+        case .completed: return false
+        case .off: break
+        }
+        #endif
+        return offerForThisVisit
+    }
+
     var body: some View {
         @Bindable var router = app.settingsRouter
+        let showBanner = showsRecommendations
         SettingsPageScaffold(tab: .shortcuts,
             search: .init(query: $query, prompt: L10n.text("搜索指令或名称"), identifier: "shortcut-search"),
             iconAction: .init(image: Image(systemName: "line.3.horizontal.decrease"),
                               title: L10n.text("筛选类型"), identifier: "shortcut-filter",
-                              menu: filter, selected: !categories.isEmpty, action: showFilter)) {
+                              menu: filter, followsSearch: true, selected: !categories.isEmpty, action: showFilter)) {
             ScrollViewReader { proxy in
-                SettingsPageScrollView { sections(SettingsCommandSearch(query)) }
-                    .environment(\.settingsScrollProxy, proxy)
-                    .task(id: router.highlightNonce) {
-                        guard let target = router.highlightTargetID else { return }
-                        reveal(target)
-                        do { try await Task.sleep(for: .milliseconds(360)) } catch { return }
-                        proxy.scrollTo(target, anchor: .center)
+                SettingsPageScrollView(horizontalPadding: DSSpacing.lg) {
+                    let search = SettingsCommandSearch(query)
+                    if showBanner && search.term.isEmpty && categories.isEmpty {
+                        RecommendedShortcutsBanner(app: app) { offerForThisVisit = false }
+                            .id("apply-recommended-shortcuts")
+                            .transition(.opacity)
                     }
+                    sections(search)
+                }
+                .animation(reduceMotion ? nil : DSSizing.disclosure, value: showBanner)
+                .environment(\.settingsScrollProxy, proxy)
+                .task(id: router.highlightNonce) {
+                    guard let target = router.highlightTargetID else { return }
+                    reveal(target)
+                    do { try await Task.sleep(for: .milliseconds(360)) } catch { return }
+                    proxy.scrollTo(target, anchor: .center)
+                }
             }
         }
         .onChange(of: query) { _, _ in searchCollapsed.removeAll() }

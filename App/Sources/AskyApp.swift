@@ -1196,6 +1196,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "Design System (设计系统画廊)", #selector(openDesignSystemStorybook))
         add(menu, "预览提醒卡片", #selector(previewReminderBanner))
         add(menu, "预览欢迎引导", #selector(previewOnboarding), table: .onboarding)
+        menu.bind(add(menu, "预览未应用推荐快捷键横幅", #selector(toggleShortcutBannerPreview)),
+                  checked: { model.settingsRouter.shortcutBannerPreview == .active })
         #endif
         menu.addItem(.separator())
         add(menu, "设置…", #selector(openSettings), key: ",")
@@ -1237,6 +1239,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func previewReminderBanner() { ReminderBannerCenter.shared.showPreview() }
 
     @objc private func previewOnboarding() { showOnboarding(nil) }
+
+    @objc private func toggleShortcutBannerPreview() {
+        let router = model.settingsRouter
+        if router.shortcutBannerPreview == .active {
+            router.shortcutBannerPreview = .off
+        } else {
+            router.shortcutBannerPreview = .active
+            model.openSettings(.tab(.shortcuts, highlightID: "apply-recommended-shortcuts"))
+        }
+    }
     #endif
 
     private func showOnboarding(_ firstLaunch: OnboardingLaunch?) {

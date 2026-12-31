@@ -51,7 +51,7 @@ Asky 支持 Codex、Claude Code、Cursor、OpenCode 2 和 Antigravity（`agy`）
 
 #### 内置效率工具
 
-- **[记事本](docs/notepad.md)**：按 `⌥N` 呼出实时 Markdown 浮窗，支持代码高亮、任务列表、插图与全文检索。
+- **[记事本](docs/notepad.md)**：实时 Markdown 浮窗，支持代码高亮、任务列表、插图与全文检索。
 - **[文本片段](docs/snippets.md)**：富文本模板编辑器，支持标签筛选、动态占位符与全局别名自动展开。
 - **剪贴板历史**：本机保存文本、图片与文件。通过离线 OCR 找回截图，按 PNG 或 TIFF 粘贴，或在「更多」中选择「贴图」置顶原图。
 - **截图与「截图问 AI」**：冻结多屏、窗口吸附与像素取色；支持长截图（`capl`）、贴图置顶（`capp`）、离线取字（`capo`）、标注美化，以及 `capa` 直接截窗带入 AI 对话。
@@ -107,7 +107,9 @@ brew install --cask niall-young/asky/asky
 
 ### 常用快捷键与指令
 
-| 功能 | 默认快捷键与指令 |
+新安装时仅预设 `⌥Space` 唤起启动器。打开「设置 › 快捷键」，点「一键应用」即可配置下表中的剪贴板历史、AI 对话、记事本和搜索窗口快捷键，以及语音输入 `⌃⇧Space`。替换已有键位前会请求确认。应用成功后横幅随即收起。手动修改或清空任意快捷键后，横幅会保留到离开当前页，下次进入时不再显示。升级保留原配置，停用的功能仍保持关闭。
+
+| 功能 | 快捷键与指令 |
 | --- | --- |
 | 快速搜索 | `⌥Space` 唤起，`app` 应用，`file` 文件，`menu` 菜单 |
 | 快速预览与操作 | `⌘Y` 预览选中项，`⌘K` 或右键点击结果查看可用操作，右键点击搜索栏标志打开 Asky 菜单 |
@@ -211,7 +213,7 @@ Drop in screenshots or PDFs, or link the active window. Antigravity currently ac
 
 #### Built-in Tools
 
-- **[Notepad](docs/notepad.md)**: Press `⌥N` for a floating live Markdown editor with syntax highlighting, task lists, embedded images, and full-text search.
+- **[Notepad](docs/notepad.md)**: A floating live Markdown editor with syntax highlighting, task lists, embedded images, and full-text search.
 - **[Snippets](docs/snippets.md)**: Rich-text template editor with tag filtering, dynamic placeholders, and global alias expansion.
 - **Clipboard history**: Store text, images, and files locally. Find screenshots with offline OCR, paste as PNG or TIFF, or choose More → Pin Image to keep the original on top.
 - **Screenshots & Ask AI**: Freeze all displays, snap to windows, and pick pixel colors; supports scrolling capture (`capl`), pinned overlays (`capp`), offline OCR (`capo`), annotations/backgrounds, and `capa` to send the active window straight into AI chat.
@@ -267,7 +269,9 @@ In the room editor in Settings or `wm`, choose **Add** to search by app name or 
 
 ### Shortcuts & Commands
 
-| Feature | Default shortcuts and aliases |
+New installations bind only `⌥Space` globally to open the launcher. In **Settings › Shortcuts**, click **Apply** to set the shortcuts below for Clipboard History, AI Chat, Notepad and Window Search, plus `⌃⇧Space` for Voice Input. Asky asks before replacing existing bindings. The banner closes when you apply the preset. If you change or clear any shortcut manually, it stays in place until you leave the page and won’t appear again. Upgrades preserve your shortcuts, and disabled features stay off.
+
+| Feature | Shortcuts and aliases |
 | --- | --- |
 | Quick Search | `⌥Space` open, `app` apps, `file` files, `menu` menu commands |
 | Quick Preview & actions | `⌘Y` preview selected item, `⌘K` or right-click a result for available actions, right-click the search bar logo for the Asky menu |

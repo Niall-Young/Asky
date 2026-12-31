@@ -686,3 +686,89 @@ struct ShortcutCoordinator {
         app.windowCommandHotKeyErrors = [:]
     }
 }
+
+/// Keep the preset opt-in. The launcher, local actions and module switches never participate.
+struct RecommendedShortcuts: Equatable {
+    static let globalSlots: [GlobalHotKeySlot] = [.windowSearch, .clipboard, .agent, .voiceInput]
+
+    struct Change: Equatable {
+        let target: ShortcutBindingID
+        let current: LauncherActionShortcut?
+        let recommended: LauncherActionShortcut
+    }
+
+    let changes: [Change]
+    var isApplied: Bool { changes.isEmpty }
+    var needsConfirmation: Bool { changes.contains { $0.current != nil } }
+
+    init(in preferences: SettingsPreferences) {
+        var bindings = Self.globalSlots.map { slot in
+            let current = slot.shortcut(in: preferences)
+            return Change(target: .global(slot), current: current == .unassignedGlobal ? nil : current,
+                          recommended: slot.defaultShortcut)
+        }
+        bindings.append(Change(target: .panel(.notepad), current: preferences.notepadHotKey, recommended: .defaultNotepad))
+        changes = bindings.filter { $0.current?.hasSameKeys(as: $0.recommended) != true }
+    }
+
+    func write(into preferences: inout SettingsPreferences) {
+        for change in changes {
+            switch change.target {
+            case .global(let slot): slot.write(change.recommended, into: &preferences)
+            case .panel(let panel): panel.writeHotKey(change.recommended, into: &preferences)
+            default: preconditionFailure("Unsupported shortcut preset target")
+            }
+        }
+    }
+
+    enum Result: Equatable {
+        case confirm(RecommendedShortcuts)
+        case applied
+        case rejected(String)
+    }
+}
+
+extension ShortcutCoordinator {
+    func applyRecommendedShortcuts(confirming confirmed: RecommendedShortcuts? = nil) -> RecommendedShortcuts.Result {
+        let original = app.preferences
+        let plan = RecommendedShortcuts(in: original)
+        if let confirmed, confirmed != plan {
+            return .rejected(L10n.text("快捷键已更改，请重新套用预设", table: .windowManagement))
+        }
+        guard !plan.isApplied else { return .applied }
+
+        // Validate the final assignments together so a swap within the preset is safe.
+        var candidates = activePreferences
+        plan.write(into: &candidates)
+        for change in plan.changes {
+            let key = change.recommended
+            if let message = conflictMessage(for: change.target, code: key.code, modifiers: key.modifiers, in: candidates) {
+                return .rejected(key.label + " " + message)
+            }
+            guard canRegister(change.target, code: key.code, modifiers: key.modifiers) else {
+                return .rejected(L10n.format("快捷键 %@ 已被占用", key.label))
+            }
+        }
+        if plan.needsConfirmation && confirmed == nil { return .confirm(plan) }
+
+        // One preferences mutation persists all five and synchronously refreshes HotKeyManager.
+        var proposed = original
+        plan.write(into: &proposed)
+        app.setRecommendedShortcutPreferences(proposed)
+        if let manager = app.hotKeyManager, !manager.isPaused {
+            for change in plan.changes {
+                let message: String
+                switch change.target {
+                case .global(let slot): message = status(for: slot)
+                case .panel(let panel): message = status(for: panel)
+                default: continue
+                }
+                if !message.isEmpty && message != L10n.text("已注册") {
+                    app.setRecommendedShortcutPreferences(original)
+                    return .rejected(message)
+                }
+            }
+        }
+        return .applied
+    }
+}

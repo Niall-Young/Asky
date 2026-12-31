@@ -56,6 +56,8 @@ private enum WindowSearchRegression {
         model.reset()
         try await Task.sleep(for: .milliseconds(300))
         try require(model.filter == .all && model.results.isEmpty, "Cancelled search must not repopulate results")
+        try require(app.preferences.windowSearchHotKey == .unassignedGlobal, "Window search starts unbound")
+        try require(app.shortcutCoordinator.resetGlobal(.windowSearch) == .accepted, "Assign window search")
         try require(app.preferences.windowSearchHotKey.code == 13
                     && app.preferences.windowSearchHotKey.modifiers == 4608
                     && app.preferences.windowSearchHotKey.label == "⌃⇧ W",

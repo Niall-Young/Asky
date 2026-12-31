@@ -2292,7 +2292,8 @@ enum NotepadRegression {
 
         // Default ⌥ N registered when enabled, omitted when disabled.
         try require(!app.preferences.notepadEnabled, "Notepad must be disabled by default")
-        try require(app.preferences.notepadHotKey == .defaultNotepad, "Default Notepad hotkey must be ⌥ N")
+        try require(app.preferences.notepadHotKey == nil, "Notepad starts unbound")
+        app.preferences.notepadHotKey = .defaultNotepad
         try require(HotKeyManager.bindings(in: app.preferences)[.panel(.notepad)] == nil,
                     "A fresh installation must leave ⌥ N available")
         app.preferences.notepadEnabled = true

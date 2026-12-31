@@ -35,6 +35,7 @@ enum SettingsLaneARegression {
         app.commandLinkGrants.allow("editor", title: "TextEdit")
         GlobalHotKeySlot.launcher.write(.init(code: UInt32(kVK_Space), modifiers: UInt32(cmdKey), label: "⌘ Space"),
                                         into: &app.preferences)
+        app.preferences.voiceInputHotKey = SettingsPreferences.defaultVoiceInputHotKey
         app.preferences.menuSearchHotKey = .init(code: UInt32(kVK_Space), modifiers: UInt32(optionKey | shiftKey),
                                                  label: "⌥⇧ Space")
         app.preferences.disabledSearchCommands.insert("menuItems")
@@ -89,7 +90,8 @@ enum SettingsLaneARegression {
                         let recorder = fields.first { $0.label == label }!
                         let frame = recorder.convert(recorder.bounds, to: detail)
                         if launcherX == nil { launcherX = frame.minX }
-                        precondition(frame.minX == launcherX && frame.width == DSSizing.standaloneShortcutColumn)
+                        let offset = tab == .shortcuts ? SettingsMetrics.contentHorizontalPadding - DSSpacing.lg : 0
+                        precondition(frame.minX == launcherX! + offset && frame.width == DSSizing.standaloneShortcutColumn)
                         print(name, label, "recorder", frame)
                     }
                     if tab == .shortcuts {

@@ -610,6 +610,7 @@ enum LocalShortcutsRegression {
         if offscreen { NSApplication.shared.setActivationPolicy(.prohibited) }
         if CommandLine.arguments.contains("--shortcut-conflicts") {
             NSApplication.shared.setActivationPolicy(.prohibited)
+            try await checkRecommendedShortcuts()
             try await checkPluginShortcutConflicts()
             try checkCalculationBindings()
             try await checkSearchBindings()
@@ -700,7 +701,7 @@ enum LocalShortcutsRegression {
                 }
                 let reloaded = try AppModel(root: root)
                 precondition(reloaded.preferences == app.preferences)
-                app.preferences = SettingsPreferences()
+                app.preferences = legacy
                 app.settingsTab = "hotkey"
                 app.settingsRouter.navigate(to: .tab(.shortcuts, highlightID: "hotkey-local-copyFile"))
                 let window = SettingsWindow.make(app: app)
