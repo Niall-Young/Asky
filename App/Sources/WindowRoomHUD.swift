@@ -100,8 +100,27 @@ final class WindowRoomHUD {
 
         let detail = parts.isEmpty
             ? NSLocalizedString("没有可调整的窗口", comment: "")
-            : parts.joined(separator: "，")
+            : ListFormatter.localizedString(byJoining: parts)
         return String(format: NSLocalizedString("已恢复「%@」：%@", comment: ""), report.roomName, detail)
+    }
+
+    /// Fast restores go straight to the summary. Slow launches reuse the same HUD surface.
+    func restore(_ room: WindowRoom, options: WindowTilingOptions) async throws -> WindowRoomRestoreReport {
+        let token = UUID()
+        let loading = Task { @MainActor in
+            try await Task.sleep(for: .milliseconds(180))
+            try Task.checkCancellation()
+            showLoading(L10n.format("正在恢复「%@」", table: .windowManagement, room.name), token: token)
+        }
+        defer {
+            loading.cancel()
+            dismissLoading(token: token)
+        }
+        let report = try await ToolService.restoreWindowRoom(room, options: options)
+        try Task.checkCancellation()
+        show(Self.summaryMessage(for: report), kind: report.hasWarnings ? .warning : .success,
+             duration: Self.summaryDuration)
+        return report
     }
 
     func showLoading(_ message: String, token: UUID) {

@@ -435,7 +435,8 @@ final class AppModel {
             }
             if preferences.windowManagementEnabled != oldValue.windowManagementEnabled
                 || preferences.windowDragSnapEnabled != oldValue.windowDragSnapEnabled
-                || preferences.windowGap != oldValue.windowGap {
+                || preferences.windowGap != oldValue.windowGap
+                || preferences.windowScreenGap != oldValue.windowScreenGap {
                 onWindowDragSnapChange?()
             }
             if featuresChanged || preferences.fileSearchEnabled != oldValue.fileSearchEnabled

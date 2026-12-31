@@ -971,21 +971,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             do {
                 guard self.model.preferences.windowManagementEnabled else { return .featureDisabled(.windowManagement) }
                 if let block = ToolAccess.denial(for: .windowManagement) { return block }
-                let report = try await ToolService.restoreWindowRoom(room, options: options)
-                guard !Task.isCancelled else { return .cancelled }
-                let message = WindowRoomHUD.summaryMessage(for: report)
-                WindowRoomHUD.shared.show(
-                    message,
-                    kind: report.hasWarnings ? .warning : .success,
-                    duration: WindowRoomHUD.summaryDuration
-                )
-                return report.hasWarnings ? .failed(message) : .completed
+                guard self.model.preferences.enabledWindowRoom(id: room.id) == room else { return .cancelled }
+                let report = try await WindowRoomHUD.shared.restore(room, options: options)
+                return report.hasWarnings ? .failed(WindowRoomHUD.summaryMessage(for: report)) : .completed
             } catch WindowSearchError.accessibility {
+                guard !Task.isCancelled else { return .cancelled }
                 await self.presentWindowAccessibilityAlertIfNeeded()
                 return .permissionDenied("accessibility")
             } catch is CancellationError {
                 return .cancelled
             } catch {
+                guard !Task.isCancelled else { return .cancelled }
                 WindowRoomHUD.shared.show(
                     String(format: NSLocalizedString("无法恢复场景「%@」", comment: ""), room.name),
                     kind: .error

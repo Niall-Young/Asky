@@ -90,3 +90,14 @@
 "第三列 ¼" = "Coluna 3 ¼";
 "第四列 ¼" = "Coluna 4 ¼";
 "快捷键已更改，请重新套用预设" = "Os atalhos mudaram. Aplique a predefinição novamente.";
+
+"屏幕边距" = "Margem da tela";
+"相邻窗口之间的距离" = "Espaço entre janelas adjacentes";
+"窗口与屏幕边缘之间的距离" = "Espaço entre as janelas e as bordas da tela";
+"多显示器" = "Vários monitores";
+"其他窗口" = "Outras janelas";
+"不处理" = "Sem ação";
+"隐藏其他应用" = "Ocultar outros apps";
+"自动启动应用" = "Abrir apps automaticamente";
+"使用首选间距" = "Usar espaçamento preferido";
+"正在恢复「%@」" = "Restaurando “%@”";

@@ -689,7 +689,7 @@ extension LauncherModel {
             performResetRanking(kind: kind, targetID: targetID)
         case .result(let value):
             if let result { execute(result, action: value) }
-        case .tileWindow, .moveWindowDisplay, .minimizeWindow, .hideWindowApplication, .quitWindowApplication, .closeWindow,
+        case .editWindowRoom, .newWindowRoom, .tileWindow, .moveWindowDisplay, .minimizeWindow, .hideWindowApplication, .quitWindowApplication, .closeWindow,
              .snippet, .notepad, .openQuicklink, .copyQuicklinkTarget, .revealQuicklinkInFinder, .editQuicklink,
              .showPackageContents, .copyBundleID, .configureAppAlias, .configureAppHotKey,
              .hideApplication, .quitApplication, .forceQuitApplication, .restartApplication, .hideApplicationFromSearch:

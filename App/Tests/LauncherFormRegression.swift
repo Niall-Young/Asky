@@ -774,9 +774,9 @@ private enum LauncherFormRegression {
             }
             model.activeForm = .capture(room)
             try await capture("room")
-            precondition(room.canSave && room.selectedIDs == ["sample"])
-            room.name = " Project "
-            room.hideOtherWindows = true
+            precondition(room.canSave && room.room.items.map(\.applicationName) == ["Safari"])
+            room.room.name = " Project "
+            room.room.hideOtherWindows = true
             precondition(press(kVK_Return, .command) && model.activeForm == nil)
             precondition(app.preferences.windowRooms.last?.name == "Project")
             precondition(app.preferences.windowRooms.last?.hideOtherWindows == true)

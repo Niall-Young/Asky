@@ -795,7 +795,7 @@ enum AISettingsRegression {
             try await capture("04-icloud-inline-buttons", DSSettingsPageTemplate(tab: .iCloudSync) {
                 iCloudSyncSettingsView(state: cloud, actions: app.cloudSync.viewActions, router: app.settingsRouter)
             }, height: 640)
-            try await capture("06-window-layout-visual-editor", WindowRoomEditorDialog(app: app, initial: room,
+            try await capture("06-window-layout-visual-editor", WindowRoomEditorDialog(app: app, form: WindowRoomCaptureForm(app: app, initial: room),
                 onSave: { _ in preconditionFailure() }, close: {}), height: 650)
             try await capture("storybook-dialog-block", DSDialogPreview(), height: 492)
             try await capture("07-model-dialog-fixed-height", ModelProfileEditorDialog(app: app, initialProfileID: nil,

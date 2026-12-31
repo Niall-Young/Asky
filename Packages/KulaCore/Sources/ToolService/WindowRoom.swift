@@ -459,7 +459,7 @@ public enum WindowRoomMatcher {
         let pinyinQuery = PinyinMatcher.normalizeQuery(trimmed)
 
         var matches: [Match] = []
-        for room in rooms {
+        for room in rooms where room.isEnabled {
             let name = room.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { continue }
 
@@ -476,6 +476,8 @@ public enum WindowRoomMatcher {
                 score = 95
             } else if PinyinMatcher.matches(trimmed, in: name) {
                 score = 90
+            } else if room.items.contains(where: { $0.applicationName.localizedStandardContains(trimmed) }) {
+                score = 85
             } else if isDiscovery {
                 score = 82
             } else {

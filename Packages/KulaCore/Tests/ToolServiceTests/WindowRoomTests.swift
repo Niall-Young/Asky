@@ -29,6 +29,41 @@ struct WindowRoomTests {
         localizedName: "Dell U2723QE"
     )
 
+    @Test func independentGapsMatchPresetsRelativeWindowsAndDisplayMoves() throws {
+        let screens = [laptopPrimary, studioExternal]
+        var item = WindowRoomItem(bundleIdentifier: "example.app", applicationName: "Example", placement: .relative(.leftHalf))
+        for (gap, edge) in [(CGFloat(0), CGFloat(18)), (12, 0), (8, 20)] {
+            func placed(_ item: WindowRoomItem) throws -> CGRect {
+                try #require(WindowRoomEngine.resolvePlacement(for: item, screens: screens, gap: gap, screenGap: edge)).frame
+            }
+            item.usesPreferredGap = true
+            item.placement = .relative(.leftHalf)
+            let left = try placed(item)
+            #expect(left.minX == edge && left.minY == 25 + edge)
+            item.placement = .preset(.leftHalf)
+            #expect(try placed(item) == left)
+            item.placement = .preset(.rightHalf)
+            let right = try placed(item)
+            #expect(right.minX - left.maxX == gap && right.maxX == 1440 - edge)
+            let move = try #require(WindowTilingEngine.placement(for: .init(
+                command: .nextDisplay, windowFrame: left, screens: screens.map(\.tilingScreen),
+                gap: gap, screenGap: edge, lastTileCommand: .leftHalf)))
+            item.display = .display(id: 2, localizedName: nil, orderedIndex: 1)
+            item.placement = .preset(.leftHalf)
+            #expect(try placed(item) == move.frame)
+            item.display = .primary
+            item.usesPreferredGap = false
+            #expect(try placed(item) == CGRect(x: 0, y: 25, width: 720, height: 875))
+        }
+    }
+
+    @Test func roomSearchIncludesAppsAndExcludesDisabledRooms() {
+        let item = WindowRoomItem(bundleIdentifier: "example.app", applicationName: "Example")
+        let room = WindowRoom(name: "Design", items: [item])
+        let disabled = WindowRoom(name: "Example", items: [item], isEnabled: false)
+        #expect(WindowRoomMatcher.match(query: "example", in: [room, disabled]).map(\.room) == [room])
+    }
+
     @Test func itemGapOverridePreservesLegacyRooms() throws {
         let original = WindowRoomItem(bundleIdentifier: "example.app", applicationName: "Example", placement: .relative(.leftHalf))
         var legacy = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])

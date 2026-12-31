@@ -54,6 +54,15 @@ struct WindowManagementLauncherDomain: LauncherDomainHandler {
     }
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
+        if result.target.kind == "window-room", model.isPermitted(result),
+           let id = UUID(uuidString: result.target.identifier) {
+            return [LauncherAction(title: "编辑窗口场景", icon: "edit-3", shortcut: nil, kind: .editWindowRoom(id),
+                                   table: .localizable)]
+        }
+        if result.target.kind == "window-room-capture", model.isPermitted(result) {
+            return [LauncherAction(title: "手动创建", icon: "add-circle-dash", shortcut: nil,
+                                   kind: .newWindowRoom, table: .windowManagement)]
+        }
         guard result.target.kind == "application-window" else { return nil }
         var actions: [LauncherAction] = []
         if model.app.preferences.windowManagementEnabled {
@@ -96,6 +105,15 @@ struct WindowManagementLauncherDomain: LauncherDomainHandler {
 
     func performLauncherAction(_ action: LauncherAction, for result: SearchResult?, in model: LauncherModel) -> Bool {
         switch action.kind {
+        case .editWindowRoom(let id):
+            guard let result, result.target.kind == "window-room", result.target.identifier == id.uuidString,
+                  model.isPermitted(result), let room = model.app.preferences.enabledWindowRoom(id: id) else { return true }
+            model.activeForm = .capture(WindowRoomCaptureForm(app: model.app, direct: false, initial: room))
+            return true
+        case .newWindowRoom:
+            guard let result, result.target.kind == "window-room-capture", model.isPermitted(result) else { return true }
+            model.activeForm = .capture(WindowRoomCaptureForm(app: model.app, direct: false, captureOnOpen: false))
+            return true
         case .tileWindow, .closeWindow, .moveWindowDisplay, .minimizeWindow, .hideWindowApplication, .quitWindowApplication:
             model.performWindowSearchAction(action, for: result)
             return true
@@ -402,7 +420,9 @@ extension LauncherModel {
                 score: Double(match.score)
             ))
         }
-        if WindowRoomMatcher.matchesCaptureCommand(trimmed) {
+        if WindowRoomMatcher.matchesCaptureCommand(trimmed)
+            || L10n.text("新建窗口场景").localizedStandardContains(trimmed)
+            || L10n.text("捕获当前窗口为场景").localizedStandardContains(trimmed) {
             results.append(SearchResult(
                 source: .keyword,
                 target: TargetRef(kind: "window-room-capture", identifier: "capture"),
@@ -416,7 +436,7 @@ extension LauncherModel {
     }
 
     func executeWindowRoom(_ r: SearchResult) {
-        guard app.preferences.windowManagementEnabled,
+        guard app.preferences.windowManagementEnabled, ToolAccess.denial(for: .windowManagement) == nil,
               let roomID = UUID(uuidString: r.target.identifier),
               let room = app.preferences.enabledWindowRoom(id: roomID) else { return }
         onHide()
@@ -427,13 +447,9 @@ extension LauncherModel {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(50))
                 do {
-                    let report = try await ToolService.restoreWindowRoom(room, options: options)
-                    let message = WindowRoomHUD.summaryMessage(for: report)
-                    WindowRoomHUD.shared.show(
-                        message,
-                        kind: report.hasWarnings ? .warning : .success,
-                        duration: WindowRoomHUD.summaryDuration
-                    )
+                    guard app.preferences.windowManagementEnabled, app.preferences.enabledWindowRoom(id: roomID) == room,
+                          ToolAccess.denial(for: .windowManagement) == nil else { return }
+                    _ = try await WindowRoomHUD.shared.restore(room, options: options)
                 } catch WindowSearchError.accessibility {
                     await AccessibilityAlertPresenter.present(for: app)
                 } catch {
@@ -453,7 +469,7 @@ extension LauncherModel {
     }
 
     func executeWindowCommand(_ r: SearchResult) {
-        guard app.preferences.windowManagementEnabled,
+        guard isPermitted(r), ToolAccess.denial(for: .windowManagement) == nil,
               let command = WindowTilingCommandID(rawValue: r.target.identifier) else { return }
         if (command == .previousDisplay || command == .nextDisplay) && !ToolService.launcherHasMultipleDisplays {
             status = L10n.text("当前仅有一块屏幕，无法切换")

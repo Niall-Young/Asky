@@ -16,6 +16,7 @@ public struct WindowDragSnap: Sendable {
     private let start: CGPoint
     private let screens: [Screen]
     private let gap: CGFloat
+    private let screenGap: CGFloat
     private var pointer: CGPoint
     private var distance: CGFloat = 0
     private var preSnapSize: CGSize?
@@ -26,12 +27,13 @@ public struct WindowDragSnap: Sendable {
     private var candidate: Placement?
 
     public init(start: CGPoint, initialFrame: CGRect, preSnapSize: CGSize? = nil,
-                screens: [Screen], gap: CGFloat) {
+                screens: [Screen], gap: CGFloat, screenGap: CGFloat? = nil) {
         self.start = start
         self.initialFrame = initialFrame
         self.preSnapSize = preSnapSize
         self.screens = screens
         self.gap = gap
+        self.screenGap = screenGap ?? gap
         pointer = start
         expectedSize = initialFrame.size
     }
@@ -166,7 +168,7 @@ public struct WindowDragSnap: Sendable {
         // The cursor selects the display, even when most of the window is
         // still on the previous one. Do not cycle a repeated drag.
         return WindowTilingEngine.placement(for: .init(
-            command: command, windowFrame: frame, screens: [screen], gap: gap
+            command: command, windowFrame: frame, screens: [screen], gap: gap, screenGap: screenGap
         ))
     }
 

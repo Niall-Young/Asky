@@ -146,6 +146,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var windowDragSnapEnabled = true
     var windowManagementShowInLauncher = true
     var windowGap = 0
+    var windowScreenGap = 0
     var windowCycleMode: WindowCycleMode = .largerFirst
     var windowWrapsDisplays = true
     var windowKeepsProportions = true
@@ -276,7 +277,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
 
     var windowTilingOptions: WindowTilingOptions {
         WindowTilingOptions(
-            gap: windowGap,
+            gap: windowGap, screenGap: windowScreenGap,
             cycle: windowCycleMode,
             wrapsDisplays: windowWrapsDisplays,
             keepsProportions: windowKeepsProportions
@@ -447,7 +448,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         case revealInFinderHotKey, copyPathHotKey, localShortcuts, aliases, applicationHotKeys
         case hiddenApplicationPaths, hiddenShortcutNames, quickActions, quicklinks, commandKeywords, disabledRecords
         case disabledBuiltInCommands, disabledSearchCommands
-        case windowManagementEnabled, windowDragSnapEnabled, windowManagementShowInLauncher, windowGap, windowCycleMode
+        case windowManagementEnabled, windowDragSnapEnabled, windowManagementShowInLauncher, windowGap, windowScreenGap, windowCycleMode
         case windowWrapsDisplays, windowKeepsProportions, windowCommandHotKeys, disabledWindowCommands
         case windowCommandAliases, pluginsEnabled, pluginHotKeys, pluginsHotKey
         case contactsEnabled, snippetsEnabled, notepadEnabled, showNotepadMenuBarIcon, notepadHotKey
@@ -559,6 +560,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         windowManagementShowInLauncher = try c.decodeIfPresent(Bool.self, forKey: .windowManagementShowInLauncher) ?? d.windowManagementShowInLauncher
         let savedGap = try c.decodeIfPresent(Int.self, forKey: .windowGap) ?? d.windowGap
         windowGap = min(max(savedGap, WindowTilingEngine.gapRange.lowerBound), WindowTilingEngine.gapRange.upperBound)
+        // Previously the window gap also controlled the screen inset.
+        let edge = try c.decodeIfPresent(Int.self, forKey: .windowScreenGap) ?? windowGap
+        windowScreenGap = min(max(edge, 0), WindowTilingEngine.gapRange.upperBound)
         windowCycleMode = try c.decodeIfPresent(WindowCycleMode.self, forKey: .windowCycleMode) ?? d.windowCycleMode
         windowWrapsDisplays = try c.decodeIfPresent(Bool.self, forKey: .windowWrapsDisplays) ?? d.windowWrapsDisplays
         windowKeepsProportions = try c.decodeIfPresent(Bool.self, forKey: .windowKeepsProportions) ?? d.windowKeepsProportions
@@ -698,6 +702,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(windowDragSnapEnabled, forKey: .windowDragSnapEnabled)
         try c.encode(windowManagementShowInLauncher, forKey: .windowManagementShowInLauncher)
         try c.encode(windowGap, forKey: .windowGap)
+        try c.encode(windowScreenGap, forKey: .windowScreenGap)
         try c.encode(windowCycleMode, forKey: .windowCycleMode)
         try c.encode(windowWrapsDisplays, forKey: .windowWrapsDisplays)
         try c.encode(windowKeepsProportions, forKey: .windowKeepsProportions)

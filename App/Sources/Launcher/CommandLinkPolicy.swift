@@ -58,7 +58,11 @@ extension CommandLinkDispatcher {
             if prefs.hiddenShortcutNames.contains(where: { AskyCommandLink.catalogID($0) == id }) { return disabled("shortcutAliases") }
         case .quicklink, .quicklinkSelection:
             if let uuid = UUID(uuidString: id), prefs.disabledRecords.contains(.quicklink(uuid)) { return disabled("quicklinks") }
-        case .script, .application, .aiExtension, .plugin, .windowRoom: break
+        case .windowRoom:
+            if let uuid = UUID(uuidString: id), let room = prefs.windowRoom(id: uuid), !room.isEnabled {
+                return disabled("windows")
+            }
+        case .script, .application, .aiExtension, .plugin: break
         }
         return nil
     }

@@ -90,3 +90,14 @@
 "第三列 ¼" = "Third Column ¼";
 "第四列 ¼" = "Fourth Column ¼";
 "快捷键已更改，请重新套用预设" = "Shortcuts changed. Apply the preset again.";
+
+"屏幕边距" = "Screen gap";
+"相邻窗口之间的距离" = "Space between adjacent windows";
+"窗口与屏幕边缘之间的距离" = "Space between windows and screen edges";
+"多显示器" = "Multiple Displays";
+"其他窗口" = "Other windows";
+"不处理" = "No action";
+"隐藏其他应用" = "Hide other apps";
+"自动启动应用" = "Launch missing apps";
+"使用首选间距" = "Use preferred gaps";
+"正在恢复「%@」" = "Restoring “%@”";

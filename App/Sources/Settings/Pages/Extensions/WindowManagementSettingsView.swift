@@ -18,63 +18,62 @@ struct WindowManagementSettingsView: View {
                 FeaturePermissionRow(permission: .accessibility, toast: app.settingsToast, model: app.permissionSettings)
             }
             if preparation != .firstRows {
-                DSFormCardBlock(heading: L10n.text("指令与快捷键"), inset: DSSpacing.cardRowHorizontalPadding) {
+                DSFormCardBlock(heading: L10n.text("选项")) {
+                    WindowGapRow(title: L10n.text("窗口间距", table: .windowManagement),
+                                 subtitle: L10n.text("相邻窗口之间的距离", table: .windowManagement),
+                                 value: $app.preferences.windowGap)
+                        .settingsHighlightTarget("windows-options", router: app.settingsRouter)
+                    WindowGapRow(title: L10n.text("屏幕边距", table: .windowManagement),
+                                 subtitle: L10n.text("窗口与屏幕边缘之间的距离", table: .windowManagement),
+                                 value: $app.preferences.windowScreenGap)
+                        .settingsHighlightTarget("window-screen-gap", router: app.settingsRouter)
+                    WindowRepeatRow(app: app)
+                    WindowShortcutPresetRow(app: app)
+                        .settingsHighlightTarget("window-management-commands-entry", router: app.settingsRouter)
+                }.disabled(!enabled)
+
+                DSFormCardBlock(heading: L10n.text("指令与快捷键")) {
                     PanelShortcutRow(app: app, panel: .windowManagement).disabled(!enabled)
                     LauncherSearchCommandRow(app: app, commandID: "windows")
-                    // Display commands have their own launcher keywords and global shortcuts.
+                }.environment(\.isShortcutsSettingsPage, true)
+
+                DSFormCardBlock(heading: L10n.text("多显示器", table: .windowManagement)) {
+                    FeatureSwitchRow(title: L10n.text("切换显示器时首尾环绕", table: .windowManagement),
+                                     isOn: $app.preferences.windowWrapsDisplays).disabled(!enabled)
+                    FeatureSwitchRow(title: L10n.text("跨屏保持比例", table: .windowManagement),
+                                     isOn: $app.preferences.windowKeepsProportions).disabled(!enabled)
                     LauncherSearchCommandRow(app: app, commandID: "windowPreviousDisplay")
                     LauncherSearchCommandRow(app: app, commandID: "windowNextDisplay")
-                }
-                .environment(\.isShortcutsSettingsPage, true)
+                }.environment(\.isShortcutsSettingsPage, true)
             }
             if preparation == .complete || preparation == .visible {
-                options.disabled(!enabled)
+                WindowRoomsSection(app: app, query: .constant(""), inline: true)
+                DSLabel(L10n.text("分屏指令与快捷键", table: .windowManagement))
+                    .dsTextStyle(.sectionHeader).padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
+                    .padding(.top, DSSpacing.md)
+                ForEach(WindowTilingCatalog.grouped(), id: \.group) { section in
+                    DSCommandTableBlock.Module(title: L10n.text(section.group.titleKey, table: .windowManagement),
+                                               followsHero: true) {
+                        WindowCommandRows(app: app, commands: section.commands)
+                    }
+                }.disabled(!enabled)
             }
         }
     }
+}
 
-    @ViewBuilder private var options: some View {
-        DSFormCardBlock {
-            DSNavigationCell(title: L10n.text("多窗口场景"), detail: L10n.format("%d 项", app.preferences.windowRooms.count)) {
-                app.settingsRouter.extensionPath.append(.windowRooms)
-            }
-            .accessibilityIdentifier("window-management-rooms-entry")
-        }
+private struct WindowGapRow: View {
+    let title: String
+    let subtitle: String
+    @Binding var value: Int
 
-        DSFormCardBlock(heading: L10n.text("分屏指令与快捷键", table: .windowManagement)) {
-            WindowShortcutPresetRow(app: app)
-                .settingsHighlightTarget("window-management-commands-entry", router: app.settingsRouter)
-        }
-
-        ForEach(WindowTilingCatalog.grouped(), id: \.group) { section in
-            DSCommandTableBlock.Module(title: L10n.text(section.group.titleKey, table: .windowManagement)) {
-                WindowCommandRows(app: app, commands: section.commands)
-            }
-        }
-
-        DSFormCardBlock(heading: L10n.text("选项")) {
-            WindowRepeatRow(app: app)
-            DSCell(title: L10n.text("窗口间距", table: .windowManagement)) {
-                let range = WindowTilingEngine.gapRange
-                DSStepper(value: Binding(
-                    get: { app.preferences.windowGap },
-                    set: { value in
-                        // Keep the original two-point increment for both directions.
-                        let gap = app.preferences.windowGap
-                        let next = gap + (value - gap) * 2
-                        app.preferences.windowGap = min(range.upperBound, max(range.lowerBound, next))
-                    }
-                ), range: range, unit: " pt")
-                .accessibilityLabel(L10n.text("窗口间距", table: .windowManagement))
-                if app.preferences.windowGap != 0 {
-                    DSResetButton { app.preferences.windowGap = 0 }
-                }
-            }
-            .settingsHighlightTarget("windows-options", router: app.settingsRouter)
-            FeatureSwitchRow(title: L10n.text("切换显示器时首尾环绕", table: .windowManagement),
-                             isOn: $app.preferences.windowWrapsDisplays)
-            FeatureSwitchRow(title: L10n.text("跨屏保持比例", table: .windowManagement),
-                             isOn: $app.preferences.windowKeepsProportions)
+    var body: some View {
+        DSCell(title: title, subtitle: subtitle) {
+            let range = WindowTilingEngine.gapRange
+            DSStepper(value: Binding(get: { value }, set: { next in
+                value = min(range.upperBound, max(range.lowerBound, value + (next - value) * 2))
+            }), range: range, unit: " pt").accessibilityLabel(title)
+            DSResetButton { value = 0 }.disabled(value == 0)
         }
     }
 }
@@ -404,6 +403,11 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
                 iconAsset: iconAsset,
                 keywords: ["分屏", "循环", "跨屏", "预设", "gap", "tiling", "preset", "rectangle", "raycast"],
                 destination: .extensionModule(.windows, highlightID: "windows-options")
+            ),
+            SettingsSearchItem(
+                id: "window-screen-gap", title: L10n.text("屏幕边距", table: .windowManagement),
+                breadcrumb: crumb, iconAsset: iconAsset, keywords: ["screen gap", "margin", "边距"],
+                destination: .extensionModule(.windows, highlightID: "window-screen-gap")
             ),
             SettingsSearchItem(
                 id: "windows-rooms",

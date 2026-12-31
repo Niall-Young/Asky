@@ -304,17 +304,20 @@ public enum WindowCycleMode: String, CaseIterable, Codable, Identifiable, Hashab
 /// Runtime options passed from preferences into the window tiling service.
 public struct WindowTilingOptions: Equatable, Sendable {
     public var gap: Int
+    public var screenGap: Int
     public var cycle: WindowCycleMode
     public var wrapsDisplays: Bool
     public var keepsProportions: Bool
 
     public init(
         gap: Int = 0,
+        screenGap: Int? = nil,
         cycle: WindowCycleMode = .off,
         wrapsDisplays: Bool = true,
         keepsProportions: Bool = true
     ) {
         self.gap = min(max(gap, WindowTilingEngine.gapRange.lowerBound), WindowTilingEngine.gapRange.upperBound)
+        self.screenGap = min(max(screenGap ?? gap, 0), WindowTilingEngine.gapRange.upperBound)
         self.cycle = cycle
         self.wrapsDisplays = wrapsDisplays
         self.keepsProportions = keepsProportions

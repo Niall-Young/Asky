@@ -148,6 +148,7 @@ struct LauncherAction: Identifiable {
 
     enum Kind: Hashable {
         case copyCommandLink(URL), askAIScoped
+        case editWindowRoom(UUID), newWindowRoom
         case tileWindow(WindowTilingCommandID), moveWindowDisplay(Int), minimizeWindow, hideWindowApplication, quitWindowApplication, closeWindow
         case continueCalculation, deleteCalculation, deleteColor
         case editCommand(String), disableCommand(String)

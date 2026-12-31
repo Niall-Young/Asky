@@ -7,6 +7,7 @@ import Carbon.HIToolbox
 import Contracts
 import Scheduler
 import Search
+import Router
 import LocalStore
 @testable import Adapters
 import ToolService
@@ -69,7 +70,7 @@ enum LauncherWindowRegression {
                 for appearance in appearances {
                     application.appearance = NSAppearance(named: appearance)
                     if tiling {
-                        try checkWindowLayouts()
+                        try await checkWindowLayouts()
                     } else if lifecycleOnly {
                         try checkShortcutKeyCaps()
                         try await checkLifecycle()
@@ -4559,7 +4560,7 @@ enum LauncherWindowRegression {
 }
 
 extension LauncherWindowRegression {
-    private static func checkWindowLayouts() throws {
+    private static func checkWindowLayouts() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
@@ -4580,8 +4581,162 @@ extension LauncherWindowRegression {
             let matches = model.matchWindowCommandsAndRooms(for: query, pinyinQuery: PinyinMatcher.normalizeQuery(query))
             try require(!matches.isEmpty, "Missing tiling query " + query)
         }
+        let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data(#"{"windowGap":12}"#.utf8))
+        try require(legacy.windowScreenGap == 12, "preserve legacy margins")
+        app.preferences.windowGap = 8
+        app.preferences.windowScreenGap = 18
+        let restored = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
+        try require(restored.windowGap == 8 && restored.windowScreenGap == 18, "independent margins must persist")
+
+        let room = WindowRoom(name: "Design", items: [
+            WindowRoomItem(bundleIdentifier: "com.apple.Safari", applicationName: "Safari", placement: .preset(.leftHalf)),
+            WindowRoomItem(bundleIdentifier: "com.apple.TextEdit", applicationName: "TextEdit", placement: .preset(.rightHalf))
+        ], keyword: "desk")
+        var hidden = WindowRoom(name: "Hidden", items: room.items)
+        hidden.isEnabled = false
+        app.preferences.windowRooms = [room, hidden]
+        let manual = WindowRoomCaptureForm(app: app, captureOnOpen: false)
+        try await renderWindowScene(WindowRoomEditorDialog(app: app, form: manual, onSave: { _ in }, close: {}),
+                                    size: CGSize(width: 800, height: 580), name: "settings-empty")
+        try require(!manual.canSave && manual.room.items.isEmpty, "manual creation starts empty")
+        let captured = WindowRoomCaptureForm(app: app, direct: false) {
+            [false, true].map { full in
+                WindowRoomCapturedWindow(id: String(full), bundleIdentifier: "com.apple.Safari", applicationName: "Safari",
+                    applicationPath: "", windowTitle: "Docs", frame: .zero, display: .primary, displayName: "Screen",
+                    normalizedRect: .leftHalf, isFullScreen: full, appRank: 0)
+            }
+        }
+        await captured.start()
+        await captured.start()
+        try require(captured.canSave && captured.room.items.count == 1, "capture once, exclude full-screen windows")
+        try await renderWindowScene(WindowManagementSettingsView(app: app), size: CGSize(width: 568, height: 1460),
+                                    name: "window-settings")
+        let sample = VStack(spacing: DSSpacing.sectionGap) {
+            DSSectionCard {
+                ForEach(app.preferences.windowRooms) { record in
+                    WindowRoomSettingsRow(app: app, room: record, enabled: true,
+                        shortcutWidth: app.preferences.windowCommandColumnWidth, onRestore: {}, onEdit: {}, onDelete: {})
+                }
+            }
+            DSSectionCard { WindowCommandRows(app: app, commands: Array(WindowTilingCatalog.all.prefix(2))) }
+        }
+        try await renderWindowScene(sample, size: CGSize(width: 520, height: 210), name: "room-rows")
+        model.setFilter(.windowManagement, query: "")
+        try require(model.usesSplitResultLayout && model.selectedSplitResult?.target.identifier == room.id.uuidString,
+                    "window management opens in split view with the first enabled room")
+        try require(!model.results.contains { $0.target.identifier == hidden.id.uuidString }, "disabled room leaked")
+        guard let source = model.results.first else { throw CocoaError(.coderValueNotFound) }
+        var copied: URL?
+        model.onCopyCommandLink = { copied = $0 }
+        let copy = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.shift, .command], timestamp: 0,
+                                   windowNumber: 0, context: nil, characters: "C", charactersIgnoringModifiers: "C",
+                                   isARepeat: false, keyCode: UInt16(kVK_ANSI_C))!
+        for (index, row) in model.results.enumerated() {
+            model.selection = index
+            copied = nil
+            try require(model.handleActionKey(copy) && copied != nil && copied == model.commandLinkURL(for: row),
+                        "missing Shift-Command-C for " + row.title)
+            if let url = copied, case .success(.command(let link)) = AskyURLRoute.parse(url) {
+                try require(link.requiresConsent, "window actions require consent")
+            } else { throw CocoaError(.coderInvalidValue) }
+        }
+        model.selection = 0
+        model.setFilter(.windowManagement, query: "TextEdit")
+        try require(model.selectedSplitResult?.target.identifier == room.id.uuidString, "find a scene by app name")
+        model.setFilter(.windowManagement, query: "desk")
+        guard let edit = model.secondaryActions.first(where: { $0.kind == .editWindowRoom(room.id) }) else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        model.performLauncherAction(edit)
+        guard case .capture(let draft) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        draft.room.name = "Working"
+        draft.usesGap = false
+        try require(!draft.room.items.contains(where: \.usesPreferredGap), "scene gap switch")
+        try await renderWindowScene(WindowRoomCaptureView(model: model, form: draft), size: CGSize(width: 750, height: 480),
+                                    name: "launcher-editor")
+        model.closeForm()
+        try require(app.preferences.windowRooms.first == room, "cancel must discard the draft")
+        model.performLauncherAction(edit)
+        guard case .capture(let saved) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        saved.room.name = "  Focus  "
+        saved.room.hideOtherWindows = true
+        let submit = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                     windowNumber: 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                                     isARepeat: false, keyCode: UInt16(kVK_Return))!
+        try require(model.activeForm?.handle(submit, model: model) == true && model.activeForm == nil, "submit edit")
+        guard let updated = app.preferences.enabledWindowRoom(id: room.id) else { throw CocoaError(.coderValueNotFound) }
+        try require(updated.name == "Focus" && updated.keyword == "desk" && updated.hideOtherWindows &&
+                    app.preferences.windowRooms.count == 2, "save in place and retain alias")
+        WindowRoomHUD.shared.dismiss()
+        let settingsDraft = WindowRoomCaptureForm(app: app, initial: updated)
+        settingsDraft.selectedID = updated.items.first?.id
+        try await renderWindowScene(WindowRoomEditorDialog(app: app, form: settingsDraft, onSave: { _ in }, close: {}),
+                                    size: CGSize(width: 800, height: 720), name: "settings-editor")
+        model.setFilter(.windowManagement, query: "")
+        try await renderWindowScene(LauncherResultListView(model: model, maxHeight: 416),
+                                    size: CGSize(width: 750, height: 416), name: "window-browser")
+        var restoredID: UUID?
+        model.onHide = {}
+        app.onRestoreWindowRoom = { restoredID = $0.id }
+        model.executeWindowRoom(source)
+        try require(restoredID == room.id, "route restore through the host")
+        restoredID = nil
+        app.preferences.windowRooms[0].isEnabled = false
+        model.executeWindowRoom(source)
+        model.performLauncherAction(edit)
+        try require(restoredID == nil && model.activeForm == nil && model.commandLinkURL(for: source) == nil,
+                    "stale result must not restore, edit or copy a disabled room")
+        print("PASS window rooms: margins, search, edit, cancel, save, deep links and restore gating, isActive=false")
         app.preferences.windowManagementEnabled = false
         let disabled = domain.secondaryActions(for: window, in: model) ?? []
         try require(!disabled.contains { if case .tileWindow = $0.kind { return true }; return false }, "Disabled window actions")
+    }
+
+    private static func renderWindowScene(_ view: some View, size: CGSize, name: String) async throws {
+        let panel = LauncherPanel()
+        panel.setContentSize(size)
+        let dark = NSApp.appearance?.name == .darkAqua
+        var measurements: [String: [CGRect]] = [:]
+        DSSettingsMeasurement.record = { measurements[$0, default: []].append($1) }
+        defer { DSSettingsMeasurement.record = nil }
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height)
+            .background(DSColor.Background.canvas).environment(\.colorScheme, dark ? .dark : .light))
+        host.sizingOptions = []
+        panel.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        host.layoutSubtreeIfNeeded()
+        try require(!panel.isVisible && !NSApp.isActive && Keychain.systemOperationCount == 0, "offscreen scene isolation")
+        guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw CocoaError(.fileWriteUnknown) }
+        host.cacheDisplay(in: host.bounds, to: image)
+        try require(host.bounds.size == size && image.pixelsWide >= Int(size.width), "scene host size")
+        if name.hasSuffix("-editor") || name == "settings-empty" {
+            guard let inspector = measurements["roomInspector"]?.last, let footer = measurements["roomFooter"]?.last else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            let width: CGFloat = name == "launcher-editor" ? 750 : 752
+            try require(inspector.width == 300 && footer.width == width && footer.height == 56 &&
+                        abs(footer.midX - size.width / 2) < 0.5, "editor inspector and full-width footer")
+            let inset: CGFloat = name == "launcher-editor" ? 0 : DSSpacing.xxl
+            try require(inspector.minY >= inset && footer.maxY <= size.height - inset,
+                        "editor exceeds host bounds: \(name) \(inspector) \(footer)")
+        }
+        if name == "room-rows" {
+            let aliases = measurements["windowAlias"] ?? []
+            let artwork = measurements["artwork"] ?? []
+            let cells = measurements["cell"] ?? []
+            func tree(_ node: NSView) -> [NSView] { [node] + node.subviews.flatMap { tree($0) } }
+            let fields = tree(host).compactMap { $0 as? HotKeyRecorderField }
+            let slots = fields.map { $0.convert($0.bounds, to: host) }
+            try require(aliases.count >= 4 && Set(aliases.map(\.minX)).count == 1, "unaligned aliases")
+            try require(slots.count == 4 && Set(slots.map(\.minX)).count == 1, "unaligned shortcuts")
+            try require(artwork.count >= 4 && artwork.allSatisfy { $0.size == CGSize(width: 16, height: 16) }, "row icon size")
+            try require(cells.count >= 2 && cells.allSatisfy { $0.height == 46 }, "scene row height")
+        }
+        if let output = ProcessInfo.processInfo.environment["ASKY_WINDOW_SCENE_PREVIEWS"] {
+            let file = name + (dark ? "-dark.png" : "-light.png")
+            try image.representation(using: .png, properties: [:])?.write(to: URL(filePath: output).appending(path: file))
+        }
+        panel.contentView = nil
     }
 }

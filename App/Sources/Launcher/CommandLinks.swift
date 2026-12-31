@@ -173,15 +173,15 @@ extension LauncherModel {
         case .contact:
             guard result.contact != nil, canAccessContacts else { return nil }
             return .init(.contact, id)
-        case .capture: return .init(.command, "window-room-capture")
+        case .capture: return isPermitted(result) ? .init(.command, "window-room-capture") : nil
         case .tabSearch: return .init(.command, "tabs", query: id)
         case .fileSearch: return .init(.command, "files", query: id)
         case .historySearch: return .init(.command, "browserHistory", query: id)
         case .bookmarkSearch: return .init(.command, "bookmark", query: id)
         case .plugin: return .init(.plugin, id)
         case .pluginPage, .pluginRun, .pluginResult: return pluginScopeLink
-        case .windowCommand: return .init(.windowCommand, id)
-        case .windowRoom: return .init(.windowRoom, id)
+        case .windowCommand: return isPermitted(result) ? .init(.windowCommand, id) : nil
+        case .windowRoom: return isPermitted(result) ? .init(.windowRoom, id) : nil
         case .systemAction:
             let volume = SystemActionCatalog.action(rawValue: id)?.acceptsVolumeArgument == true
                 ? SystemActionMatcher.splitTrailingVolumeArgument(inputText)?.volume : nil

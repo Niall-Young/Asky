@@ -324,7 +324,8 @@ extension ToolService {
     @MainActor
     public static func chooseApplicationForWindowRoom(
         title: String,
-        prompt: String
+        prompt: String,
+        in host: NSWindow? = nil
     ) async -> WindowRoomApplicationPick? {
         let panel = NSOpenPanel()
         panel.title = title
@@ -337,8 +338,7 @@ extension ToolService {
         panel.treatsFilePackagesAsDirectories = false
         panel.allowedContentTypes = [.applicationBundle]
         panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
-        NSApp.activate()
-        guard await panel.presentSheetOrModal() == .OK, let url = panel.url else { return nil }
+        guard await panel.presentSheetOrModal(for: host) == .OK, let url = panel.url else { return nil }
         let bundle = Bundle(url: url)
         guard let bundleID = bundle?.bundleIdentifier, !bundleID.isEmpty else { return nil }
         let displayName = (bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
