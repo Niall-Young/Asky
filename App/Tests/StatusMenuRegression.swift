@@ -79,7 +79,7 @@ enum StatusMenuRegression {
         for state in [true, false] {
             menu.performActionForItem(at: quickBUPreview)
             delegate.menuNeedsUpdate(menu)
-            precondition(app.quickBUSetup.quickBUPreviewBanner == state && menu.items[quickBUPreview].state == (state ? .on : .off))
+            precondition(app.quickBUSetup.previewBanner == state && menu.items[quickBUPreview].state == (state ? .on : .off))
             precondition(app.store.settingsRevision == quickBURevision && !NSApp.isActive)
         }
         let gallery = StorybookWindow.shared

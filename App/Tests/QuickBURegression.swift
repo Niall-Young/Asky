@@ -209,6 +209,8 @@ enum QuickBURegression {
         let banner = frames["quickbu-banner"]!, cell = frames["quickbu-cell"]!
         let image = frames["quickbu-image"]!, subtitle = frames["quickbu-subtitle"]!
         let button = probe.frames["quickbu-learn"]!
+        let install = probe.frames["quickbu-install"]!
+        precondition(install.minX == button.minX && install.maxX == button.maxX && install.height == 24)
         let below = cards.filter { $0.minY > banner.maxY }
         precondition(!below.isEmpty && banner.minX == 16 && size.width - banner.maxX == 16)
         precondition(below.allSatisfy { $0.minX == banner.minX && $0.maxX == banner.maxX })
@@ -258,6 +260,7 @@ enum QuickBURegression {
         probe.actions["quickbu-install"]!()
         try await AISettingsRegression.settle(host)
         precondition(setup.installing && frames["quickbu-cell"] == cell && opened.withLock { $0.count } == 4)
+        precondition(probe.frames["quickbu-install"] == install && probe.frames["quickbu-learn"] == button)
         try capture("installing")
         await mock.finish()
         try await AISettingsRegression.settle(host, 750)

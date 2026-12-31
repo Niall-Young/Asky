@@ -11,6 +11,14 @@ struct DSButton: View {
         var height: CGFloat { isDialogAction || isAlert || self == .banner ? DSSizing.formInputHeight : DSSizing.buttonHeight }
         var radius: CGFloat { DSRadius.button(height: height) }
     }
+
+    /// Measure a companion action in the same layout pass, including its loading state.
+    struct WidthReference {
+        let title: String
+        var style: Style = .secondary
+        var busyTitle: String?
+    }
+
     let title: String
     var style: Style = .secondary
     var raisedBanner = false
@@ -20,6 +28,7 @@ struct DSButton: View {
     var loading: Bool?
     var busyTitle: String?
     var alternateTitle: String?
+    var matchWidth: WidthReference?
     // A row with multiple indicators drives all of them from one timeline.
     var activityVisible: Bool?
     var locked = false
@@ -77,7 +86,7 @@ struct DSButton: View {
 
     private var shortcutKeys: String? { style == .dialogSubmit ? dialogShortcut.keys : nil }
 
-    private func labelInsets(spinner: Bool) -> EdgeInsets {
+    private func labelInsets(spinner: Bool, style: Style) -> EdgeInsets {
         if iconOnly { return EdgeInsets() }
         if shortcutKeys != nil { return DSSpacing.shortcutInsets(height: style.height, capsule: false) }
         let inset = style == .banner ? DSSpacing.lg : DSSpacing.buttonInset
@@ -85,7 +94,7 @@ struct DSButton: View {
                           bottom: 0, trailing: inset)
     }
 
-    private func label(_ text: String, spinner: Bool, visible: Bool = false) -> some View {
+    private func label(_ text: String, spinner: Bool, visible: Bool = false, insetStyle: Style? = nil) -> some View {
         HStack(spacing: DSSpacing.buttonGap) {
             if spinner && shortcutKeys == nil {
                 DSColor.Border.none.frame(width: DSSizing.glyph, height: DSSizing.glyph)
@@ -110,7 +119,7 @@ struct DSButton: View {
                     .padding(.leading, DSSpacing.xs).accessibilityHidden(true)
             }
         }
-        .padding(labelInsets(spinner: spinner))
+        .padding(labelInsets(spinner: spinner, style: insetStyle ?? style))
     }
 
     private func face(_ visible: Bool) -> some View {
@@ -118,6 +127,12 @@ struct DSButton: View {
         let labels = ZStack {
             label(title, spinner: false).opacity(visible ? 0 : 1)
             if let alternateTitle { label(alternateTitle, spinner: false).hidden() }
+            if let matchWidth {
+                label(matchWidth.title, spinner: false, insetStyle: matchWidth.style).hidden()
+                if let busy = matchWidth.busyTitle {
+                    label(busy, spinner: true, insetStyle: matchWidth.style).hidden()
+                }
+            }
             if loading != nil {
                 label(busyTitle ?? title, spinner: true, visible: visible)
                     .overlay(alignment: .leading) {

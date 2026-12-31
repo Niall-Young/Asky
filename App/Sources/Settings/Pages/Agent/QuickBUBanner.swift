@@ -1,6 +1,15 @@
 import SwiftUI
 import ToolService
 
+private enum QuickBUActions {
+    static var learnMore: DSButton.WidthReference {
+        .init(title: L10n.text("了解更多"), style: .banner)
+    }
+    static var install: DSButton.WidthReference {
+        .init(title: L10n.text("安装"), busyTitle: L10n.text("正在安装…"))
+    }
+}
+
 struct QuickBUBanner: View {
     @Environment(\.openURL) private var openURL
 
@@ -23,7 +32,9 @@ struct QuickBUBanner: View {
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                DSButton(title: L10n.text("了解更多"), style: .banner, raisedBanner: true, action: learnMore)
+                let learn = QuickBUActions.learnMore
+                DSButton(title: learn.title, style: learn.style, raisedBanner: true,
+                         matchWidth: QuickBUActions.install, action: learnMore)
                     .fixedSize().dsActionProbe("quickbu-learn", action: learnMore)
                     .padding(.leading, DSSpacing.md)
             }
@@ -61,8 +72,9 @@ struct QuickBUCell: View {
                         }
                         DSSwitch(title: title, isOn: $enabled)
                     } else {
-                        DSButton(title: L10n.text("安装"), loading: setup.installing,
-                                 busyTitle: L10n.text("正在安装…"), activityVisible: visible,
+                        let button = QuickBUActions.install
+                        DSButton(title: button.title, style: button.style, loading: setup.installing,
+                                 busyTitle: button.busyTitle, matchWidth: QuickBUActions.learnMore, activityVisible: visible,
                                  locked: visible || setup.cliInstalled == nil, action: install)
                             .dsActionProbe("quickbu-install", action: install)
                     }
