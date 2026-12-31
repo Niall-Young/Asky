@@ -45,7 +45,7 @@ private final class ClipboardPanel: NSPanel {
 }
 
 enum ClipboardHistoryAction: Equatable {
-    case preview, askAI, copy, revealInFinder, pasteKeepingOpen, pastePlainText, delete, clearAll
+    case preview, askAI, copy, pinImage, revealInFinder, pasteKeepingOpen, pastePlainText, delete, clearAll
     case pasteImage(ClipboardImageFormat), copyColor(ScreenColorFormat)
 
     var title: String {
@@ -53,6 +53,7 @@ enum ClipboardHistoryAction: Equatable {
         case .preview: "快速预览"
         case .askAI: "询问 AI"
         case .copy: "复制到剪贴板"
+        case .pinImage: "贴图"
         case .revealInFinder: "在访达中显示"
         case .pasteKeepingOpen: "粘贴并保持窗口开启"
         case .pastePlainText: "粘贴为纯文本"
@@ -65,6 +66,7 @@ enum ClipboardHistoryAction: Equatable {
 
     var localizedTitle: String {
         switch self {
+        case .pinImage: L10n.text("贴图")
         case .pasteImage(let format):
             L10n.format("粘贴为 %@", table: .clipboard, format.rawValue)
         case .copyColor(let format):
@@ -79,6 +81,7 @@ enum ClipboardHistoryAction: Equatable {
         case .preview: .clipboardPreview
         case .askAI: .askAI
         case .copy: .clipboardCopy
+        case .pinImage: nil
         case .revealInFinder: .reveal
         case .pasteKeepingOpen: .clipboardPasteKeepingOpen
         case .pastePlainText, .pasteImage, .copyColor: nil
@@ -92,6 +95,7 @@ enum ClipboardHistoryAction: Equatable {
         case .preview: .glyph("eye")
         case .askAI: .glyph("sparkles")
         case .copy, .copyColor: .glyph("copy")
+        case .pinImage: .glyph("image-plus")
         case .revealInFinder: .application(bundleID: "com.apple.finder")
         case .pasteKeepingOpen, .pastePlainText, .pasteImage:
             destinationIcon.map { .appImage($0) } ?? .glyph("paste")
@@ -192,6 +196,7 @@ final class ClipboardController {
     private let revealInFinder: @MainActor ([URL]) -> Void
     private(set) var hasPasteTarget = false
     var onAskAIHandoff: ((AgentDraftHandoff) -> Void)?
+    var onPinImage: ((String) -> Void)?
     var actionKinds: [ClipboardHistoryAction] {
         isActionsMenuPresented ? menuActionKinds : availableActionKinds
     }
@@ -208,6 +213,7 @@ final class ClipboardController {
         var actions: [ClipboardHistoryAction] = []
         if selectedPreviewFile != nil { actions.append(.preview) }
         actions.append(.copy)
+        if selectedItem?.kind == .image, app.preferences.screenshotEnabled { actions.append(.pinImage) }
         if canRevealSelectedInFinder { actions.append(.revealInFinder) }
         if let item = selectedItem {
             if item.kind == .image, hasPasteTarget {
@@ -664,6 +670,10 @@ final class ClipboardController {
             if let file = PreviewFile(clipboardItem: item), file.isAvailable { showPreview(file, for: item) }
         case .askAI: askAIWithSelectedItem()
         case .copy: copy(item)
+        case .pinImage:
+            guard item.kind == .image, app.preferences.screenshotEnabled, let onPinImage else { return }
+            hide()
+            onPinImage(item.id)
         case .revealInFinder: revealSelectionInFinder(showUnavailableStatus: true)
         case .pasteImage(let format): pasteSelection(as: .image(format))
         case .copyColor(let format):

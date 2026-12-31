@@ -548,6 +548,14 @@ struct ScreenshotCoreTests {
         #expect(brightPixels > 20)
     }
 
+    @Test func pinFromClipboardHasItsOwnScreenshotCommand() {
+        let command = ScreenshotCommand.pinFromClipboard
+        #expect(command.rawValue == "screenshotPinFromClipboard")
+        #expect(command.defaultTitleKey == "从剪贴板贴图")
+        #expect(ScreenshotCommand.allCommandIDs.filter { $0 == command.rawValue }.count == 1)
+        #expect(command != .pin)
+    }
+
     @Test func askAICommandIsRegisteredInScreenshotFamily() {
         #expect(ScreenshotCommand.askAI.rawValue == "screenshotAskAI")
         #expect(ScreenshotCommand.askAI.defaultTitleKey == "截图问 AI")

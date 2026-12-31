@@ -69,6 +69,7 @@ public enum ScreenshotCommand: String, CaseIterable, Codable, Identifiable, Send
     case scroll = "screenshotScroll"
     case ocr = "screenshotOCR"
     case pin = "screenshotPin"
+    case pinFromClipboard = "screenshotPinFromClipboard"
     case askAI = "screenshotAskAI"
 
     public var id: String { rawValue }
@@ -82,6 +83,7 @@ public enum ScreenshotCommand: String, CaseIterable, Codable, Identifiable, Send
         case .scroll: "滚动截长图"
         case .ocr: "截图取字"
         case .pin: "贴图"
+        case .pinFromClipboard: "从剪贴板贴图"
         case .askAI: "截图问 AI"
         }
     }

@@ -562,11 +562,10 @@ extension LauncherModel {
             let snippetCommand = SnippetCommand(rawValue: command.id)
             let notepadCommand = NotepadCommand(rawValue: command.id)
             let calendarCommand = CalendarCommand(rawValue: command.id)
-            let isCategory = command.id == AppModel.quicklinkCreate.0
+            let isCategory = command.id == AppModel.quicklinkCreate.0 || ScreenshotCommand(rawValue: command.id) != nil
                 || calendarCommand != nil || snippetCommand != nil || notepadCommand != nil
                 || ContactsCommand(rawValue: command.id) != nil || LauncherFilter(commandID: command.id) != nil
                 || ["newChat", "clipboard", "bookmark", "browserHistory", "tabs", "link", "colorPicker",
-                    "screenshotArea", "screenshotFullScreen", "screenshotScroll", "screenshotOCR", "screenshotPin", "screenshotAskAI",
                     "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var exactTitle = false
             var categoryName = false
@@ -633,6 +632,8 @@ extension LauncherModel {
             ["ocr", "text recognition", "extract text", "文字识别", "识别文字", "取字"]
         case "screenshotPin":
             ["pin", "pin image", "float", "贴图", "置顶图片"]
+        case "screenshotPinFromClipboard":
+            ["pin from clipboard", "pin clipboard image", "剪贴板贴图", "粘贴图片"]
         case "screenshotAskAI":
             ["ask ai", "window ai", "capture window", "window to ai", "link window", "截取当前窗口到 AI", "截取窗口到 AI", "窗口截图", "当前窗口", "截屏问 AI", "链接窗口"]
         case "colorHistory":
@@ -755,8 +756,14 @@ extension LauncherModel {
         }
         if let screenshotCommand = ScreenshotCommand(rawValue: r.target.identifier) {
             let externalPID = behindLauncherExternalPID
-            onHide()
-            onExecuteScreenshot?(screenshotCommand, true, externalPID)
+            // Snapshot the pasteboard before focus returns to the source app. The pin itself is asynchronous.
+            if screenshotCommand == .pinFromClipboard {
+                onExecuteScreenshot?(screenshotCommand, false, externalPID)
+                onHide()
+            } else {
+                onHide()
+                onExecuteScreenshot?(screenshotCommand, true, externalPID)
+            }
             return
         }
         if r.target.identifier == "windowPreviousDisplay" || r.target.identifier == "windowNextDisplay" {

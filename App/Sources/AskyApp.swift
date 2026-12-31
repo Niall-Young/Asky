@@ -281,6 +281,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.launcher.hide()
             self?.agentWindow.show(handoff: handoff)
         }
+        launcher.clipboard.onPinImage = { [weak self] itemID in
+            Task { _ = await self?.screenshotCoordinator.pinClipboardImage(historyID: itemID) }
+        }
         launcher.clipboard.onAskAIHandoff = { [weak self] handoff in
             self?.launcher.hide()
             self?.agentWindow.show(handoff: handoff)

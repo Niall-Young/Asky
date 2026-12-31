@@ -894,7 +894,7 @@ public struct AskyOpenTool: ToolAdapter {
         if case .mcp = ToolAccess.origin, route.feature == .screenshot || route.feature == .colorPicker {
             throw ToolError(.notExposed, CoreLocalization.text("该工具不向外部 MCP 开放"))
         }
-        if route.feature == .screenshot, let denied = ToolAccess.denial(for: nil, feature: .screenshot)
+        if route.feature == .screenshot, let denied = ToolAccess.denial(for: route.targetSource, feature: .screenshot)
             ?? (route.commandLink?.id == "screenshotPin" ? ToolAccess.denial(for: .clipboard) : nil) {
             var preview = ConfirmationPreview(target: AskyFeature.screenshot.title, changes: [])
             preview.stopped = denied

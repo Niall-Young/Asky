@@ -73,8 +73,10 @@ extension CommandLinkDispatcher {
         case .contact: permission = .contacts
         case .windowCommand, .windowRoom, .snippet, .quickAction: permission = .accessibility
         case .command:
-            if ScreenshotCommand(rawValue: link.id) != nil { permission = .screenRecording }
-            else if CalendarCommand(rawValue: link.id) != nil { permission = .calendar }
+            if let command = ScreenshotCommand(rawValue: link.id) {
+                guard command != .pinFromClipboard else { return nil }
+                permission = .screenRecording
+            } else if CalendarCommand(rawValue: link.id) != nil { permission = .calendar }
             else if ["contacts", "contacts-create"].contains(link.id) { permission = .contacts }
             else if ["windows", "window-room-capture", "windowPreviousDisplay", "windowNextDisplay", "menuItems"].contains(link.id) {
                 permission = .accessibility

@@ -122,6 +122,7 @@ struct LauncherFunctionIcon: View {
         static let screenshotScroll = Kind("screenshotScroll", "arrow.up.and.down", ToolIconPalette.indigo)
         static let screenshotOCR = Kind("screenshotOCR", "scan-text", ToolIconPalette.teal)
         static let screenshotPin = Kind("screenshotPin", "pin", ToolIconPalette.orange)
+        static let screenshotPinFromClipboard = Kind("screenshotPinFromClipboard", "pin", ToolIconPalette.indigo)
         static let screenshotAskAI = Kind("screenshotAskAI", "sparkles", ToolIconPalette.pink)
         static let calculator = Kind("calculator", "equal.square", ToolIconPalette.cyan)
         static let calculatorHistory = Kind("calculatorHistory", "equal.square", ToolIconPalette.cyan)
@@ -178,6 +179,7 @@ struct LauncherFunctionIcon: View {
             case "screenshotScroll": .screenshotScroll
             case "screenshotOCR": .screenshotOCR
             case "screenshotPin": .screenshotPin
+            case "screenshotPinFromClipboard": .screenshotPinFromClipboard
             case "screenshotAskAI": .screenshotAskAI
             case "windowPreviousDisplay": .windowTiling(WindowTilingCatalog.command(.previousDisplay))
             case "windowNextDisplay": .windowTiling(WindowTilingCatalog.command(.nextDisplay))

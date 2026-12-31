@@ -486,6 +486,47 @@ struct ClipboardAccessTests {
         #expect(readingFollowUp.requestedTypes.isEmpty, "the newer version must stay unread")
     }
 
+    @Test func pinReadsBitmapsAndLocalImageFilesWithoutReplacingClipboardContents() async throws {
+        let board = NSPasteboard.withUniqueName()
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer {
+            board.releaseGlobally()
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let png = try fixturePNG()
+        let bitmap = try #require(NSBitmapImageRep(data: png))
+        let jpg = try #require(bitmap.representation(using: .jpeg, properties: [:]))
+        let tiff = try #require(bitmap.tiffRepresentation)
+        for (type, data) in [(NSPasteboard.PasteboardType.png, png), (.tiff, tiff), (.init("public.jpeg"), jpg)] {
+            board.clearContents()
+            #expect(board.setData(data, forType: type))
+            let revision = board.changeCount
+            // AppKit also supplies a synthesized TIFF for JPEG. Verify the decoded image and original flavor.
+            let pinned = try #require(await ClipboardPinImage(from: board).resolve())
+            #expect(pinned.width == bitmap.pixelsWide && pinned.height == bitmap.pixelsHigh)
+            #expect(board.data(forType: type) == data)
+            #expect(board.changeCount == revision)
+        }
+        board.clearContents()
+        #expect(board.writeObjects([try #require(NSImage(data: png))]))
+        #expect(await ClipboardPinImage(from: board).resolve() != nil)
+        for (name, data) in [("photo.PNG", png), ("photo.jpg", jpg), ("photo.tif", tiff)] {
+            let file = folder.appending(path: name)
+            try data.write(to: file)
+            board.clearContents()
+            #expect(board.writeObjects([file as NSURL]))
+            #expect(await ClipboardPinImage(from: board).resolve()?.width == bitmap.pixelsWide)
+            try Data("invalid".utf8).write(to: file, options: .atomic)
+            #expect(await ClipboardPinImage(from: board).resolve() == nil)
+            try FileManager.default.removeItem(at: file)
+            #expect(await ClipboardPinImage(from: board).resolve() == nil)
+        }
+        board.clearContents()
+        #expect(board.setString("https://example.com/image.png", forType: .string))
+        #expect(await ClipboardPinImage(from: board).resolve() == nil)
+    }
+
     private func fixturePNG() throws -> Data {
         let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 36,
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,

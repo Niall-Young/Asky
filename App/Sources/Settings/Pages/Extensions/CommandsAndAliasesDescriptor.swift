@@ -2,6 +2,7 @@ import Contracts
 import DirectActions
 import Foundation
 import Router
+import ScreenshotCore
 
 struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.commands
@@ -63,7 +64,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             return ("\(launcherCrumb) › \(SettingsTab.systemSettings.title)", SettingsTab.systemSettings.iconAsset)
         case "colorPicker", "colorHistory":
             return ("\(featureCrumb) › \(SettingsTab.colorPicker.title)", SettingsTab.colorPicker.iconAsset)
-        case "screenshotArea", "screenshotFullScreen", "screenshotScroll", "screenshotOCR", "screenshotPin", "screenshotAskAI":
+        case let id where ScreenshotCommand(rawValue: id) != nil:
             return ("\(featureCrumb) › \(SettingsTab.screenshot.title)", SettingsTab.screenshot.iconAsset)
         case "bookmark", "tabs", "browserHistory":
             return ("\(featureCrumb) › \(SettingsTab.chrome.title)", SettingsTab.chrome.iconAsset)

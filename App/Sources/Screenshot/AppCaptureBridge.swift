@@ -110,6 +110,34 @@ extension ScreenshotCoordinator: DesktopCaptureHost {
 
     func recognize(_ image: CaptureImage) async -> String? { await OCRHelperClient.recognizeImage(image.data) }
 
+    func pinClipboardImage(historyID: String) async -> OpenRouteOutcome {
+        guard app.preferences.screenshotEnabled else { return .featureDisabled(.screenshot) }
+        let image: CGImage?
+        if let original = try? await historyImage(itemRef: historyID) {
+            image = await ClipboardPinImage.decodeHistoryImage(original.data)
+        } else {
+            image = nil
+        }
+        return await showClipboardPin(image, missing: L10n.text("原始图片已不可用"))
+    }
+
+    func pinClipboardImage(_ request: ClipboardPinImage) async -> OpenRouteOutcome {
+        let image = await request.resolve()
+        guard app.isSearchCommandEnabled(ScreenshotCommand.pinFromClipboard.rawValue) else { return .cancelled }
+        return await showClipboardPin(image, missing: L10n.text("当前剪贴板中没有可用图片"))
+    }
+
+    private func showClipboardPin(_ image: CGImage?, missing: String) async -> OpenRouteOutcome {
+        guard !Task.isCancelled, app.preferences.screenshotEnabled else { return .cancelled }
+        guard let image else {
+            WindowRoomHUD.shared.show(missing, kind: .warning)
+            return .notFound
+        }
+        guard let task = pinManager.pin(image: image) else { return .cancelled }
+        let visible = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        return visible ? .opened : .cancelled
+    }
+
     func pin(_ image: CaptureImage) async -> Bool {
         guard let decoded = try? await captureWork({
             CGImageSourceCreateWithData(image.data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }

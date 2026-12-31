@@ -66,6 +66,7 @@ enum MingCute {
         "line-squiggle": "MingCute-custom-line-squiggle",
         "stop.fill": "MingCute-filled-stop",
         "photo": "MingCute-pic",
+        "image-plus": "MingCute-custom-image-plus",
         "text.document": "MingCute-document_2",
         "doc": "MingCute-file",
         "doc.on.clipboard": "MingCute-clipboard",
