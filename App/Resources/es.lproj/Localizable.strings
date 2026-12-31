@@ -1876,3 +1876,12 @@
 "连接失败，无法加载工具" = "Error de conexión. No se pudieron cargar las herramientas";
 "清除筛选" = "Borrar filtros";
 "暂无项目" = "Sin elementos";
+"一键应用推荐快捷键" = "Atajos recomendados";
+"为五项常用功能设置快捷键，省去逐条录制" = "Configura cinco atajos habituales con un clic";
+"一键应用" = "Aplicar";
+"已应用" = "Aplicados";
+"应用推荐快捷键？" = "¿Aplicar los atajos recomendados?";
+"将更新搜索窗口、剪贴板历史、AI 对话、语音输入和记事本的快捷键，其他快捷键保持不变" = "Se cambiarán los atajos de búsqueda de ventanas, historial del portapapeles, chat con IA, dictado y bloc de notas. Los demás se conservarán.";
+"应用快捷键方案" = "Aplicar";
+"已应用推荐快捷键" = "Atajos recomendados aplicados";
+"快捷键 %@ 已被占用" = "El atajo %@ ya está en uso";

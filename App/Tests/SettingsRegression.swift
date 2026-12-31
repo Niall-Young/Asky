@@ -2747,6 +2747,7 @@ enum SettingsRegression {
     }
 
     private static func assertCommandPages(_ app: AppModel) async throws {
+        app.preferences.voiceInputHotKey = SettingsPreferences.defaultVoiceInputHotKey
         app.calendarEnabled = true
         app.preferences.notepadEnabled = true
         app.preferences.windowManagementEnabled = true
@@ -2850,10 +2851,10 @@ enum SettingsRegression {
                     let sorted = recorders.map { $0.convert($0.bounds, to: host) }.sorted {
                         host.isFlipped ? $0.minY < $1.minY : $0.minY > $1.minY
                     }
-                    let firstCenter = contentTop + DSSizing.commandRow / 2
+                    let firstCenter = contentTop + 66 + SettingsMetrics.sectionSpacing + DSSizing.commandRow / 2
                     let center = host.isFlipped ? sorted[0].midY : host.bounds.height - sorted[0].midY
                     precondition(abs(center - firstCenter) <= 1)
-                    let edge = size.width - SettingsMetrics.contentHorizontalPadding - DSSpacing.cardRowHorizontalPadding
+                    let edge = size.width - DSSpacing.lg - DSSpacing.cardRowHorizontalPadding
                     for field in sorted.prefix(2) {
                         precondition(field.maxX == edge - DSSizing.shortcutHeight - 6)
                     }

@@ -765,6 +765,10 @@ enum SettingsInteractionRegression {
     }
 
     static func shortcutSearch(_ app: AppModel, _ root: NSView) async throws {
+        let originalPreferences = app.preferences
+        defer { app.preferences = originalPreferences }
+        precondition(app.shortcutCoordinator.resetGlobal(.windowSearch) == .accepted)
+        precondition(app.shortcutCoordinator.resetGlobal(.voiceInput) == .accepted)
         guard let window = root.window, let frameView = root.superview else { throw Failure("Offscreen window") }
         let prompt = L10n.text("搜索指令或名称")
         var frames: [String: CGRect] = [:]

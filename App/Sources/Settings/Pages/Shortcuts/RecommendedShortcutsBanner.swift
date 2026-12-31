@@ -1,0 +1,48 @@
+import SwiftUI
+
+struct RecommendedShortcutsBanner: View {
+    let app: AppModel
+    @State private var pending: RecommendedShortcuts?
+
+    var body: some View {
+        let applied = RecommendedShortcuts(in: app.preferences).isApplied
+        DSFormCardBlock {
+            HStack(spacing: DSSpacing.md) {
+                Image("ShortcutsPresetBanner")
+                    .resizable().interpolation(.high)
+                    .frame(width: 84, height: 50)
+                    .clipShape(DSRadius.shape(DSRadius.md))
+                    .overlay {
+                        DSRadius.shape(DSRadius.md).strokeBorder(DSColor.Border.default, lineWidth: DSBorderWidth.hairline)
+                    }
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: DSSpacing.cellTextGap) {
+                    DSLabel(L10n.text("一键应用推荐快捷键")).dsTextStyle(.bannerTitle)
+                    DSLabel(L10n.text("为五项常用功能设置快捷键，省去逐条录制"))
+                        .dsTextStyle(.caption, color: DSColor.Text.secondary)
+                }
+                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                DSButton(title: applied ? L10n.text("已应用") : L10n.text("一键应用")) { apply() }
+                    .fixedSize().disabled(applied || pending != nil)
+                    .dsActionProbe("apply-recommended-shortcuts") { apply() }
+                    .accessibilityIdentifier("apply-recommended-shortcuts")
+            }
+            .padding(DSSpacing.sm)
+            .padding(.trailing, DSSpacing.sm)
+        }
+        .appDialog(L10n.text("应用推荐快捷键？"), isPresented: Binding(
+            get: { pending != nil }, set: { if !$0 { pending = nil } }
+        ), message: L10n.text("将更新搜索窗口、剪贴板历史、AI 对话、语音输入和记事本的快捷键，其他快捷键保持不变"),
+            buttons: [L10n.text("应用快捷键方案"), L10n.text("取消")]) { response in
+                if response == 0, let pending { apply(confirming: pending) }
+            }
+    }
+
+    private func apply(confirming plan: RecommendedShortcuts? = nil) {
+        switch app.shortcutCoordinator.applyRecommendedShortcuts(confirming: plan) {
+        case .confirm(let changes): pending = changes
+        case .applied: app.settingsToast.showSuccess(L10n.text("已应用推荐快捷键"))
+        case .rejected(let message): app.settingsToast.showError(message)
+        }
+    }
+}

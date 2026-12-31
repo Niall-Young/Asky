@@ -41,14 +41,20 @@ struct ShortcutsSettingsView: View {
                               title: L10n.text("筛选类型"), identifier: "shortcut-filter",
                               menu: filter, selected: !categories.isEmpty, action: showFilter)) {
             ScrollViewReader { proxy in
-                SettingsPageScrollView { sections(SettingsCommandSearch(query)) }
-                    .environment(\.settingsScrollProxy, proxy)
-                    .task(id: router.highlightNonce) {
-                        guard let target = router.highlightTargetID else { return }
-                        reveal(target)
-                        do { try await Task.sleep(for: .milliseconds(360)) } catch { return }
-                        proxy.scrollTo(target, anchor: .center)
+                SettingsPageScrollView(horizontalPadding: DSSpacing.lg) {
+                    let search = SettingsCommandSearch(query)
+                    if search.term.isEmpty && categories.isEmpty {
+                        RecommendedShortcutsBanner(app: app)
                     }
+                    sections(search)
+                }
+                .environment(\.settingsScrollProxy, proxy)
+                .task(id: router.highlightNonce) {
+                    guard let target = router.highlightTargetID else { return }
+                    reveal(target)
+                    do { try await Task.sleep(for: .milliseconds(360)) } catch { return }
+                    proxy.scrollTo(target, anchor: .center)
+                }
             }
         }
         .onChange(of: query) { _, _ in searchCollapsed.removeAll() }

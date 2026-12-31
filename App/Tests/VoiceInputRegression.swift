@@ -87,6 +87,8 @@ enum VoiceInputRegression {
         precondition(legacy.voiceInputEnabled && key.code == UInt32(kVK_Space) && key.modifierFlags == [.control, .shift])
         let coordinator = app.shortcutCoordinator
         precondition(GlobalHotKeySlot.voiceInput.commandID == nil)
+        precondition(app.preferences.voiceInputHotKey == .unassignedGlobal)
+        precondition(coordinator.resetGlobal(.voiceInput) == .accepted)
         precondition(coordinator.conflictMessage(for: .global(.voiceInput), code: key.code, modifiers: key.modifiers) == nil)
         precondition(coordinator.conflictMessage(for: .global(.agent), code: key.code, modifiers: key.modifiers) != nil)
         coordinator.clearGlobal(.voiceInput)
