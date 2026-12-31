@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import Theme
 import ToolService
 
 /// Borderless, non-activating popover panel anchored beneath the System Actions status bar icon.
@@ -29,7 +28,6 @@ final class SystemActionsMenuBarModel {
     var spinnerIDs: Set<SystemActionID> = []
     var pendingTargets: [SystemActionID: Bool] = [:]
     var completedIDs: Set<SystemActionID> = []
-    var syncRevisions: [SystemActionID: UInt64] = [:]
     var isConfirming = false
 
     @ObservationIgnored private var generations: [SystemActionID: UInt64] = [:]
@@ -40,14 +38,17 @@ final class SystemActionsMenuBarModel {
     @ObservationIgnored private var fastProbeTask: Task<Void, Never>?
     @ObservationIgnored private var slowProbeTask: Task<Void, Never>?
 
-    static var switchAnimation: Animation? {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            ? nil
-            : .easeInOut(duration: 0.2)
-    }
-
     func state(for id: SystemActionID) -> SystemActionState {
         states[id] ?? SystemActionState(enabled: false, available: true, known: false)
+    }
+
+    static func title(for action: SystemAction, state: SystemActionState) -> String {
+        // A disconnected paired device can still supply its name. Use confirmed state, not the pending switch.
+        if action.id == .bluetoothHeadphones, state.known, state.available, state.enabled,
+           let name = state.detail?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
+        return L10n.text(action.titleKey, table: .systemActions)
     }
 
     func isSwitchOn(for action: SystemAction) -> Bool {
@@ -57,19 +58,11 @@ final class SystemActionsMenuBarModel {
         return action.isToggle ? state(for: action.id).enabled : completedIDs.contains(action.id)
     }
 
-    func syncRevision(for id: SystemActionID) -> UInt64 {
-        syncRevisions[id] ?? 0
-    }
-
     @discardableResult
     func bumpGeneration(_ id: SystemActionID) -> UInt64 {
         let next = (generations[id] ?? 0) &+ 1
         generations[id] = next
         return next
-    }
-
-    func resyncToggle(_ id: SystemActionID) {
-        syncRevisions[id] = (syncRevisions[id] ?? 0) &+ 1
     }
 
     func beginExecution(_ id: SystemActionID, optimisticTarget: Bool?) {
@@ -84,17 +77,13 @@ final class SystemActionsMenuBarModel {
         busyIDs.insert(id)
 
         if let optimisticTarget {
-            withAnimation(Self.switchAnimation) {
-                pendingTargets[id] = optimisticTarget
-            }
+            pendingTargets[id] = optimisticTarget
         }
 
         spinnerTasks[id] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.spinnerDelay)
             guard !Task.isCancelled, let self, self.busyIDs.contains(id) else { return }
-            withAnimation(Self.switchAnimation) {
-                _ = self.spinnerIDs.insert(id)
-            }
+            self.spinnerIDs.insert(id)
             self.spinnerTasks.removeValue(forKey: id)
         }
     }
@@ -116,16 +105,12 @@ final class SystemActionsMenuBarModel {
         }
         let earliestRollback = startedAt + Self.minimumBounceDuration
         if ContinuousClock.now >= earliestRollback {
-            withAnimation(Self.switchAnimation) {
-                _ = pendingTargets.removeValue(forKey: id)
-            }
+            pendingTargets.removeValue(forKey: id)
         } else {
             rollbackTasks[id] = Task { @MainActor [weak self] in
                 try? await Task.sleep(until: earliestRollback, clock: .continuous)
                 guard !Task.isCancelled, let self else { return }
-                withAnimation(Self.switchAnimation) {
-                    _ = self.pendingTargets.removeValue(forKey: id)
-                }
+                self.pendingTargets.removeValue(forKey: id)
                 self.rollbackTasks.removeValue(forKey: id)
             }
         }
@@ -155,13 +140,7 @@ final class SystemActionsMenuBarModel {
                     guard !self.busyIDs.contains(id),
                           self.pendingTargets[id] == nil,
                           (self.generations[id] ?? 0) == captured[id] else { continue }
-                    if self.states[id]?.enabled != state.enabled {
-                        withAnimation(Self.switchAnimation) {
-                            self.states[id] = state
-                        }
-                    } else {
-                        self.states[id] = state
-                    }
+                    self.states[id] = state
                 }
             }
         }
@@ -176,13 +155,7 @@ final class SystemActionsMenuBarModel {
                     guard !self.busyIDs.contains(id),
                           self.pendingTargets[id] == nil,
                           (self.generations[id] ?? 0) == captured[id] else { continue }
-                    if self.states[id]?.enabled != state.enabled {
-                        withAnimation(Self.switchAnimation) {
-                            self.states[id] = state
-                        }
-                    } else {
-                        self.states[id] = state
-                    }
+                    self.states[id] = state
                 }
             }
         }
@@ -203,13 +176,7 @@ final class SystemActionsMenuBarModel {
                   self.pendingTargets[id] == nil,
                   (self.generations[id] ?? 0) == captured,
                   let state = probed[id] else { return }
-            if self.states[id]?.enabled != state.enabled {
-                withAnimation(Self.switchAnimation) {
-                    self.states[id] = state
-                }
-            } else {
-                self.states[id] = state
-            }
+            self.states[id] = state
         }
     }
 
@@ -222,19 +189,15 @@ final class SystemActionsMenuBarModel {
         completionTasks[id]?.cancel()
         rollbackTasks[id]?.cancel()
         rollbackTasks.removeValue(forKey: id)
-        withAnimation(Self.switchAnimation) {
-            completedIDs.insert(id)
-            pendingTargets.removeValue(forKey: id)
-        }
+        completedIDs.insert(id)
+        pendingTargets.removeValue(forKey: id)
         let finishDeadline = ContinuousClock.now + holdAfterFinish
         let totalDeadline = startedAt + minimumTotal
         let resetDeadline = finishDeadline > totalDeadline ? finishDeadline : totalDeadline
         completionTasks[id] = Task { @MainActor [weak self] in
             try? await Task.sleep(until: resetDeadline, clock: .continuous)
             guard !Task.isCancelled, let self else { return }
-            withAnimation(Self.switchAnimation) {
-                _ = self.completedIDs.remove(id)
-            }
+            self.completedIDs.remove(id)
             self.completionTasks.removeValue(forKey: id)
         }
     }
@@ -245,17 +208,14 @@ final class SystemActionsMenuBarModel {
 @MainActor
 final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
     static let panelWidth: CGFloat = 320
-    static let cornerRadius: CGFloat = 18
-    static let rowHeight: CGFloat = 46
-    static let titleFont = Font.system(size: 13.5, weight: .regular)
+    static let cornerRadius = DSRadius.popover
+    static let edgeInset = DSSpacing.accessoryGap
+    static let hoverRadius = DSRadius.concentric(outer: cornerRadius, inset: edgeInset)
+    static let rowHeight = DSSizing.cellSingleHeight - DSSpacing.xxs
     static let maxVisibleRows = 8
-    static let topListPadding: CGFloat = 8
-    static let bottomListPadding: CGFloat = 6
     static let emptyStateHeight: CGFloat = 148
-    static let dividerHeight: CGFloat = 1
-    static let footerInset: CGFloat = 8
-    static let footerTopPadding: CGFloat = 5
-    static let footerHeight: CGFloat = 40 + footerTopPadding + footerInset
+    static let dividerHeight = DSBorderWidth.regular
+    static let footerHeight = DSSizing.floatingToolbarHeight + 2 * edgeInset
     static let anchorGap: CGFloat = 6
     static let screenMargin: CGFloat = 8
 
@@ -294,7 +254,7 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
             contentHeight = emptyStateHeight
         } else {
             let visibleCount = min(count, maxVisibleRows)
-            contentHeight = topListPadding + CGFloat(visibleCount) * rowHeight + bottomListPadding
+            contentHeight = 2 * edgeInset + CGFloat(visibleCount) * rowHeight
         }
         return contentHeight + dividerHeight + footerHeight
     }
@@ -421,7 +381,9 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: rect.size)
         host.autoresizingMask = [.width, .height]
-        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: Self.cornerRadius)
+        let surface = WindowSurface.glassContentView(host, cornerRadius: Self.cornerRadius)
+        panel.contentView = surface
+        WindowSurface.updateCorners(of: surface, radius: Self.cornerRadius, circular: false)
         WindowSurface.register(panel)
         hosting = host
         self.panel = panel
@@ -603,7 +565,6 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
         guard app.preferences.systemActionsEnabled,
               !stateModel.busyIDs.contains(action.id),
               !stateModel.isConfirming else {
-            stateModel.resyncToggle(action.id)
             return
         }
 
@@ -639,7 +600,6 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
                 defer { self.stateModel.isConfirming = false }
                 let alert = AppDialog.systemActionConfirmation(action)
                 guard await AppDialog.present(alert) == .alertFirstButtonReturn else {
-                    self.stateModel.resyncToggle(action.id)
                     return
                 }
                 self.stateModel.beginExecution(action.id, optimisticTarget: nil)
@@ -656,9 +616,6 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
                 let authorized = await BluetoothActionAuthorization.ensureAccess()
                 guard authorized else {
                     self.stateModel.settlePendingTarget(action.id, startedAt: startedAt, matchesTarget: false)
-                    if !self.isVisible {
-                        self.stateModel.resyncToggle(action.id)
-                    }
                     return
                 }
                 if self.isVisible && self.bluetoothObserver == nil {
@@ -686,16 +643,12 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
                 if !action.isToggle {
                     if closedPanelForExecution {
                         self.stateModel.settlePendingTarget(action.id, startedAt: startedAt, matchesTarget: true)
-                        self.stateModel.resyncToggle(action.id)
                     } else {
                         self.stateModel.markCompleted(action.id, startedAt: startedAt)
                     }
                 } else {
                     let matchesTarget = execution.state.enabled == optimisticTarget
                     self.stateModel.settlePendingTarget(action.id, startedAt: startedAt, matchesTarget: matchesTarget)
-                    if closedPanelForExecution && !self.isVisible {
-                        self.stateModel.resyncToggle(action.id)
-                    }
                     if self.isVisible {
                         self.stateModel.probeSingle(action.id, delay: .milliseconds(600))
                     }
@@ -709,9 +662,7 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
                     self.stateModel.states[action.id] = SystemActionState(enabled: false, available: false, known: true)
                 }
                 self.stateModel.settlePendingTarget(action.id, startedAt: startedAt, matchesTarget: false)
-                if !self.isVisible {
-                    self.stateModel.resyncToggle(action.id)
-                } else if action.isToggle {
+                if self.isVisible && action.isToggle {
                     self.stateModel.probeSingle(action.id, delay: .milliseconds(150))
                 }
                 if !Self.isUserCanceled(error) {
@@ -748,18 +699,14 @@ struct SystemActionsMenuBarView: View {
     let onOpenAllActions: () -> Void
     var onItemsChanged: () -> Void = {}
 
-    @Environment(\.colorScheme) private var scheme
+    private typealias Layout = SystemActionsMenuBarController
 
     private var actions: [SystemAction] {
         app.preferences.resolvedSystemActionsMenuBarActions
     }
 
     var body: some View {
-        let _ = BrandTheme.shared.color
-        let surfaceShape = RoundedRectangle(
-            cornerRadius: SystemActionsMenuBarController.cornerRadius,
-            style: .continuous
-        )
+        let surfaceShape = DSRadius.shape(Layout.cornerRadius)
         VStack(spacing: 0) {
             if actions.isEmpty {
                 emptyState
@@ -771,28 +718,25 @@ struct SystemActionsMenuBarView: View {
                                 action: action,
                                 state: stateModel.state(for: action.id),
                                 isOn: stateModel.isSwitchOn(for: action),
-                                syncRevision: stateModel.syncRevision(for: action.id),
                                 isBusy: stateModel.busyIDs.contains(action.id),
                                 showsSpinner: stateModel.spinnerIDs.contains(action.id),
                                 onTrigger: { onTriggerAction(action) }
                             )
                         }
                     }
-                    .padding(.top, SystemActionsMenuBarController.topListPadding)
-                    .padding(.bottom, SystemActionsMenuBarController.bottomListPadding)
-                    .padding(.horizontal, 6)
+                    .padding(Layout.edgeInset)
                 }
                 .frame(maxHeight: .infinity)
             }
 
             Rectangle()
-                .fill(ThemeColor.kBorder)
-                .frame(height: SystemActionsMenuBarController.dividerHeight)
-                .padding(.horizontal, 12)
+                .fill(DSColor.Border.subtle)
+                .frame(height: Layout.dividerHeight)
+                .padding(.horizontal, DSSpacing.cardRowHorizontalPadding)
 
             footer
         }
-        .frame(width: SystemActionsMenuBarController.panelWidth)
+        .frame(width: Layout.panelWidth)
         .frame(maxHeight: .infinity)
         .windowSurfaceBackground(in: surfaceShape)
         .clipShape(surfaceShape)
@@ -802,39 +746,25 @@ struct SystemActionsMenuBarView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
-            Text(L10n.text("未选择菜单栏开关项", table: .systemActions))
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-            Button(action: onOpenSettings) {
-                Text(L10n.text("自定义开关项", table: .systemActions))
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(ThemeColor.kInteractionHover.color(for: scheme), in: RoundedRectangle(cornerRadius: 8))
-                    .contentShape(RoundedRectangle(cornerRadius: 8))
-                    .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 8))
-            }
-            .buttonStyle(.pressScale)
+        VStack(spacing: DSSpacing.sm) {
+            DSLabel(L10n.text("未选择菜单栏开关项", table: .systemActions))
+                .dsTextStyle(.body, color: DSColor.Text.secondary)
+            DSButton(title: L10n.text("自定义开关项", table: .systemActions), action: onOpenSettings)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: SystemActionsMenuBarController.emptyStateHeight)
+        .frame(height: Layout.emptyStateHeight)
     }
 
     private var footer: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: DSSpacing.sm) {
             MenuBarPopoverFooterButton(
                 icon: "gearshape",
                 title: L10n.text("自定义", table: .systemActions),
                 tooltip: L10n.text("自定义开关项…", table: .systemActions),
                 action: onOpenSettings
             )
+            .dsGeometrySample("popover-settings")
             .accessibilityIdentifier("system-actions-popover-settings")
-
-            Rectangle()
-                .fill(ThemeColor.kBorder)
-                .frame(width: 1, height: 14)
 
             MenuBarPopoverFooterButton(
                 icon: "magnifyingglass",
@@ -842,11 +772,18 @@ struct SystemActionsMenuBarView: View {
                 tooltip: L10n.text("在启动器中搜索系统动作", table: .systemActions),
                 action: onOpenAllActions
             )
+            .dsGeometrySample("popover-search")
             .accessibilityIdentifier("system-actions-popover-search")
         }
-        .padding([.horizontal, .bottom], SystemActionsMenuBarController.footerInset)
-        .padding(.top, SystemActionsMenuBarController.footerTopPadding)
-        .frame(height: SystemActionsMenuBarController.footerHeight)
+        .overlay {
+            Rectangle()
+                .fill(DSColor.Border.default)
+                .frame(width: DSBorderWidth.regular, height: DSSizing.glyph)
+                .dsGeometrySample("popover-divider")
+                .allowsHitTesting(false)
+        }
+        .padding(Layout.edgeInset)
+        .frame(height: Layout.footerHeight)
     }
 }
 
@@ -854,104 +791,60 @@ private struct SystemActionsMenuBarRow: View {
     let action: SystemAction
     let state: SystemActionState
     let isOn: Bool
-    let syncRevision: UInt64
     let isBusy: Bool
     let showsSpinner: Bool
     let onTrigger: () -> Void
 
     @State private var isHovered = false
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var title: String {
-        L10n.text(action.titleKey, table: .systemActions)
-    }
+    private typealias Layout = SystemActionsMenuBarController
 
     private var detail: String {
-        L10n.text(action.detailKey, table: .systemActions)
+        isUnavailable ? L10n.text("不可用", table: .launcher) : L10n.text(action.detailKey, table: .systemActions)
     }
 
     private var isUnavailable: Bool {
         action.isToggle && state.known && !state.available
     }
 
-    private var subtitle: String? {
-        if isUnavailable {
-            return L10n.text("不可用", table: .launcher)
-        }
-        if action.id == .bluetoothHeadphones, let device = state.detail, !device.isEmpty {
-            return device
-        }
-        return nil
-    }
-
     var body: some View {
-        let brandColor = BrandTheme.shared.color.color(for: scheme)
-        HStack(spacing: 10) {
+        let title = SystemActionsMenuBarModel.title(for: action, state: state)
+        HStack(spacing: DSSpacing.accessoryGap) {
             Button(action: onTrigger) {
-                HStack(spacing: 10) {
+                HStack(spacing: DSSizing.cellIconSpacing) {
                     LauncherFunctionIcon(kind: .systemAction(action))
-                        .opacity(isUnavailable ? 0.5 : 1)
+                        .frame(width: LauncherIconTile.size)
+                        .dsGeometrySample("popover-icon-\(action.id.rawValue)")
 
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(title)
-                            .font(SystemActionsMenuBarController.titleFont)
-                            .foregroundStyle(isUnavailable ? ThemeColor.kTextSubtle : ThemeColor.kText)
-                            .lineLimit(1)
-                        if let subtitle {
-                            Text(subtitle)
-                                .font(.system(size: 11))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .lineLimit(1)
-                        }
-                    }
-
-                    Spacer(minLength: 4)
+                    DSLabel(title).dsTextStyle(.cellTitle)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .dsGeometrySample("popover-title-\(action.id.rawValue)-\(title)")
+                    Spacer(minLength: 0)
                 }
+                // Keep the indicator slot inside the row button so the hit area stays continuous.
+                .padding(.trailing, DSSizing.indicator + DSSpacing.accessoryGap)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .overlay(alignment: .trailing) {
+                    if showsSpinner { DSLoadingIndicator(ink: DSColor.Icon.secondary) }
+                }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.pressless)
             .disabled(isBusy || isUnavailable)
 
-            trailingControl(brandColor: brandColor)
+            DSSwitch(title: title, isOn: Binding(get: { isOn }, set: { _ in onTrigger() }))
+                .dsInteractionLocked(isUnavailable || isBusy || (!action.isToggle && isOn))
         }
-        .padding(.horizontal, 10)
-        .frame(height: SystemActionsMenuBarController.rowHeight)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isHovered && !isUnavailable ? ThemeColor.kInteractionHover.color(for: scheme) : .clear)
-        )
+        .padding(.horizontal, DSSpacing.cardRowHorizontalPadding - Layout.edgeInset)
+        .frame(height: Layout.rowHeight)
+        .dsCommandAppearance(enabled: !isUnavailable)
+        .background(isHovered && !isUnavailable ? DSColor.Interaction.hover : .clear,
+                    in: DSRadius.shape(Layout.hoverRadius))
+        .dsGeometrySample("popover-row-\(action.id.rawValue)")
         .onMenuPointerMove(index: 0) { if !isHovered { isHovered = true } }
         .onHover { if !$0 { isHovered = false } }
         .help(detail)
         .accessibilityIdentifier("system-actions-popover-row-\(action.id.rawValue)")
-    }
-
-    @ViewBuilder
-    private func trailingControl(brandColor: Color) -> some View {
-        HStack(spacing: 6) {
-            if showsSpinner {
-                SettingsActivityIndicator(size: 12)
-                    .foregroundStyle(ThemeColor.kIconSubtle)
-                    .transition(.opacity)
-            }
-
-            Toggle(title, isOn: Binding(
-                get: { isOn },
-                set: { _ in onTrigger() }
-            ))
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .labelsHidden()
-            .tint(brandColor)
-            .fixedSize()
-            .disabled(isUnavailable)
-            .allowsHitTesting(!isBusy && (action.isToggle || !isOn))
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isOn)
-            .id(syncRevision)
-            .accessibilityLabel(title)
-        }
     }
 }
 
@@ -962,29 +855,25 @@ private struct MenuBarPopoverFooterButton: View {
     let action: () -> Void
 
     @State private var isHovered = false
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let shape = RoundedRectangle(
-            cornerRadius: SystemActionsMenuBarController.cornerRadius - SystemActionsMenuBarController.footerInset,
-            style: .continuous
-        )
+        let shape = DSRadius.shape(SystemActionsMenuBarController.hoverRadius)
         Button(action: action) {
-            HStack(spacing: 5) {
-                Image(mingCute: icon, size: 16)
-                Text(title)
-                    .font(SystemActionsMenuBarController.titleFont)
+            HStack(spacing: DSSpacing.accessoryGap) {
+                Image(mingCute: icon, size: DSSizing.compactIcon)
+                    .foregroundStyle(isHovered ? DSColor.Icon.primary : DSColor.Icon.secondary)
+                DSLabel(title)
+                    .dsTextStyle(.button, color: isHovered ? DSColor.Text.primary : DSColor.Text.secondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.9)
+                    .minimumScaleFactor(DSTypography.Token.caption.fontSize / DSTypography.Token.button.fontSize)
             }
-            .foregroundStyle(isHovered ? ThemeColor.kText : ThemeColor.kTextSubtle)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(shape.fill(isHovered ? ThemeColor.kInteractionHover.color(for: scheme) : .clear))
+            .background(shape.fill(isHovered ? DSColor.Interaction.hover : .clear))
             .contentShape(shape)
         }
         .buttonStyle(.pressScale)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isHovered)
+        .animation(reduceMotion ? nil : DSSizing.feedback, value: isHovered)
         .onHover { isHovered = $0 }
         .help(tooltip)
         .accessibilityLabel(title)
