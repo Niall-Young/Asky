@@ -299,9 +299,12 @@ enum MoreActionsScrollRegression {
         else { fatalError("Missing launcher panel") }
         defer { panel.contentView = nil; panel.close(); precondition(!controller.isVisible) }
         let form = QuicklinkForm(direct: false)
-        form.template = String(repeating: "echo ok\n", count: 100)
+        form.template = "https://example.com/" + String(repeating: "item/", count: 400)
         model.activeForm = .quicklink(form)
         let presentation = LauncherPresentationState()
+        // Keep the shorter Quicklink details scrollable alongside the pinned editor.
+        presentation.maxShellHeight = 400
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: presentation.maxShellHeight))
         presentation.isPresented = true
         let host = NSHostingView(rootView: LauncherView(model: model, presentation: presentation))
         host.sizingOptions = []
@@ -345,7 +348,10 @@ enum MoreActionsScrollRegression {
                 print("\(name) wheel \(units == .line ? "line" : "pixel") \(offsets)")
             }
             for down in [true, false] {
-                try await wheel(.pixel, at: point, down: down, toEdge: true)
+                // Lazy rows can extend the document after the first large wheel event.
+                for _ in 0..<2 {
+                    try await wheel(.pixel, at: point, down: down, toEdge: true)
+                }
                 let limit = menu.documentView!.frame.height - menu.contentSize.height
                 guard let spec = blur(in: host)?.spec else { fatalError("Missing menu blur") }
                 precondition(abs(menu.contentView.bounds.minY - (down ? limit : 0)) <= 1)
@@ -608,7 +614,8 @@ enum MoreActionsScrollRegression {
         let viewport = clip.bounds.height
         let total = document.frame.height
         let limit = total - viewport
-        precondition(limit > 0 && (count != 6 || abs(limit - 21) <= 1), "Unexpected scroll range: \(limit)")
+        // Six copy actions form one group, with no section divider.
+        precondition(limit > 0 && (count != 6 || abs(limit - 12.5) <= 1), "Unexpected scroll range: \(limit)")
         precondition(scroll.verticalScrollElasticity == .none)
         let trace = Trace(clip)
         defer { NotificationCenter.default.removeObserver(trace) }

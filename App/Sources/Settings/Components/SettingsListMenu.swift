@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Multi-selection filters and searchable insertion lists share the Settings
-/// menu host. The trigger stays visible while the menu is open.
+/// menu host. Only circular header actions morph into the list.
 @MainActor @Observable
 final class SettingsListMenu {
     struct Item: Identifiable {
@@ -15,6 +15,9 @@ final class SettingsListMenu {
     }
 
     let anchor = SettingsChoiceAnchorBox()
+    let presentation: ChoicePresentation
+    @ObservationIgnored var headerWidth: CGFloat = 0
+    private(set) var triggerSize = CGSize.zero
     private let sessions = SettingsMenuSessionController<NSHostingView<SettingsListOptions>>()
     private(set) var items: [Item] = []
     private(set) var selected: Set<String>?
@@ -29,6 +32,11 @@ final class SettingsListMenu {
     var expanded = false
     var closing = false
     var rect = CGRect.zero
+
+    init(presentation: ChoicePresentation = .anchoredSelect) {
+        self.presentation = presentation
+    }
+
     var searchable: Bool { selected == nil }
     var matches: [Item] {
         let search = SettingsCommandSearch(query)
@@ -67,15 +75,24 @@ final class SettingsListMenu {
         let height = load != nil ? SettingsChoiceLayout.maxMenuHeight : min(SettingsChoiceLayout.maxMenuHeight,
             CGFloat(options.count) * SettingsChoiceLayout.rowHeight + 2 * SettingsChoiceLayout.menuPadding
                 + (searchable ? SettingsChoiceLayout.searchHeaderTotalHeight : SettingsChoiceLayout.dividerHeight))
-        let bounds = placement.contentView.bounds
-        let margin = SettingsChoiceLayout.edgeMargin
-        let top = trigger.maxY + DSSpacing.xs
-        let y = top + height <= bounds.height - margin ? top : max(margin, trigger.minY - height - DSSpacing.xs)
-        rect = CGRect(x: max(margin, trigger.maxX - width), y: y, width: width, height: height)
+        switch presentation {
+        case .morph:
+            // Like Launcher More, grow over the adjacent action without reflowing the header.
+            triggerSize = trigger.size
+            let surfaceWidth = max(width, headerWidth)
+            rect = CGRect(x: trigger.maxX - surfaceWidth, y: trigger.minY, width: surfaceWidth, height: height)
+        case .anchoredSelect:
+            let bounds = placement.contentView.bounds
+            let margin = SettingsChoiceLayout.edgeMargin
+            let top = trigger.maxY + DSSpacing.xs
+            let y = top + height <= bounds.height - margin ? top : max(margin, trigger.minY - height - DSSpacing.xs)
+            rect = CGRect(x: max(margin, trigger.maxX - width), y: y, width: width, height: height)
+        }
         let overlay = SettingsListMenuHost(rootView: SettingsListOptions(menu: self))
         overlay.safeAreaRegions = []
         let session = SettingsMenuSessionController<NSHostingView<SettingsListOptions>>.Session(
-            id: UUID(), window: placement.window, overlay: overlay, motion: .anchoredSelect,
+            id: UUID(), window: placement.window, overlay: overlay,
+            motion: presentation == .morph ? .standard : .anchoredSelect,
             isClosing: { self.closing }, setClosing: { self.closing = $0 },
             setExpanded: { self.expanded = $0 },
             containsWindowPoint: { overlay.containsSettingsMenuWindowPoint($0, menuRect: self.rect) },
@@ -145,8 +162,10 @@ private struct SettingsListOptions: View {
     @Bindable var menu: SettingsListMenu
 
     var body: some View {
-        SettingsChoiceSurface(isExpanded: menu.expanded, triggerSize: .zero, menuSize: menu.rect.size,
-                              alignment: .topTrailing) {
+        let morph = menu.presentation == .morph
+        SettingsChoiceSurface(isExpanded: menu.expanded, triggerSize: menu.triggerSize, menuSize: menu.rect.size,
+                              alignment: .topTrailing, collapsedCornerRadius: morph ? menu.triggerSize.height / 2 : nil,
+                              followsLiquidGlassSetting: morph) {
             VStack(spacing: DSSpacing.none) {
                 if menu.searchable {
                     SettingsChoiceSearchHeader(query: $menu.query, placeholder: L10n.text("搜索…"),

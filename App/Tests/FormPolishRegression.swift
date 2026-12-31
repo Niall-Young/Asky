@@ -791,7 +791,7 @@ extension ScriptCommandsRegression {
             state.isPresented = true
             state.hasExpanded = true
             model.isPresented = true
-            model.activeForm = .quicklink(QuicklinkForm())
+            model.activeForm = .quickAction(QuickActionForm(app.preferences.quickActions.active("rewrite")))
             let view = LauncherView(model: model, presentation: state)
                 .frame(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
                 .background(SolidWindowPalette.settingsDialogBackground(scheme))
