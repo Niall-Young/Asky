@@ -153,8 +153,6 @@ struct LauncherAction: Identifiable {
         case editCommand(String), disableCommand(String)
         case createContact, openAddressBook, editContact(String), deleteContact(String)
         case snippet(SnippetOperation)
-        case script(ScriptOperation)
-        case scriptRun(ScriptRunOperation)
         case notepad(NotepadSearchOperation)
         case calendar(CalendarOperation)
         case pluginUI(UUID, Int)

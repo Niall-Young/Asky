@@ -236,8 +236,8 @@ enum AgentCapabilityCatalog {
             return (
                 NSLocalizedString("启动器与界面操控", comment: ""),
                 NSLocalizedString("通过 Asky 统一搜索或打开指定功能界面", comment: ""),
-                ["launcher", "open", "search", "启动器", "界面", "快捷脚本", "script"],
-                "asky_search, asky_files, asky_apps, asky_open, asky_enable_feature, scripts_list, scripts_create, scripts_update, scripts_run"
+                ["launcher", "open", "search", "启动器", "界面"],
+                "asky_search, asky_files, asky_apps, asky_open, asky_enable_feature"
             )
         }
     }

@@ -24,12 +24,6 @@ import ToolService
 
     func plainText(_ markdown: String) -> String { NotepadMarkdown.plainText(markdown) }
 
-    func editScript(_ script: ScriptCommand) -> Bool {
-        guard app.onOpenLauncherForm != nil else { return false }
-        app.openScriptEditor(editing: script)
-        return model.activeForm != nil
-    }
-
     func attachRecord(text: String, clip: ClipboardItem?, file: (name: String, data: Data)?, session: String) async throws -> Bool {
         guard let agent, agent.conversationID == session else { return false }
         let directory = app.store.attachmentsDirectory
@@ -72,7 +66,7 @@ import ToolService
             return DesktopCommand(kind: kind, id: id, title: title, link: url, revision: revision, fields: fields)
         }
         switch kind {
-        case .script, .keyword: return []
+        case .keyword: return []
         case .quickAction:
             let actions = app.preferences.quickActions
             return try actions.actions.filter { actions.active($0.id) != nil }.compactMap {
@@ -182,9 +176,6 @@ import ToolService
             case .application:
                 result = shortcuts.validateHotKey(.applicationHotKey(id), code: code, modifiers: bits)
                 if result == .accepted { app.preferences.setApplicationHotKey(.init(code: code, modifiers: bits, label: label), forPath: id) }
-            case .script:
-                guard let uuid = UUID(uuidString: id) else { throw invalid }
-                result = shortcuts.applyPanelHotKey(.script(uuid), code: code, modifiers: bits, label: label)
             case .builtin:
                 let panel = PanelCommand.tools.first { $0.id == id } ?? .command(id: id, titleKey: command.title)
                 result = shortcuts.applyPanelHotKey(panel, code: code, modifiers: bits, label: label)
@@ -208,7 +199,6 @@ import ToolService
             } else { throw invalid }
         } else if let alias {
             switch command.kind {
-            case .script: _ = try commands.saveAlias(alias, for: .script(id)).get()
             case .builtin, .keyword: _ = try commands.saveLauncherKeyword(alias, for: id).get()
             case .quickAction:
                 guard let index = app.preferences.quickActions.actions.firstIndex(where: { $0.id == id }),

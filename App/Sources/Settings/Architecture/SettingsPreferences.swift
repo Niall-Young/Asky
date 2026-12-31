@@ -189,14 +189,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var systemSettingAliases: [String: String] = [:]
     var systemSettingHotKeys: [String: LauncherActionShortcut] = [:]
     var systemSettingsHotKey: LauncherActionShortcut? = nil
+    // Legacy backup fields. These bindings are never registered while Script Commands is retired.
     var scriptAliases: [String: String] = [:]
-
-    func scriptAlias(for id: String) -> String? {
-        guard let alias = scriptAliases[id]?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !alias.isEmpty else { return nil }
-        return alias
-    }
-
     var scriptHotKeys: [String: LauncherActionShortcut] = [:]
     /// Launcher aliases, global hotkeys and launcher visibility for opening individual Settings pages, keyed by `SettingsTab.rawValue`.
     var settingsPageAliases: [String: String] = [:]

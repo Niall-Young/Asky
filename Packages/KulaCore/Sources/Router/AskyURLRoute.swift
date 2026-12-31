@@ -32,7 +32,7 @@ public enum AskyURLSettingsTab: String, CaseIterable, Sendable, Equatable {
         case "systemactions": self = .systemActions
         case "systemsettings", "system-settings": self = .systemSettings
         case "quicklinks": self = .quicklinks
-        case "scriptcommands": self = .scriptCommands
+        case "scriptcommands", "script-commands": self = .general
         case "shortcutaliases": self = .shortcutAliases
         case "contacts": self = .contacts
         case "snippets": self = .snippets

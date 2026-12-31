@@ -34,7 +34,7 @@ extension SettingsPreferences {
     }
 
     func isSettingsPageCommandVisible(_ tab: SettingsTab) -> Bool {
-        !disabledSettingsPageCommands.contains(tab.rawValue)
+        tab != .scriptCommands && !disabledSettingsPageCommands.contains(tab.rawValue)
     }
 }
 

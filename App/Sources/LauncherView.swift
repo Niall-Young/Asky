@@ -120,7 +120,6 @@ struct LauncherView: View {
                 case .contact(let form): ContactEditor(model: model, form: form).id(ObjectIdentifier(form))
                 case .snippet(let form): SnippetFormView(model: model, form: form).id(ObjectIdentifier(form))
                 case .quickAction(let form): QuickActionEditor(model: model, form: form).id(ObjectIdentifier(form))
-                case .script(let form): ScriptFormView(model: model, form: form).id(ObjectIdentifier(form))
                 case .quicklink(let form): QuicklinkEditor(model: model, form: form).id(ObjectIdentifier(form))
                 case .capture(let form): WindowRoomCaptureView(model: model, form: form).id(ObjectIdentifier(form))
                 case .pluginItem(let form): PluginItemEditor(model: model, form: form).id(ObjectIdentifier(form))
@@ -191,7 +190,6 @@ struct LauncherView: View {
                     }
                 )
             } trailing: {
-                if model.scriptActivity.isSlow { ProgressView().controlSize(.small) }
                 if model.showsFileTypeFilter {
                     LauncherTypeButton(type: model.fileType.typeLabel, isPresented: model.typeMenu.isPresented,
                         shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleTypeMenu)
@@ -225,12 +223,10 @@ struct LauncherView: View {
     }
 
     private var scopeAccessibilityLabel: String {
-        if let title = model.scriptScope?.title { return title }
         if let name = model.quicklinkScope?.name { return name }
         if let title = model.pluginScope?.command.title { return title }
         if model.filter == .colorHistory { return L10n.text("取色历史") }
         if model.filter == .notepadSearch { return L10n.text("搜索笔记") }
-        if model.filter == .scriptSearch { return L10n.text("搜索快捷脚本") }
         if model.filter != .all { return L10n.text(model.filter.title, table: .launcher, comment: "Launcher filter") }
         if model.isTerminalScope { return L10n.text("终端命令") }
         if model.isTabScope { return L10n.text("搜索开启的标签页") }
@@ -243,7 +239,6 @@ struct LauncherView: View {
     }
 
     private var searchFieldPlaceholder: String {
-        if let placeholder = model.scriptScope?.argumentPlaceholder { return placeholder }
         if let placeholder = model.pluginUI?.page?.placeholder { return placeholder }
         if model.filter == .quickLinks { return L10n.text("搜索快速链接") }
         if model.filter == .snippets { return L10n.text("搜索片段名称、别名或内容", table: .snippets) }
@@ -276,10 +271,6 @@ struct LauncherView: View {
                 TerminalOutputView(session: t, stop: model.stopTerminal)
             } else if let session = model.pluginUI, let page = session.page {
                 PluginContentView(model: model, session: session, page: page)
-            } else if model.filter == .scriptHistory {
-                ScriptRunHistoryBrowser(model: model)
-            } else if model.filter == .scriptSearch && model.scriptScope == nil {
-                ScriptCommandBrowser(model: model)
             } else if model.filter == .snippets {
                 SnippetBrowser(model: model)
             } else if model.filter == .notepadSearch {
@@ -311,9 +302,7 @@ struct LauncherView: View {
     }
 
     @ViewBuilder private var commandIcon: some View {
-        if model.scriptScope != nil {
-            LauncherListGlyph(symbol: ScriptLauncherDomain.listGlyph)
-        } else if let quicklink = model.quicklinkScope {
+        if let quicklink = model.quicklinkScope {
             QuicklinkArtwork(item: quicklink)
         } else if let entry = model.pluginScope {
             LauncherFunctionIcon(kind: model.pluginIcon(entry))

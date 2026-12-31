@@ -105,17 +105,6 @@ extension LauncherModel {
                 return true
             }
         }
-        if filter == .scriptHistory, let operation = ScriptRunOperation.allCases.first(where: { $0.shortcut?.matches(event) == true }) {
-            if operation == .copy, ((NSApp.keyWindow?.firstResponder as? NSTextView)?.selectedRange().length ?? 0) > 0 { return false }
-            if !event.isARepeat { performScriptRunOperation(operation) }
-            return true
-        }
-        if selectedActionResult?.target.kind == "script" || filter == .scriptSearch,
-           let operation = scriptOperations.first(where: { $0.shortcut.matches(event) }),
-           operation == .create || operation == .history || selectedScript != nil {
-            if !event.isARepeat { performLauncherAction(operation.action) }
-            return true
-        }
         if let operation = snippetOperations.first(where: { $0.shortcut.matches(event) }),
            selectedActionResult?.target.kind == "snippet" || filter == .snippets {
             if !event.isARepeat { performSnippetOperation(operation) }
@@ -217,8 +206,8 @@ extension LauncherModel {
     /// Only offer a prefilled draft for a settled, empty browser search.
     var emptyCreationQuery: String? {
         guard results.isEmpty, !isSearching, !hasStaleResults, status == nil, activeForm == nil,
-              scriptScope == nil, quicklinkScope == nil,
-              [.scriptSearch, .snippets, .quickLinks].contains(filter) else { return nil }
+              quicklinkScope == nil,
+              [.snippets, .quickLinks].contains(filter) else { return nil }
         let query = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         return query.isEmpty ? nil : query
     }
@@ -227,7 +216,6 @@ extension LauncherModel {
         guard emptyCreationQuery != nil else { return nil }
         let action: LauncherAction
         switch filter {
-        case .scriptSearch where scriptOperations.contains(.create): action = ScriptOperation.create.action
         case .snippets where app.preferences.snippetsEnabled: action = SnippetOperation.create.action
         case .quickLinks: action = createQuicklinkAction(primary: true)
         default: return nil
@@ -241,13 +229,6 @@ extension LauncherModel {
         if let pluginUI { return pluginUI.launcherAction(0) }
         if let emptyCreationAction { return emptyCreationAction }
         if filter == .quickLinks && results.isEmpty { return createQuicklinkAction(primary: true) }
-        if filter == .scriptHistory {
-            guard selectedRunScript != nil else { return nil }
-            return ScriptRunOperation.rerun.action(primary: actionPreferences.shortcut(.execute).label)
-        }
-        if filter == .scriptSearch && results.isEmpty && scriptOperations.contains(.create) {
-            return ScriptOperation.create.action
-        }
         if filter == .snippets && results.isEmpty { return SnippetOperation.create.action }
         if filter == .notepadSearch && results.isEmpty {
             return NotepadSearchOperation.create.action(
@@ -413,7 +394,6 @@ extension LauncherModel {
     }
 
     private var emptySelectionAction: LauncherAction? {
-        if filter == .scriptSearch, scriptOperations.contains(.history) { return ScriptOperation.history.action }
         if let createContactAction { return createContactAction }
         guard hasScope, !isAIScope, currentAICapabilityTag(includingSelection: false) != nil else { return nil }
         return LauncherAction(title: "询问 AI", icon: "sparkles", actionIcon: .command(.ai),
@@ -629,10 +609,6 @@ extension LauncherModel {
             }
         }
         switch action.kind {
-        case .scriptRun(let operation):
-            performScriptRunOperation(operation)
-        case .script(let operation):
-            performScriptOperation(operation)
         case .calendar(let operation):
             performCalendarOperation(operation)
         case .createContact:

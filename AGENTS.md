@@ -22,7 +22,7 @@ Runtime & Security:
 - E30: Tear down interactive `.screenSaver` overlays on deactivation and Space changes. Use weak target proxies for `CADisplayLink`. Keep synchronous `NSWorkspace`/`FileManager` I/O out of SwiftUI `View.body` and use asynchronous file panels instead of `.runModal()`.
 
 Run `./scripts/check.sh` after Swift changes. It runs `scripts/check-repo-rules.py` (E1–E46), strict `scripts/check-code-health.py` ratchets (`subprocess-and-boundaries`, `sqlite-and-hotpaths`, `localization`), `scripts/review-diff.py` (with `docs/postmortems/` regression cards), the `MCPBridge` build and `KulaCore` tests.
-Use `./scripts/check.sh --app` to include the signed Debug build, localization checks and offscreen regressions for forms, Script Commands, menus and AI cards.
+Use `./scripts/check.sh --app` to include the signed Debug build, localization checks and offscreen regressions for forms, Script Commands retirement, menus and AI cards.
 Use `python3 scripts/run-agent-eval.py --self-test` for the offline Agent eval harness and `python3 scripts/verify-release.py --dry-run` for release-gate verification.
 E24 checks that scrollable lists and panels use `AskyScrollView` or an equivalent wrapper with Asky’s shared scroll indicator.
 Enable the local pre-commit gate with `git config core.hooksPath .githooks`.

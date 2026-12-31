@@ -284,7 +284,8 @@ enum SettingsRegression {
                     defer { try? FileManager.default.removeItem(at: root) }
                     precondition(model.keychain.isIsolated)
                     try await assertSettingsArchitecture(model)
-                    precondition(Keychain.systemOperationCount == 0)
+                    precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+                    print("PASS Settings architecture, isActive=false, Keychain.systemOperationCount=0")
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--module-title-collapse") {
@@ -1151,14 +1152,7 @@ enum SettingsRegression {
                             }
                         }
                         // Only scoped commands accept more input after selection.
-                        if command.0 == "script-create" {
-                            searchLauncher.submit(.executeSelection)
-                            guard case .script(let draft) = searchLauncher.activeForm else {
-                                fatalError("New Script Command must open the Launcher editor")
-                            }
-                            precondition(draft.original == nil && !draft.direct)
-                            searchLauncher.closeForm()
-                        } else if command.0 == "quicklink-create" {
+                        if command.0 == "quicklink-create" {
                             searchLauncher.submit(.executeSelection)
                             guard case .quicklink(let draft) = searchLauncher.activeForm else {
                                 fatalError("Create Quicklink must open the Launcher editor")
@@ -2466,7 +2460,7 @@ enum SettingsRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
-        precondition(SettingsTab.allCases.count == 34 && Set(SettingsTab.allCases).count == 34)
+        precondition(SettingsTab.allCases.count == 33 && Set(SettingsTab.allCases).count == 33)
         precondition(!SettingsTab.allCases.contains(.commands))
         for (id, alias, tab) in [("windowPreviousDisplay", "prev", SettingsTab.windows),
                                  ("windowNextDisplay", "next", .windows), ("link", "link", .chrome), ("ai", "ai", .agent)] {
@@ -4999,7 +4993,13 @@ enum SettingsRegression {
                     bitmap.colorAt(x: x * scale, y: y * scale)!.alphaComponent > 0.5
                 }
                 // The 48 pt source artwork renders as a centered 56 pt tile.
-                precondition(!opaque(131, 28) && opaque(132, 28) && opaque(187, 28) && !opaque(188, 28))
+                // Some exports have a partially transparent edge pixel at 2x. Check each full point.
+                let span = (0..<320).filter { x in
+                    (0..<scale).contains { dx in
+                        bitmap.colorAt(x: x * scale + dx, y: 28 * scale)!.alphaComponent > 0.5
+                    }
+                }
+                precondition(span == Array(132...187), "Unexpected header icon width for \(tab) \(scheme) @\(scale)x \(span)")
                 precondition(!opaque(132, 0) && !opaque(187, 55), "White canvas visible around \(tab)")
             }
         }
@@ -5221,7 +5221,7 @@ enum SettingsRegression {
         try assertExternalMCPTools(model)
         // 1. Sidebar ownership and declarative extension registry parity
         let allGroupedTabs = SettingsSidebarGroup.allCases.flatMap(\.tabs)
-        precondition(allGroupedTabs.count == 34 && !allGroupedTabs.contains(.commands))
+        precondition(allGroupedTabs.count == 33 && !allGroupedTabs.contains(.commands))
         precondition(allGroupedTabs.count == Set(allGroupedTabs).count,
                      "Each page must have exactly one sidebar entry")
         precondition(Set(allGroupedTabs) == Set(SettingsTab.allCases),
@@ -5251,7 +5251,7 @@ enum SettingsRegression {
             }
             precondition(hits("MySettings") == ["settingsPages"] && hits("mysett").isEmpty)
             precondition(hits("OLDCMD") == ["commands"] && hits("oldcm").isEmpty)
-            precondition(hits("settings").count == 33 && !hits("settings").contains("commands"))
+            precondition(hits("settings").count == 32 && !hits("settings").contains("commands"))
             model.preferences.disabledSettingsPageCommands.insert("commands")
             precondition(hits("oldcmd").isEmpty)
             model.settingsRouter.navigate(legacyTabID: SettingsPage.keywords.rawValue)

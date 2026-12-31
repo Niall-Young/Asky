@@ -16,7 +16,6 @@ final class LauncherModel {
         ApplicationsLauncherDomain(),
         QuickActionsLauncherDomain(),
         QuicklinksLauncherDomain(),
-        ScriptLauncherDomain(),
         PluginsLauncherDomain(),
         WindowManagementLauncherDomain(),
         MenuSearchLauncherDomain(),
@@ -50,13 +49,6 @@ final class LauncherModel {
     var showsFileTypeFilter: Bool { filter == .files || folderScope != nil }
     var filter = LauncherFilter.all
     var filterText = ""
-    var scriptScope: ScriptCommand?
-    var scriptArgument = ""
-    let scriptActivity = ScriptActivity()
-    var scriptHistoryTarget: UUID?
-    var scriptHistoryRows: [ScriptRunRecord] = []
-    var scriptHistoryRecords: [ScriptRunRecord] = []
-    var scriptHistoryReturn: (query: String, selection: Int, direct: Bool)?
     var quicklinkScope: Quicklink?
     var quicklinkText = ""
 
@@ -210,7 +202,7 @@ final class LauncherModel {
             update()
             return true
         }
-        return enterScriptCommand(value) || enterQuicklinkCommand(value) || enterPluginCommand(value) || enterCategoryCommand(value)
+        return enterQuicklinkCommand(value) || enterPluginCommand(value) || enterCategoryCommand(value)
     }
 
     private func prepareCommandChoices(_ value: String) -> Bool {
@@ -246,7 +238,6 @@ final class LauncherModel {
 
     var query: String {
         get {
-            if scriptScope != nil { return scriptArgument }
             return isClipboardScope ? clipboardScopeText : quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.rawQuery : filterText
         }
         set {
@@ -254,7 +245,6 @@ final class LauncherModel {
             if inputState.hasScope { inputState.leaveCommand() }
             if enterRootCommand(newValue) { return }
             if isClipboardScope { clipboardScopeText = newValue }
-            else if scriptScope != nil { scriptArgument = newValue }
             else if quicklinkScope != nil { quicklinkText = newValue }
             else if pluginScope != nil { pluginText = newValue }
             else if folderScope != nil { folderText = newValue }
@@ -576,7 +566,7 @@ final class LauncherModel {
 
     private func refreshFileRowsInPlace() {
         guard filter == .all || filter == .files,
-              folderScope == nil, scriptScope == nil, quicklinkScope == nil, pluginScope == nil, !isClipboardScope,
+              folderScope == nil, quicklinkScope == nil, pluginScope == nil, !isClipboardScope,
               !inputState.hasScope, inputState.pendingKeyword == nil,
               filter.includes(.file), searchSources.contains(.file),
               !isShowingDefaultExpandedResults else { return }
@@ -771,12 +761,6 @@ final class LauncherModel {
         typeMenu.close()
         fileType = .all
         inputRevision += 1
-        scriptHistoryTarget = nil
-        scriptHistoryReturn = nil
-        scriptHistoryRecords = []
-        scriptHistoryRows = []
-        scriptScope = nil
-        scriptArgument = ""
         quicklinkScope = nil
         quicklinkText = ""
         pluginCatalogTask?.cancel()
@@ -875,6 +859,13 @@ final class LauncherModel {
     /// bookmark/tab data, need the Chrome grant. The standalone `link` command only opens the
     /// URL the user typed, so it stays usable with the Chrome source off or unauthorized.
     func isPermitted(_ result: SearchResult) -> Bool {
+        // Old feed and usage entries can outlive their provider.
+        switch result.target.kind {
+        case "script", "script-run": return false
+        case "search-command" where AskyCommandLink.retiredScriptCommandIDs.contains(result.target.identifier): return false
+        case SettingsPageCommands.resultKind where result.target.identifier == SettingsTab.scriptCommands.rawValue: return false
+        default: break
+        }
         if result.target.kind == "terminal-command" || result.source == .terminal {
             return app.isSearchCommandEnabled("terminal")
         }
@@ -922,7 +913,7 @@ final class LauncherModel {
         (isMenuSearch && menuSearchOpenedDirectly)
             || filterOpenedDirectly
     }
-    var hasScope: Bool { isClipboardScope || scriptScope != nil || quicklinkScope != nil || pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
+    var hasScope: Bool { isClipboardScope || quicklinkScope != nil || pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
     var showsBackButton: Bool {
         isClipboardScope || filter != .all || folderScope != nil || isTabScope || isBookmarkScope || isBrowserHistoryScope || pluginScope != nil
     }
@@ -955,14 +946,12 @@ final class LauncherModel {
 
     var inputText: String {
         get {
-            if scriptScope != nil { return scriptArgument }
             return isClipboardScope ? clipboardScopeText : quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.text : filterText
         }
         set {
             let newValue = CompletionTextField.searchText(newValue)
             if enterRootCommand(newValue) { return }
             if isClipboardScope { clipboardScopeText = newValue }
-            else if scriptScope != nil { scriptArgument = newValue }
             else if quicklinkScope != nil { quicklinkText = newValue }
             else if pluginScope != nil { pluginText = newValue }
             else if folderScope != nil { folderText = newValue }
@@ -1027,7 +1016,6 @@ final class LauncherModel {
             publish()
             return
         }
-        if let scope = scriptScope { updateScriptScope(scope); return }
         if let scope = quicklinkScope { updateQuicklinkScope(scope); return }
         if let scope = pluginScope { updatePluginScope(scope); return }
         if let folder = folderScope { searchFolder(folder); return }
@@ -1041,8 +1029,6 @@ final class LauncherModel {
         if filter == .menuItems { searchMenuItems(); return }
         if filter == .colorHistory { searchColorHistory(); return }
         if filter == .snippets { searchSnippets(); return }
-        if filter == .scriptSearch { searchScripts(); return }
-        if filter == .scriptHistory { searchScriptHistory(); return }
         if filter == .notepadSearch { searchNotes(); return }
         if filter == .quickLinks { searchQuicklinks(); return }
         if filter == .windowManagement { searchWindowManagement(); return }
@@ -1413,7 +1399,7 @@ final class LauncherModel {
                 generic[result.source, default: []].append(result)
             } else if rootSearch && !explicitAIQuery && isExactTrigger(result, query: trimmed) {
                 triggers.append(result)
-            } else if !isShowingDefaultExpandedResults && (kind == "search-command" || kind == "script" || kind == "plugin-command"
+            } else if !isShowingDefaultExpandedResults && (kind == "search-command" || kind == "plugin-command"
                         || (explicitAIQuery && kind == AICapabilitiesLauncherDomain.targetKind)) {
                 commands.append(result)
             } else if isPriorityMatch(result, query: trimmed) {
@@ -1465,7 +1451,7 @@ final class LauncherModel {
             closeActionsMenu()
         }
         if merged.isEmpty { closeActionsMenu() }
-        if filter != .all && filter != .windows && filter != .menuItems && filter != .snippets && filter != .scriptSearch { merged = Array(merged.prefix(filter.displayLimit)) }
+        if filter != .all && filter != .windows && filter != .menuItems && filter != .snippets { merged = Array(merged.prefix(filter.displayLimit)) }
         if results != merged { results = merged }
         selection = min(selection, max(0, results.count - 1))
         prefetchSiteIcons()
@@ -1550,7 +1536,7 @@ final class LauncherModel {
         case .executeSelection:
             if let pluginUI { pluginUI.invoke(0); return }
             if results.isEmpty, !hasStaleResults, !isSearching, activeForm == nil,
-               filter == .quickLinks || filter == .notepadSearch || filter == .scriptSearch || emptyCreationQuery != nil,
+               filter == .quickLinks || filter == .notepadSearch || emptyCreationQuery != nil,
                let action = primaryLauncherAction {
                 performLauncherAction(action)
                 return
@@ -1872,7 +1858,7 @@ final class LauncherModel {
                 }
                 return nil
             }
-        case .applications, .files, .contacts, .menuItems, .systemSettings, .plugins, .notepadSearch, .scriptSearch, .scriptHistory:
+        case .applications, .files, .contacts, .menuItems, .systemSettings, .plugins, .notepadSearch:
             return nil
         }
     }

@@ -35,13 +35,9 @@ extension ScriptCommandsRegression {
             ActionMenuMeasurement.record = nil
         }
         app.modelProfileCatalog = ModelProfileCatalog(profiles: [local], activeID: local.id)
-        let script = ScriptCommand(title: "提取网址信息", script: "echo OK")
-        try app.scriptStore.upsert(script)
-        app.preferences.scriptAliases[script.id.uuidString] = "urlp"
-        app.reloadScriptCommands()
         app.upsertSnippet(Snippet(name: "工作邮箱", content: "hello@example.com", keyword: ";mail"))
         app.preferences.quicklinks = [Quicklink(name: "项目文档", template: "https://example.com/docs", keyword: "docs")]
-        let tabs: [SettingsTab] = [.model, .scriptCommands, .snippets, .quicklinks, .quickActions]
+        let tabs: [SettingsTab] = [.model, .snippets, .quicklinks, .quickActions]
         var frames = [String: CGRect]()
         ActionMenuMeasurement.record = { frames[$0] = $1 }
         var comparisons = [[NSBitmapImageRep]]()
@@ -665,43 +661,6 @@ extension ScriptCommandsRegression {
         print("BLUR", viewport, spec.topMaxRadius, spec.bottomMaxRadius, "layers", layers.count)
     }
 
-    /// Compare the same glyphs and strokes in a fitting document. Restrict the
-    /// bottom sample to the trial button, to the left of the fixed action pills.
-    private static func checkFadeBand(_ image: NSBitmapImageRep, viewport: CGRect, offset: CGFloat,
-                                      reference: NSBitmapImageRep, origin: CGFloat, fade: ScrollEdgeFade, top: Bool) {
-        let left = Int(viewport.minX * 2)
-        let right = left + (top ? 600 : 152)
-        let extent = top ? fade.top : fade.bottom
-        let clear = top ? fade.blurSpec.topFadeEnd * 0.06 : fade.blurSpec.bottomFadeHeight * 0.16
-        var samples = [Double]()
-        for i in 0..<240 {
-            let y = top ? Int(viewport.minY * 2) + i : Int(viewport.maxY * 2) - 1 - i
-            let refY = y + Int((origin + offset - viewport.minY) * 2)
-            func contrast(_ bitmap: NSBitmapImageRep, _ row: Int, _ x: Int) -> Int {
-                let bytes = bitmap.bitmapData!.advanced(by: row * bitmap.bytesPerRow)
-                return abs(Int(bytes[x * 4]) - Int(bytes[(left - 4) * 4]))
-            }
-            var base = 0, actual = 0
-            for x in left..<right {
-                let ink = contrast(reference, refY, x)
-                if ink >= 10 {
-                    base += ink
-                    actual += contrast(image, y, x)
-                }
-            }
-            guard base > 50 else { continue }
-            let opacity = Double(actual) / Double(base)
-            let distance = (CGFloat(i) / 2 + 0.25 - clear) / max(1, extent - clear)
-            let expected = extent == 0 ? 1 : ScrollEdgeFadeCurve.opacity(at: distance, exponent: top ? 1.35 : 1.25)
-            precondition(abs(opacity - expected) < (extent == 0 ? 0.05 : 0.11),
-                         "Edge top=\(top) offset=\(offset) row=\(i): \(opacity) vs \(expected)")
-            samples.append(opacity)
-        }
-        precondition(samples.count >= 20 && samples.max()! > 0.94)
-        if extent > 0 { precondition(samples.min()! < 0.9, "No fade \(samples)") }
-        print("EDGE", top ? "top" : "bottom", offset, samples.count, samples.min()!, samples.max()!)
-    }
-
     private static func compositedSnapshot(_ window: NSWindow, includeChrome: Bool = false) throws -> NSBitmapImageRep {
         let image = try OffscreenWindowRenderer.capture(window)
         let width = image.pixelsWide, height = image.pixelsHigh
@@ -794,143 +753,6 @@ extension ScriptCommandsRegression {
         try save([scrolled], to: target.appending(path: "settings-scroll-top-bleed-no-bottom-fade-light-dark@2x.png"))
     }
 
-    private static func launcherSample(_ app: AppModel, scheme: ColorScheme) async throws -> NSBitmapImageRep {
-        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false, clipboardTextProvider: { "" })
-        let state = LauncherPresentationState()
-        state.isPresented = true
-        state.hasExpanded = true
-        model.isPresented = true
-        model.query = "scr"
-        try await Task.sleep(for: .milliseconds(250))
-        // Stable groups for the real Launcher result list without indexing the user's applications.
-        let commands = ["script-search", "script-history", "script-create", "screenshotArea", "screenshotFullScreen", "screenshotScroll"]
-        model.results = commands.map { key in
-            let command = AppModel.searchCommands.first { $0.0 == key }!
-            return SearchResult(source: .keyword, target: TargetRef(kind: "search-command", identifier: key),
-                                title: command.1, actions: [.open], score: 100)
-        }
-        let applications = [("截图", "Utilities/Screenshot"), ("屏幕共享", "Utilities/Screen Sharing"),
-                            ("脚本编辑器", "Utilities/Script Editor"), ("屏幕使用时间", "System Settings"),
-                            ("自动操作", "Automator"), ("快捷指令", "Shortcuts")]
-        model.results += applications.map { title, path in
-            let url = URL(filePath: "/System/Applications/\(path).app")
-            return SearchResult(source: .app, target: TargetRef(kind: "app", identifier: url.path),
-                                title: title, subtitle: url.deletingLastPathComponent().path, actions: [.open], score: 90)
-        }
-        model.selection = 4
-        let width = LauncherLayout.toolbarWidth, height = LauncherLayout.expandedHeight
-        let view = LauncherView(model: model, presentation: state)
-            .frame(width: width, height: height)
-            .background(SolidWindowPalette.settingsDialogBackground(scheme),
-                        in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius))
-        let window = mount(view, scheme, width: width + 32, height: height + 32)
-        defer { window.close() }
-        _ = try await snapshot(window)
-        let root = window.contentView!
-        let scroll = descendants(NSScrollView.self, in: root).first { $0.bounds.height == height }!
-        scroll.contentView.scroll(to: CGPoint(x: 0, y: 68))
-        scroll.reflectScrolledClipView(scroll.contentView)
-        _ = try await snapshot(window)
-        precondition(scroll.documentVisibleRect.minY == 68 && model.query == "scr")
-        checkBlur(scroll, in: root, expected: ScrollEdgeFade(offset: 68, viewport: height, total: scroll.documentView!.bounds.height,
-                                                            header: LauncherLayout.inputHeight, footer: LauncherLayout.actionBarHeight))
-        return try compositedSnapshot(window)
-    }
-
-    private static func checkScrollFade(_ app: AppModel, script: ScriptCommand, scheme: ColorScheme) async throws
-        -> [NSBitmapImageRep] {
-        precondition(ScrollEdgeFade(offset: 8, viewport: 120, total: 100) == ScrollEdgeFade())
-        precondition(ScrollEdgeFade(offset: -8, viewport: 120, total: 200).top == 0)
-        precondition(ScrollEdgeFade(offset: 79, viewport: 120, total: 200).bottom == 0)
-        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false, clipboardTextProvider: { "" })
-        let state = LauncherPresentationState()
-        state.isPresented = true
-        state.hasExpanded = true
-        model.isPresented = true
-        let form = ScriptForm(app: app, editing: script, direct: true)
-        form.draft.argumentPlaceholder = nil
-        model.activeForm = .script(form)
-        let width = LauncherLayout.toolbarWidth, height = LauncherLayout.expandedHeight
-        let extra: CGFloat = 144
-        state.maxShellHeight = height + extra
-        let view = LauncherView(model: model, presentation: state)
-            .frame(width: width)
-            .background(SolidWindowPalette.settingsDialogBackground(scheme),
-                        in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius))
-        let window = mount(view, scheme, width: width + 32, height: state.maxShellHeight + 32)
-        defer { window.close() }
-        let reference = try await snapshot(window)
-        let root = window.contentView!
-        let scroll = descendants(NSTextField.self, in: root).first(where: \.isEditable)!.enclosingScrollView!
-        let document = scroll.documentView!
-        let full = scroll.convert(scroll.bounds, to: root)
-        precondition(full.height > document.bounds.height && full.contains(frame("script-test", window)))
-        let overflow = document.bounds.height - height
-        precondition(overflow >= 40)
-        state.maxShellHeight = height
-        _ = try await snapshot(window)
-        // Return to the real top so the fading thumb is visible in both comparison frames.
-        scroll.contentView.scroll(to: CGPoint(x: 0, y: 8))
-        scroll.reflectScrolledClipView(scroll.contentView)
-        try await Task.sleep(for: .milliseconds(100))
-        scroll.contentView.scroll(to: .zero)
-        scroll.reflectScrolledClipView(scroll.contentView)
-        let normal = try await snapshot(window)
-        let viewport = scroll.convert(scroll.bounds, to: root)
-        let shell = root.bounds.insetBy(dx: 16, dy: 16 + extra / 2)
-        precondition(viewport == shell, "Viewport \(viewport) vs \(shell)")
-        let triggers = choices(window)
-        precondition(triggers.count == 2 && triggers.allSatisfy {
-            $0.minX == shell.midX + 12 && $0.maxX == shell.midX + 320 && $0.height == 32
-        }, "Choice edges \(triggers)")
-        let names = [L10n.text("解释器"), L10n.text("输出模式")]
-        for (title, trigger) in zip(names, triggers) {
-            let label = frame("launcher-editor-label-\(title)", window)
-            precondition(label.minX == trigger.minX && abs(trigger.minY - label.maxY - DSLauncherSizing.labelGap) <= 1)
-        }
-        let nameField = descendants(NSTextField.self, in: root).first { $0.stringValue == form.draft.title }!
-        let name = fieldEdges(nameField, in: root, image: normal)
-        precondition(triggers.allSatisfy { $0.minX == name.minX && $0.maxX == name.maxX })
-        print("SELECT", scheme, triggers, "name", name)
-        let title = frame("script-code-title", window)
-        let label = frame("launcher-editor-label-\(L10n.text("名称"))", window)
-        precondition(title.minY == label.minY, "\(title) vs \(label)")
-        let editor = form.editor!.enclosingScrollView!
-        let code = editor.convert(editor.bounds, to: root)
-        precondition(code.height == 328 && code.maxX < viewport.midX)
-        var result = [NSBitmapImageRep]()
-        let clear = try compositedSnapshot(window)
-        for offset in [0, floor(overflow / 2), overflow] {
-            scroll.contentView.scroll(to: CGPoint(x: 0, y: offset))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            let image = offset == 0 ? normal : try await snapshot(window)
-            let button = frames(window, id: "script-test").first!
-            let footer = shell.maxY - LauncherLayout.actionBarHeight
-            precondition(scroll.documentVisibleRect.minY == offset)
-            precondition(button.minY < viewport.maxY || offset < overflow)
-            precondition(editor.convert(editor.bounds, to: root) == code)
-            precondition(frame("launcher-app-menu-button", window).minX == shell.minX + 8)
-            precondition(frame("launcher-form-submit", window).maxX == shell.maxX - 8)
-            precondition(offset == overflow ? button.maxY < footer : button.maxY > footer)
-            let fade = ScrollEdgeFade(offset: offset, viewport: height, total: document.bounds.height,
-                                      header: LauncherLayout.secondaryHeaderHeight, footer: LauncherLayout.actionBarHeight)
-            precondition(fade.blurSpec.isTopActive == (offset > 0) && fade.blurSpec.isBottomActive == (offset < overflow))
-            checkBlur(scroll, in: root, expected: fade, split: true)
-            let details = CGRect(x: viewport.midX + 12, y: viewport.minY, width: 308, height: height)
-            for top in [true, false] {
-                checkFadeBand(image, viewport: details, offset: offset, reference: reference, origin: full.minY, fade: fade, top: top)
-            }
-            let crop = CGRect(x: 0, y: Int(extra), width: normal.pixelsWide, height: Int((height + 32) * 2))
-            let composite = try compositedSnapshot(window)
-            checkSticky(editor, in: root, fixed: code, viewport: viewport, offset: offset, image: composite, reference: clear)
-            let cropped = NSBitmapImageRep(cgImage: composite.cgImage!.cropping(to: crop)!)
-            cropped.size = CGSize(width: width + 32, height: height + 32)
-            result.append(cropped)
-        }
-        return result
-    }
-
-    /// Native 2x crops, including the real menu host and the material behind it.
     static func selectSamples(_ app: AppModel, target: URL) async throws {
         NSApp.finishLaunching()
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
@@ -969,9 +791,7 @@ extension ScriptCommandsRegression {
             state.isPresented = true
             state.hasExpanded = true
             model.isPresented = true
-            let script = ScriptCommand(title: "提取网址信息", script: "echo OK")
-            let form = ScriptForm(app: app, editing: script, direct: true)
-            model.activeForm = .script(form)
+            model.activeForm = .quicklink(QuicklinkForm())
             let view = LauncherView(model: model, presentation: state)
                 .frame(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
                 .background(SolidWindowPalette.settingsDialogBackground(scheme))
@@ -1000,7 +820,7 @@ extension ScriptCommandsRegression {
                 row.append(crop(try compositedSnapshot(launcher), left: left, top: max(0, y), h: height))
                 presenter.dismiss(animated: false)
             }
-            precondition(row.count == 3)
+            precondition(!fields.isEmpty && row.count == fields.count + 1)
             samples.append(row)
         }
         try save(samples, to: target.appending(path: "native-select-and-launcher-forms-1to1@2x.png"))
@@ -1014,199 +834,37 @@ extension ScriptCommandsRegression {
         precondition(Bundle.main.preferredLocalizations.first == language, "\(Bundle.main.preferredLocalizations)")
         let target = URL(filePath: env["ASKY_SCRIPT_IMAGES"]!)
         if language == "zh-Hans" { try await pathChecks(app, target: target) }
-        let script = ScriptCommand(title: "提取网址信息", script: """
-            from urllib.parse import urlsplit
-            import sys
-
-            url = urlsplit(sys.argv[1])
-            print("Host  ", url.hostname)
-            print("Path  ", url.path)
-            """, interpreter: .python, outputMode: .previewPanel, argumentPlaceholder: "输入网址")
-        try app.scriptStore.upsert(script)
-        app.preferences.scriptAliases[script.id.uuidString] = "urlp"
-        app.reloadScriptCommands()
         app.upsertSnippet(Snippet(name: "工作邮箱", content: "hello@example.com", keyword: ";mail", enabled: false))
         app.preferences.quicklinks = [Quicklink(name: "项目文档", template: "https://example.com/docs", keyword: "docs")]
-        var comparisons = [[NSBitmapImageRep]](), standard = [[NSBitmapImageRep]]()
-        var defaults: [NSBitmapImageRep] = [], forms: [NSBitmapImageRep] = [], dialogs: [NSBitmapImageRep] = []
-        var focused: [NSBitmapImageRep] = [], expandedMenus: [NSBitmapImageRep] = []
-        var pages = [[NSBitmapImageRep]](repeating: [], count: 6)
+        var dialogs: [NSBitmapImageRep] = []
+        var pages = [[NSBitmapImageRep]](repeating: [], count: 4)
         for scheme in [ColorScheme.light, .dark] {
             NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             app.preferences.appearance = scheme == .dark ? "dark" : "light"
             let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false, clipboardTextProvider: { "" })
-            let state = LauncherPresentationState()
-            state.isPresented = true
-            state.hasExpanded = true
-            model.isPresented = true
-            let form = ScriptForm(app: app, editing: script, direct: true)
-            form.draft.argumentPlaceholder = nil
-            form.draft.script = script.script.replacingOccurrences(of: "import sys", with: #"link = "https://example.com/docs""#)
-                .replacingOccurrences(of: "sys.argv[1]", with: "link")
-            model.activeForm = .script(form)
-            let view = LauncherView(model: model, presentation: state)
-                .frame(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
-                .background(SolidWindowPalette.settingsDialogBackground(scheme), in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius))
-            let launcher = mount(view, scheme, width: LauncherLayout.toolbarWidth + 32, height: LauncherLayout.expandedHeight + 32)
             let dialog = mount(VStack(spacing: 12) {
                 SettingsSubpageHeader(title: L10n.text("模型"), onBack: {}).frame(height: SettingsMetrics.headerHeight)
                 ModelProfileEditorDialog(app: app, initialProfileID: nil, onSaved: { _ in }, close: {})
             }, scheme, width: 584, height: 530)
-            defer { launcher.close(); dialog.close() }
-            let initial = try await snapshot(launcher)
-            let scriptX = choices(launcher).map(\.minX)
-            precondition(scriptX.count == 2 && scriptX[0] == scriptX[1])
+            defer { dialog.close() }
+            _ = try await snapshot(dialog)
             let dialogX = choices(dialog, edge: \.maxX).map(\.maxX)
             let resize = try await checkResize(scheme)
-            print("GEOMETRY", language, scheme, scriptX, dialogX, resize, L10n.text("解释器"), L10n.text("输出模式"))
-            let samples = try await checkScrollFade(app, script: form.draft, scheme: scheme)
+            print("GEOMETRY", language, scheme, dialogX, resize)
             try await checkOtherColumns(model, scheme: scheme)
             if language == "zh-Hans" {
                 try await checkNativeFade(scheme)
                 try await checkSharedEdges(app, scheme: scheme)
-                standard.append(samples)
-                defaults.append(initial)
-                let root = launcher.contentView!
-                let fields = descendants(NSTextField.self, in: root).filter(\.isEditable)
-                precondition(fields.count == 4 && fields.allSatisfy { $0.convert($0.bounds, to: root).minX > root.bounds.midX })
-                let scroll = fields.first!.enclosingScrollView!
-                let viewport = scroll.convert(scroll.bounds, to: root)
-                precondition(scroll.documentVisibleRect.minY == 0)
-                let editor = form.editor!.enclosingScrollView!
-                precondition(abs(editor.convert(editor.bounds, to: root).maxY - viewport.maxY + 64) <= 1)
-                precondition(launcher.makeFirstResponder(form.editor))
-                for code: UInt16 in [48, 48, 49] {
-                    let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                        windowNumber: launcher.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
-                        isARepeat: false, keyCode: code)!
-                    precondition(FormKeyLoop.handle(key, in: launcher))
-                    let image = try await snapshot(launcher)
-                    if code == 48 && form.focus == .interpreter {
-                        precondition(launcher.firstResponder is SettingsChoiceAnchorView && choices(launcher).map(\.minX) == scriptX)
-                        focused.append(image)
-                    }
-                }
-                precondition(SettingsChoicePresenter.shared.activeOverlay?.model.isExpanded == true)
-                expandedMenus.append(try await snapshot(launcher))
-                SettingsChoicePresenter.shared.dismiss(animated: false)
-                precondition(frames(launcher, id: "script-choose-directory").first?.height == 28)
-                precondition(launcher.makeFirstResponder(form.editor))
                 try await checkDialogKeys(app)
             }
-            form.draft.script = "#!/bin/sh\necho OK"
-            _ = try await snapshot(launcher)
-            precondition(descendants(SettingsChoiceAnchorView.self, in: launcher.contentView!).count == 1)
-            form.draft = script
-            _ = try await snapshot(launcher)
-            precondition(choices(launcher).map(\.minX) == scriptX)
-            guard language == "zh-Hans" else { continue }
-            let root = launcher.contentView!
-            func field(_ prompt: String) -> NSTextField? {
-                descendants(NSTextField.self, in: root).first {
-                    $0.isEditable && ($0.placeholderAttributedString?.string ?? $0.placeholderString) == prompt
-                }
-            }
-            let directory = field("~")!
-            let argument = field(L10n.text("可选，仅在试跑时传入"))!
-            let scroll = directory.enclosingScrollView!
-            let viewport = scroll.convert(scroll.bounds, to: root)
-            let editor = form.editor!.enclosingScrollView!
-            let code = editor.convert(editor.bounds, to: root)
-            let title = frame("script-code-title", launcher)
-            precondition(viewport.width == LauncherLayout.toolbarWidth && argument.enclosingScrollView === scroll)
-            precondition(title.maxX < viewport.midX && code.minY > title.maxY && code.maxX < viewport.midX)
-            precondition(code.height == 328 && code.maxY == viewport.maxY - 64 && code.minY == viewport.minY + 88, "\(code) \(viewport)")
-            let inputs = descendants(NSTextField.self, in: root).filter(\.isEditable)
-            precondition(inputs.count == 5 && inputs.allSatisfy { $0.enclosingScrollView === scroll })
-            let top = try await snapshot(launcher)
-            var edges = inputs.filter { $0 !== argument && $0 !== directory }.map { fieldEdges($0, in: root, image: top) }
-            let document = scroll.documentView!
-            // The optional argument adds enough travel for both text fields to cross the chrome together.
-            let middleOffset = document.bounds.height - viewport.height - LauncherLayout.rowHeight
-            precondition(middleOffset > 20)
-            scroll.contentView.scroll(to: CGPoint(x: 0, y: middleOffset))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            _ = try await snapshot(launcher)
-            precondition(scroll.documentVisibleRect.minY == middleOffset)
-            checkBlur(scroll, in: root, expected: ScrollEdgeFade(
-                offset: middleOffset, viewport: viewport.height, total: document.bounds.height,
-                header: LauncherLayout.secondaryHeaderHeight, footer: LauncherLayout.actionBarHeight), split: true)
-            let nameField = inputs.first { $0.stringValue == form.draft.title }!
-            precondition(nameField.convert(nameField.bounds, to: root).midY < viewport.minY + LauncherLayout.secondaryHeaderHeight)
-            precondition(frame("script-test", launcher).midY > viewport.maxY - LauncherLayout.actionBarHeight)
-            let middle = try compositedSnapshot(launcher)
-            comparisons.append([try await launcherSample(app, scheme: scheme), middle])
-            document.scrollToVisible(CGRect(x: 0, y: document.bounds.maxY - 1, width: 1, height: 1))
-            try await Task.sleep(for: ScrollIndicatorStyle.fadeDelay)
-            let bottom = try await snapshot(launcher)
-            edges += [directory, argument].map { fieldEdges($0, in: root, image: bottom) }
-            let folder = frame("script-choose-directory", launcher)
-            precondition(folder.size == CGSize(width: 44, height: 28) && folder.maxX == edges[0].maxX - 8)
-            let divider = Int((folder.minX - 9) * 2)
-            let row = Int(folder.midY * 2)
-            func pixel(_ x: Int, _ y: Int) -> Int { Int(bottom.bitmapData![y * bottom.bytesPerRow + x * 4]) }
-            let dividerRows = (row - 23..<row + 23).filter { y in
-                abs(pixel(divider, y) - pixel(divider - 2, y)) > 4 && abs(pixel(divider + 1, y) - pixel(divider + 3, y)) > 4
-            }
-            precondition(dividerRows.count == 36, "Expected 1 × 18 pt directory separator: \(dividerRows)")
-            print("DIRECTORY", scheme, folder, "divider", CGFloat(divider) / 2, dividerRows.count / 2)
-            let dir = directory.convert(directory.bounds, to: root)
-            let arg = argument.convert(argument.bounds, to: root)
-            let test = frame("script-test", launcher)
-            precondition(arg.minX == dir.minX && arg.minY > dir.maxY && viewport.contains(arg))
-            precondition(viewport.contains(test) && test.minY > arg.maxY && test.height == 32, "\(test) \(viewport) \(arg)")
-            let cancel = frame("launcher-form-cancel", launcher)
-            let submit = frame("launcher-form-submit", launcher)
-            let menu = frame("launcher-app-menu-button", launcher)
-            let shell = root.bounds.insetBy(dx: (root.bounds.width - LauncherLayout.toolbarWidth) / 2, dy: 0)
-            precondition(menu.minX - shell.minX == GlassWindowLayout.edgeInset &&
-                         shell.maxX - submit.maxX == GlassWindowLayout.edgeInset, "Menu \(menu) save \(submit)")
-            precondition(edges.allSatisfy { abs(test.minX - $0.minX) <= 1 && $0.maxX == shell.midX + 320 },
-                         "Fields \(edges) button \(test) save \(submit)")
-            precondition(test.width < edges[0].width / 2)
-            try await checkHover("trial", test, in: launcher)
-            precondition(cancel.minY > test.maxY && submit.minX > cancel.maxX && abs(submit.midY - cancel.midY) <= 1)
-            let footer = frames(launcher, role: .button).filter { $0.midX >= cancel.minX && abs($0.midY - cancel.midY) < 2 }
-            precondition(footer.count == 2, "Unexpected footer \(footer)")
-            form.argument = "https://example.com/docs"
-            _ = element("script-test", in: root)!.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
-            for _ in 0..<100 where form.testing { try await Task.sleep(for: .milliseconds(50)) }
-            precondition(form.output?.contains("example.com") == true && !form.failed)
-            let visible = try await snapshot(launcher)
-            forms.append(visible)
-            try await Task.sleep(for: ScrollIndicatorStyle.fadeDelay)
-            let idle = try await snapshot(launcher)
-            checkIndicator(scroll, in: launcher, fields: edges, visible: visible, idle: idle)
-            let result = frame("script-test-output", launcher)
-            let moved = frame("script-test", launcher)
-            precondition(result.maxY <= viewport.maxY - LauncherLayout.actionBarHeight && result.minY > moved.maxY && moved.minY < test.minY, "\(result) \(moved) \(viewport)")
-            precondition(editor.convert(editor.bounds, to: root) == code)
-            print("SCRIPT", scheme, "code", code, "directory", dir, "argument", arg,
-                  "button", test, "after", moved, "output", result, "submit", submit)
             dialogs.append(try await snapshot(dialog))
-            try await checkHover("cancel-control", cancel, in: launcher, positive: true)
-            try await checkHover("form", frame("launcher-back", launcher), in: launcher)
             try await checkHover("settings", frame("settings-subpage-back", dialog), in: dialog, positive: true)
-            model.activeForm = nil
-            model.setFilter(.scriptSearch, query: "")
-            _ = try await snapshot(launcher)
-            try await checkHover("browser", frame("launcher-back", launcher), in: launcher)
-            for (index, tab) in [SettingsTab.scriptCommands, .snippets, .quicklinks].enumerated() {
+            for (index, tab) in [SettingsTab.snippets, .quicklinks].enumerated() {
                 app.settingsRouter.selectTab(tab)
                 let page = mount(SettingsView(app: app).environment(\.previewRecordActions, true),
-                                 scheme, width: 608, height: [850, 1180, 820][index])
+                                 scheme, width: 608, height: [1180, 820][index])
                 defer { page.close() }
                 _ = try await snapshot(page)
-                if tab == .scriptCommands {
-                    precondition(frames(page, id: "script-history").isEmpty)
-                    let buttons = frames(page, role: .button, id: "script-import")
-                    guard let button = buttons.first, buttons.allSatisfy({ $0 == button }),
-                          button.height == DSSizing.cellSingleHeight,
-                          button.minX == SettingsMetrics.contentHorizontalPadding,
-                          page.contentView!.bounds.width - button.maxX == SettingsMetrics.contentHorizontalPadding
-                    else { fatalError("Invalid full-width import action \(buttons)") }
-                    try await checkHover("settings-script-import", button, in: page)
-                }
                 let root = page.contentView!
                 let fields = descendants(NSTextField.self, in: root).filter(\.isEditable)
                 let boxes = frames(page, role: .checkBox)
@@ -1214,8 +872,8 @@ extension ScriptCommandsRegression {
                     guard let input = fields.first(where: { $0.stringValue == keyword }) else { fatalError("Missing \(keyword)") }
                     return input.convert(input.bounds, to: root)
                 }
-                let item = field(["urlp", ";mail", "docs"][index])
-                for keyword in [["scr", "scrc", "scrh"], ["sn", "snc", "snm"], ["ql", "qlc"]][index] {
+                let item = field([";mail", "docs"][index])
+                for keyword in [["sn", "snc", "snm"], ["ql", "qlc"]][index] {
                     let command = field(keyword)
                     precondition(boxes.contains { abs($0.midY - command.midY) < 2 && $0.minX > command.maxX }, "\(keyword) \(boxes)")
                 }
@@ -1246,314 +904,13 @@ extension ScriptCommandsRegression {
                 SettingsMoreMenuPresenter.shared.dismiss(animated: false)
             }
         }
-        if !forms.isEmpty {
-            try save(comparisons, to: target.appending(path: "script-form-vs-launcher-progressive-blur-light-dark@2x.png"))
-            try save(standard.flatMap { [[$0[0]], [$0[2]]] },
-                     to: target.appending(path: "script-form-sticky-scroll-states-light-dark@2x.png"))
-            try save(standard, to: target.appending(path: "script-form-scroll-fade-top-mid-bottom-light-dark@2x.png"))
-            try save(standard, to: target.appending(path: "script-form-scroll-fade-standard-light-dark@2x.png"))
-            precondition(focused.count == 2 && expandedMenus.count == 2)
-            try save([focused, expandedMenus], to: target.appending(path: "script-form-unified-select-focus-and-folder@2x.png"))
-            try save([forms], to: target.appending(path: "script-form-hug-btn-and-scrollbar-light-dark@2x.png"))
-            try save([defaults, forms], to: target.appending(path: "script-form-right-bottom-testrun-light-dark@2x.png"))
+        if !dialogs.isEmpty {
             try save(pages, to: target.appending(path: "self-created-lists-right-menu-light-dark@2x.png"))
             try save([dialogs], to: target.appending(path: "settings-dialogs-aligned-labels-light-dark@2x.png"))
         }
         precondition(app.keychain.isIsolated && Keychain.systemOperationCount == 0)
         print("PASS form polish", language, "isolated system Keychain operations", Keychain.systemOperationCount)
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
-    }
-}
-
-extension ScriptCommandsRegression {
-    static func historyChecks(_ app: AppModel) async throws {
-        let history = app.store.scriptRunHistory
-        try await history.clear()
-        let saved = app.scriptCommands
-        let success = ScriptCommand(title: "解析项目路径", script: #"printf 'Project: %s\nRun: %s\n' "$1" "$$""#,
-                                    outputMode: .previewPanel, argumentPlaceholder: "项目")
-        let failure = ScriptCommand(title: "检查构建结果", script: "echo boom >&2; exit 2")
-        let slow = ScriptCommand(title: "读取时间戳", script: "sleep 0.3; date +%s%N")
-        try app.scriptStore.replaceAll([success, failure, slow])
-        app.reloadScriptCommands()
-        let argument = "https://example.com/Asky/Sources/Launcher/ScriptRunHistoryBrowser.swift?mode=preview"
-        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false, clipboardTextProvider: { "" })
-        model.isPresented = true
-        var output: ScriptPresentation?
-        app.onScriptOutput = { output = $0 }
-        defer { app.onScriptOutput = nil }
-        func event(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
-            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
-                             context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
-        }
-        func press(_ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
-            let key = event(code, flags)
-            precondition(model.activeForm?.handle(key, model: model) ?? model.handleActionKey(key))
-        }
-        func wait(_ condition: () -> Bool, line: Int = #line) async throws {
-            for _ in 0..<250 {
-                if condition() { return }
-                try await Task.sleep(for: .milliseconds(20))
-            }
-            fatalError("Missing history update at \(line)")
-        }
-        for item in [success, failure, slow] {
-            output = nil
-            if item == success {
-                model.query = item.title
-                guard let index = model.results.firstIndex(where: { $0.title == item.title }) else { fatalError("Root script") }
-                model.selection = index
-                press(36)
-                model.inputText = argument
-            } else { model.setFilter(.scriptSearch, query: item.title) }
-            press(36)
-            press(36)
-            let key = ScriptInvocation(id: item.id, argument: item == success ? argument : nil)
-            guard let activity = app.desktopScripts[key] else { fatalError("Missing desktop run") }
-            precondition(activity.running && !activity.isSlow && !model.scriptActivity.running)
-            var appeared = false
-            try await wait {
-                appeared = appeared || activity.isSlow
-                return output != nil
-            }
-            precondition(appeared == (item == slow))
-            if item == success { model.leaveCommand() }
-        }
-        let records = try await ScriptRunHistoryStore(root: app.store.root).records()
-        precondition(records.map(\.scriptID) == [slow.id, failure.id, success.id])
-        precondition(records[0].durationMs >= 300 && records[2].durationMs < 180)
-        precondition(records[1].exitCode == 2 && records[1].output == "boom\n")
-        precondition(records[2].argument == argument && records[2].output.contains(argument))
-        for record in records {
-            let row = ScriptRunHistoryBrowser.Row(record: record)
-            precondition(row.listTitle == record.scriptTitle && row.listSubtitle == nil)
-        }
-        let backup = try ConfigurationBackupCodec.encode(ConfigurationBackupService.makeBackup(from: app))
-        precondition(!String(decoding: backup, as: UTF8.self).contains(records[2].id.uuidString))
-        print("RUN ms", records.map(\.durationMs), "exit", records.map(\.exitCode))
-        let target = URL(filePath: ProcessInfo.processInfo.environment["ASKY_SCRIPT_IMAGES"] ?? "build")
-        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-        let state = LauncherPresentationState()
-        state.isPresented = true
-        state.hasExpanded = true
-        let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally() }
-        var successes: [NSBitmapImageRep] = [], failures: [NSBitmapImageRep] = [], panels: [NSBitmapImageRep] = []
-        for scheme in [ColorScheme.light, .dark] {
-            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-            app.preferences.appearance = scheme == .dark ? "dark" : "light"
-            model.setFilter(.all, query: "scrh")
-            guard let entry = model.results.first(where: { $0.target.identifier == "script-history" }) else { fatalError("scrh") }
-            precondition(checkCopy(model, row: entry) == .command(.init(.command, "script-history")))
-            model.execute(entry, action: .open)
-            precondition(model.filter == .scriptHistory)
-            let launcher = mount(LauncherView(model: model, presentation: state), scheme,
-                                 width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
-            defer { launcher.close() }
-            try await wait { model.scriptHistoryRows == records }
-            for term in ["boom", failure.title] {
-                model.inputText = term
-                precondition(model.scriptHistoryRows == [records[1]])
-            }
-            model.inputText = argument
-            precondition(model.scriptHistoryRows == [records[2]])
-            model.inputText = "unmatched"
-            precondition(model.results.isEmpty)
-            model.inputText = ""
-            model.selection = 2
-            successes.append(try await snapshot(launcher))
-            checkInformationStripes(successes.last!, scheme: scheme)
-            try await checkHover("script-history", frame("launcher-back", launcher), in: launcher)
-            model.selection = 1
-            precondition(model.selectedRun?.logText == "boom\n" && model.selectedRun?.statusText == "退出码 2")
-            precondition(model.scriptRunOperations.allSatisfy { !$0.action().isNegative })
-            failures.append(try await snapshot(launcher))
-            checkInformationStripes(failures.last!, scheme: scheme)
-            let chrome = PreviewChromeState(origin: .launcher)
-            chrome.configureScript(title: success.title, text: records[2].output, record: records[2], app: app)
-            let view = PreviewWindowChrome(title: success.title, chromeState: chrome, perform: { action in
-                precondition(action == .previewCopy)
-                board.clearContents()
-                if board.setString(chrome.customCopyText!, forType: .string) { chrome.didCopy() }
-            }, close: {}) { ScriptPreviewOutput(state: chrome) }
-            let panel = mount(view, scheme, width: LauncherLayout.toolbarWidth, height: 300)
-            defer { panel.close() }
-            panels.append(try await snapshot(panel))
-            let rerun = frame("script-preview-rerun", panel)
-            let copy = frame("script-preview-copy", panel)
-            let close = frame("content-preview-close", panel)
-            precondition(rerun.maxX < copy.minX && copy.maxX < close.minX)
-            precondition(rerun.midY == copy.midY && copy.midY == close.midY)
-            precondition(close.maxX == panel.contentView!.bounds.maxX - GlassWindowLayout.contentInset)
-            print("PREVIEW", scheme, rerun, copy, close)
-            for id in ["script-preview-rerun", "script-preview-copy"] {
-                try await checkHover(id, frame(id, panel), in: panel)
-            }
-            if scheme == .dark {
-                let key = event(15, .command)
-                for _ in 0..<2 {
-                    precondition(chrome.handleShortcut(key, preview: chrome.shortcut(.launcherPreview), firstResponder: nil,
-                                                       perform: { _ in preconditionFailure() }, close: { preconditionFailure() }))
-                }
-                try await wait { model.scriptHistoryRows.count == 4 && chrome.customCopyText != records[2].output }
-                let text = chrome.customCopyText!
-                precondition(text.contains(argument) && model.scriptHistoryRows[0].output == text)
-                try await wait { descendants(NSTextView.self, in: panel.contentView!).contains { $0.string == text } }
-                _ = element("script-preview-copy", in: panel.contentView!)!.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
-                try await wait { chrome.copiedFeedback }
-                precondition(board.string(forType: .string) == text && chrome.toast?.message == L10n.text("复制成功"))
-                chrome.configure(title: "Preview", text: "Ordinary")
-                precondition(chrome.scriptActivity == nil)
-                model.selection = 3
-                for (index, key) in [event(36), event(15, .command)].enumerated() {
-                    precondition(model.handleActionKey(key))
-                    try await wait { model.scriptHistoryRows.count == index + 5 && !model.scriptActivity.running }
-                    precondition(model.selection == 0 && model.selectedRun?.argument == argument && model.selectedRun?.succeeded == true)
-                }
-                press(14, .command)
-                guard case .script(let form) = model.activeForm, !form.direct, form.original == success else { fatalError("Edit") }
-                press(53)
-                precondition(model.activeForm == nil && model.filter == .scriptHistory)
-                model.selection = 5
-                let selectedID = model.selectedRun?.id
-                press(14, .command)
-                guard case .script(let editor) = model.activeForm else { fatalError("Reopen") }
-                editor.draft.script = #"printf 'Edited: %s' "$1""#
-                press(36, .command)
-                precondition(model.activeForm == nil && model.selectedRun?.id == selectedID)
-                press(36)
-                try await wait { model.scriptHistoryRows.count == 7 && !model.scriptActivity.running }
-                precondition(model.selectedRun?.output == "Edited: " + argument)
-                press(51, .control)
-                try await wait { model.scriptHistoryRows.count == 6 }
-                try app.scriptStore.delete(id: success.id)
-                app.reloadScriptCommands()
-                precondition(model.primaryLauncherAction == nil && model.selectedRun?.scriptTitle == success.title)
-                model.performScriptRunOperation(.clear)
-                try await wait { model.results.isEmpty }
-            }
-        }
-        model.setFilter(.scriptSearch, query: failure.title)
-        press(4, .command)
-        precondition(model.filter == .scriptHistory)
-        model.navigateBack()
-        precondition(model.filter == .scriptSearch && model.inputText == failure.title)
-        var hidden = false
-        model.onHide = { hidden = true }
-        model.enterLauncherFilter(.scriptHistory, directly: true)
-        model.leaveCommand()
-        precondition(!hidden && !model.hasScope && model.inputText.isEmpty)
-        try save([successes, failures], to: target.appending(path: "launcher-script-history-browser-light-dark@2x.png"))
-        try save([panels], to: target.appending(path: "script-output-panel-rerun-light-dark@2x.png"))
-        try app.scriptStore.replaceAll(saved)
-        app.reloadScriptCommands()
-        print("PASS script history, live updates, preview rerun, private clipboard, deletion, navigation")
-    }
-}
-
-extension ScriptCommandsRegression {
-    /// Exercise the real HUD button and browser without ordering a window or changing the active app.
-    static func linkedHistoryChecks(_ app: AppModel, target: URL) async throws {
-        let history = app.store.scriptRunHistory
-        let hud = WindowRoomHUD.shared
-        let panel = hud.toastWindow
-        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false,
-                                  clipboardTextProvider: { "" })
-        let state = LauncherPresentationState()
-        let argument = "release/Asky"
-        var opened: UUID?
-        app.onOpenScriptHistory = { id in
-            guard let id else { preconditionFailure() }
-            precondition(hud.current == nil && panel.ignoresMouseEvents && panel.contentView == nil)
-            opened = id
-            model.openScriptRunHistory(selecting: id)
-            model.isPresented = true
-            state.hasExpanded = true
-            state.isPresented = true
-        }
-        defer { app.onOpenScriptHistory = nil }
-        func wait(_ ready: () -> Bool, line: Int = #line) async throws {
-            for _ in 0..<250 {
-                if ready() { return }
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            fatalError("Missing linked run at \(line), rows=\(model.scriptHistoryRows.count), selection=\(model.selection), "
-                       + "target=\(String(describing: opened)), actual=\(String(describing: model.selectedRun?.id))")
-        }
-        var captures: [[NSBitmapImageRep]] = []
-        for scheme in [ColorScheme.light, .dark] {
-            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-            app.preferences.appearance = scheme == .dark ? "dark" : "light"
-            let launcher = mount(LauncherView(model: model, presentation: state), scheme,
-                                 width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
-            defer { launcher.close() }
-            for mode in ScriptCommand.OutputMode.allCases {
-                let launchFailure = mode == .clipboard || mode == .silent
-                let cleared = mode == .silent
-                try await history.clear()
-                let script = ScriptCommand(title: "每日构建检查", script: "sleep 0.38; echo trace; echo 连接超时 >&2; exit 2",
-                    interpreter: .sh, outputMode: mode, argumentPlaceholder: "分支",
-                    workingDirectory: launchFailure ? app.store.root.appending(path: "absent").path : nil)
-                try app.scriptStore.replaceAll([script])
-                app.reloadScriptCommands()
-                if mode == .silentToast {
-                    state.isPresented = false
-                    model.isPresented = false
-                } else {
-                    model.enterLauncherFilter(.scriptHistory, directly: true, query: "unmatched")
-                }
-                opened = nil
-                precondition(app.runScript(script, argument: argument))
-                try await wait { app.desktopScripts.isEmpty }
-                let record = try await history.records()[0]
-                precondition(record.argument == argument && record.scriptID == script.id)
-                if launchFailure {
-                    precondition(record.errorMessage != nil && record.exitCode == -1 && hud.current?.message == record.errorMessage)
-                } else {
-                    precondition(record.exitCode == 2 && record.output == "trace\n连接超时\n")
-                    precondition(hud.current?.message == L10n.format("脚本退出码 %d", 2) + ": 连接超时")
-                }
-                precondition(hud.current?.kind == .error && hud.current?.actionTitle == "查看详情")
-                precondition(panel.ignoresMouseEvents && !panel.isKeyWindow && !panel.isVisible && !NSApp.isActive)
-                func appendNewer(_ number: Int) async throws {
-                    let other = ScriptCommand(title: "同步项目 \(number)", script: "true")
-                    try await history.append(ScriptRunRecord(command: other, argument: nil, exitCode: 0,
-                        errorMessage: nil, durationMs: 8, startedAt: Date(), output: "done"))
-                }
-                if cleared { try await history.clear() }
-                else { for n in 1...16 { try await appendNewer(n) } }
-                let button = ToastActionRegression.check(panel.contentView!, title: "查看详情",
-                    context: "Script history \(mode) \(scheme)", desktop: true)
-                hud.updateActionPointer(at: CGPoint(x: button.minX + 2, y: button.midY))
-                precondition(!panel.ignoresMouseEvents)
-                try await click("settings-toast-action", in: panel.contentView!)
-                launcher.contentView!.layoutSubtreeIfNeeded()
-                precondition(opened == record.id && model.isPresented && state.isPresented && state.hasExpanded)
-                precondition(model.filter == .scriptHistory && model.inputText.isEmpty && model.activeForm == nil)
-                if cleared {
-                    precondition(model.selectedRun == nil && model.selection == 0 && model.scriptHistoryRows.isEmpty)
-                    continue
-                }
-                func visibleRow() async throws -> CGRect {
-                    try await Task.sleep(for: .milliseconds(220))
-                    launcher.contentView!.layoutSubtreeIfNeeded()
-                    let row = frame("plugin-list-" + record.id.uuidString, launcher)
-                    precondition(row.minY >= LauncherLayout.inputHeight &&
-                                 row.maxY <= LauncherLayout.expandedHeight - LauncherLayout.actionBarHeight)
-                    return row
-                }
-                try await wait { model.selectedRun == record && model.selection == 16 }
-                _ = try await visibleRow()
-                try await appendNewer(17)
-                try await wait { model.selection == 17 && model.selectedRun == record }
-                precondition(model.selectedRun?.logText == (record.errorMessage ?? record.output))
-                precondition(model.selectedActionResult?.target.identifier == record.id.uuidString)
-                let row = try await visibleRow()
-                print("HUD → scrh", mode, "id", record.id, "selection", model.selection, "visible", row, "exit", record.exitCode)
-                if mode == .previewPanel { captures.append([try compositedSnapshot(launcher)]) }
-            }
-        }
-        try save(captures, to: target.appending(path: "script-error-selected-history-light-dark@2x.png"))
     }
 }
 

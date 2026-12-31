@@ -140,6 +140,7 @@ final class AppModel {
     }
 
     static func commandDestination(_ id: String) -> SettingsDestination {
+        if AskyCommandLink.retiredScriptCommandIDs.contains(id) { return .tab(.general) }
         if Self.quicklinkCommandIDs.contains(id) {
             return .commands(tab: .quicklinks, editCommandID: id)
         }
@@ -159,8 +160,6 @@ final class AppModel {
             return .tab(.calculator, highlightID: "command-\(id)")
         case "contacts", "contacts-create", "contacts-manage":
             return .tab(.contacts, highlightID: "command-\(id)")
-        case "script-search", "script-history", Self.scriptCreate.0:
-            return .tab(.scriptCommands, highlightID: "command-\(id)")
         case "snippets", "snippet-create", "snippet-manage":
             return .extensionModule(.snippets, highlightID: "command-\(id)")
         case "notepad", "notepad-create", "notepad-search":
@@ -186,10 +185,10 @@ final class AppModel {
     }
 
     func isStandaloneSearchCommand(_ id: String) -> Bool {
-        if Self.quicklinkCommandIDs.contains(id) || BuiltInSearchFeature.owner(of: id) != nil { return false }
+        if AskyCommandLink.retiredScriptCommandIDs.contains(id) || Self.quicklinkCommandIDs.contains(id) || BuiltInSearchFeature.owner(of: id) != nil { return false }
         switch id {
         case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "notepad", "notepad-create", "notepad-search", "windowManagement", "systemActions", "systemSettings", "plugins",
-             "applications", "shortcuts", "contacts", "contacts-create", "contacts-manage", "script-search", "script-history", Self.scriptCreate.0:
+             "applications", "shortcuts", "contacts", "contacts-create", "contacts-manage":
             return false
         case "windows": return false
         default:
@@ -246,7 +245,6 @@ final class AppModel {
 
     // Standalone regression harnesses inject fake registrations without starting AppDelegate.
     #if DEBUG
-    @ObservationIgnored var onScriptOutput: ((ScriptPresentation) -> Void)?
     @ObservationIgnored var onHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onClipboardHotKeyChange: ((UInt32, UInt32) -> Bool)?
@@ -259,7 +257,6 @@ final class AppModel {
     @ObservationIgnored var onApplicationHotKeysSync: (() -> Void)?
     @ObservationIgnored var onLocalShortcutChange: (() -> Void)?
     #endif
-    @ObservationIgnored var onOpenScriptHistory: ((UUID?) -> Void)?
     @ObservationIgnored var onOpenLauncherForm: ((LauncherForm) -> Void)?
     @ObservationIgnored var onLauncherPopToRootBehaviorChange: (() -> Void)?
     @ObservationIgnored let quickActionRunner = QuickActionRunner()
@@ -417,7 +414,6 @@ final class AppModel {
                 || preferences.terminalHotKey != oldValue.terminalHotKey
                 || preferences.systemActionHotKeys != oldValue.systemActionHotKeys
                 || preferences.disabledSystemActions != oldValue.disabledSystemActions
-                || preferences.scriptHotKeys != oldValue.scriptHotKeys
                 || preferences.quicklinkHotKeys != oldValue.quicklinkHotKeys
                 || preferences.quicklinks != oldValue.quicklinks
                 || preferences.disabledRecords != oldValue.disabledRecords
@@ -873,10 +869,8 @@ final class AppModel {
     }
 
     var clipboardStore: ClipboardStore { ClipboardStore(store, retention: settings.clipboardRetention) }
-    @ObservationIgnored var desktopScripts: [ScriptInvocation: ScriptActivity] = [:]
-    @ObservationIgnored var scriptResultCopier: @MainActor (String) -> Bool = ToolService.copyPluginText
     var scriptStore: ScriptCommandStore { ScriptCommandStore(store) }
-    private var savedScripts: [ScriptCommand] = [] { didSet { syncHotKeys() } }
+    private var savedScripts: [ScriptCommand] = []
     var scriptCommands: [ScriptCommand] {
         let disabled = preferences.disabledRecords
         guard !disabled.isEmpty else { return savedScripts }
@@ -957,8 +951,6 @@ final class AppModel {
         NotepadCommand.create.entry,
     ]
 
-    nonisolated static let scriptCreate = ("script-create", "新建快捷脚本", "scrc")
-    nonisolated static let scriptCommandIDs = [LauncherFilter.scriptSearch.rawValue, scriptCreate.0, LauncherFilter.scriptHistory.rawValue]
     nonisolated static let quicklinkCreate = ("quicklink-create", "创建快速链接", "qlc")
     nonisolated static let quicklinkCommandIDs = ["quickLinks", quicklinkCreate.0]
     nonisolated static let quicklinkCreateAliases = ["新建快速链接", "Create Quicklink", "New Quicklink", "quicklinks"]
@@ -968,7 +960,6 @@ final class AppModel {
         case "link": ["links", "open link", "search links", "搜索链接", L10n.text("搜索链接")]
         case "quickLinks": ["quicklink", "quicklinks", "search quicklinks", "快速链接", "搜索指令", L10n.text("搜索指令")]
         case quicklinkCreate.0: quicklinkCreateAliases
-        case scriptCreate.0: ["新建脚本", "Create Script Command", "New Script Command"]
         default: []
         }
     }
@@ -978,7 +969,7 @@ final class AppModel {
         ("clipboard", "剪贴板历史", "cb"),
         NotepadCommand.open.entry,
     ] + standaloneCommands
-        + LauncherFilter.commands + [quicklinkCreate, scriptCreate, SnippetCommand.create.entry, SnippetCommand.manage.entry,
+        + LauncherFilter.commands + [quicklinkCreate, SnippetCommand.create.entry, SnippetCommand.manage.entry,
                                      ContactsCommand.create.entry, ContactsCommand.manage.entry]
         + CalendarCommand.allCases.map(\.entry)
 
@@ -1004,6 +995,7 @@ final class AppModel {
     }
 
     func isCommandAvailable(_ id: String) -> Bool {
+        if AskyCommandLink.retiredScriptCommandIDs.contains(id) { return false }
         if CalendarCommand(rawValue: id) != nil { return calendarEnabled }
         if let feature = BuiltInSearchFeature.owner(of: id) { return preferences[keyPath: feature.enabledKey] }
         return switch id {

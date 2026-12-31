@@ -23,7 +23,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
     var tabs: [SettingsTab] {
         switch self {
         case .core: [.general, .shortcuts, .permissions, .iCloudSync]
-        case .launcher: [.apps, .systemActions, .systemSettings, .settingsPages, .quicklinks, .scriptCommands, .shortcutAliases]
+        case .launcher: [.apps, .systemActions, .systemSettings, .settingsPages, .quicklinks, .shortcutAliases]
         case .features: [.clipboard, .screenshot, .snippets, .notepad, .calendar, .contacts, .colorPicker, .chrome, .search, .windows, .calculator, .terminal]
         case .intelligence: [.model, .quickActions, .agent, .voiceInput, .aiCapabilities, .dataAndMCP, .mcp]
         case .system: [.extensions, .usage, .backup, .about]

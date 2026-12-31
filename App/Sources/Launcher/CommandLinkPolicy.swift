@@ -7,6 +7,7 @@ import ToolService
 
 extension CommandLinkDispatcher {
     func denial(_ route: AskyURLRoute) -> OpenRouteOutcome? {
+        if route.commandLink?.isRetiredScript == true { return .cancelled }
         if Task.isCancelled { return .cancelled }
         let prefs = app.preferences
         if let feature = route.feature, !prefs[keyPath: feature.enabledKey] {
@@ -25,8 +26,7 @@ extension CommandLinkDispatcher {
             if route.feature == .browserSearch && !app.chromeEnabled { return .sourceDisabled(.chrome) }
             if !app.isSearchCommandEnabled(id) {
                 let tabs = ["clipboard": "clipboard", "windows": "windows", "newChat": "agent",
-                            "script-search": "scriptCommands", "script-history": "scriptCommands",
-                            "script-create": "scriptCommands", "quickLinks": "quicklinks", "quicklink-create": "quicklinks"]
+                            "quickLinks": "quicklinks", "quicklink-create": "quicklinks"]
                 return disabled(route.feature?.settingsTab ?? tabs[id] ?? "commands")
             }
             if (id == "bookmark" && !model.canSearchBookmarks) || (id == "browserHistory" && !app.hasBrowserHistory) {
@@ -56,11 +56,9 @@ extension CommandLinkDispatcher {
             if prefs.hiddenShortcutNames.contains(id) { return disabled("shortcutAliases") }
         case .shortcutID:
             if prefs.hiddenShortcutNames.contains(where: { AskyCommandLink.catalogID($0) == id }) { return disabled("shortcutAliases") }
-        case .script:
-            if app.scriptCommands.contains(where: { $0.id == UUID(uuidString: id) && !$0.isEnabled }) { return disabled("scriptCommands") }
         case .quicklink, .quicklinkSelection:
             if let uuid = UUID(uuidString: id), prefs.disabledRecords.contains(.quicklink(uuid)) { return disabled("quicklinks") }
-        case .application, .aiExtension, .plugin, .windowRoom: break
+        case .script, .application, .aiExtension, .plugin, .windowRoom: break
         }
         return nil
     }

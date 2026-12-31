@@ -171,6 +171,28 @@ import ToolService
         #expect(expanded.contains("plugins_list"))
     }
 
+    @Test func retiredScriptLinksStopBeforeApprovalAndDispatch() async throws {
+        let (store, config, _, opened) = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        #expect(Keychain(root: store.root).isIsolated)
+        let instance = MCPInstance(id: "external", name: "external", enabled: true, readOnly: false, sources: [.launcher])
+        let service = ToolService(store: store, policy: {
+            PolicySnapshot(enabledSources: [.launcher], mcpInstances: [instance.id: instance])
+        }, presenter: { _ in Issue.record("Unexpected script consent"); return .rejected })
+        let tool = AskyOpenTool(config)
+        await service.register(tool)
+        for route in ["script/\(UUID().uuidString)?q=hello", "command/script-search", "command/script-history", "command/script-create"] {
+            let args: JSONValue = ["url": .string("asky://" + route)]
+            for caller in [CallerOrigin.agent(sessionID: "test"), .mcp(instanceID: "external")] {
+                let result = await service.submit(.init(tool: "asky_open", arguments: args, origin: caller, intent: .explicitRequest))
+                #expect(result.status == .cancelled)
+            }
+            #expect(try await tool.execute(args).output["opened"] == false)
+        }
+        #expect(opened.withLock { $0.isEmpty })
+        #expect(Keychain.systemOperationCount == 0)
+    }
+
     @Test func disabledFeaturesProtectReadsWritesAndRoutes() async throws {
         let (store, config, _, opened) = try makeFixture()
         let note = try NotepadStore(store).createNote(content: "private-marker")

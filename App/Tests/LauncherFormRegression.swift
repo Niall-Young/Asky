@@ -299,9 +299,6 @@ private enum LauncherFormRegression {
                         let responder = panel.firstResponder
                         if prompt == "editor" {
                             precondition(responder === start, "Expected multiline editor, got \(String(describing: responder))")
-                        } else if prompt == "script-choose-directory" || prompt == "script-test" {
-                            guard let button = responder as? FormButtonAnchor.Anchor else { fatalError("Expected \(prompt)") }
-                            precondition(button.convert(button.bounds, to: view) == footerFrame(prompt))
                         } else if prompt == "choice" {
                             precondition(responder is SettingsChoiceAnchorView, "Missing application picker")
                         } else {
@@ -396,7 +393,6 @@ private enum LauncherFormRegression {
             }
 
             try await capture("snippet")
-            let snippetSubmit = footerFrame("launcher-form-submit")
             guard let snippet = model.snippetForm else { throw CocoaError(.coderValueNotFound) }
             guard let scroll = snippet.editor?.enclosingScrollView else { throw CocoaError(.coderValueNotFound) }
             let editor = scroll.convert(scroll.bounds, to: view)
@@ -418,84 +414,6 @@ private enum LauncherFormRegression {
             precondition(press(kVK_Tab) && snippet.focusIndex == 1)
             try await capture("snippet-name")
             precondition(press(kVK_Tab, .shift) && snippet.focusIndex == 0)
-            precondition(press(kVK_Escape) && model.activeForm == nil)
-            model.activeForm = .script(ScriptForm(app: app, direct: false))
-            try await capture("script")
-            guard case .script(let active) = model.activeForm, let codeEditor = active.editor else { fatalError("Script editor") }
-            active.draft.title = "Test"
-            active.draft.script = "echo ok"
-            active.draft.argumentPlaceholder = "value"
-            try await Task.sleep(for: .milliseconds(150))
-            let prompts = [L10n.text("名称"), "choice", "choice", L10n.text("别名"),
-                           L10n.text("例如：输入要解析的网址"), "~", "script-choose-directory",
-                           L10n.text("可选，仅在试跑时传入"), "script-test"]
-            guard let editorPage = panel.editorDocumentProbe?.enclosingScrollView,
-                  let inner = codeEditor.enclosingScrollView else { fatalError("Missing editor page") }
-            let fixed = inner.convert(inner.bounds, to: nil)
-            let point = NSPoint(x: fixed.midX, y: fixed.midY)
-            func wheel(_ location: NSPoint) async throws {
-                let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                                    wheel1: -48, wheel2: 0, wheel3: 0)!
-                precondition(panel.routeEditorWheel(NSEvent(cgEvent: event)!, at: location))
-                try await Task.sleep(for: .milliseconds(150))
-                precondition(inner.convert(inner.bounds, to: nil) == fixed && !panel.isVisible && !NSApp.isActive)
-            }
-            for x in [point.x, size.width / 2, size.width * 0.75, size.width - 4] {
-                editorPage.contentView.scroll(to: .zero)
-                try await wheel(NSPoint(x: x, y: point.y))
-                precondition(editorPage.documentVisibleRect.minY > 0 && inner.documentVisibleRect.minY == 0, "Page wheel at \(x)")
-            }
-            active.draft.script = String(repeating: "echo ok\n", count: 100)
-            try await Task.sleep(for: .milliseconds(180))
-            inner.contentView.scroll(to: .zero)
-            editorPage.contentView.scroll(to: .zero)
-            try await wheel(point)
-            precondition(inner.documentVisibleRect.minY > 0 && editorPage.documentVisibleRect.minY == 0, "Code wheel")
-            active.draft.script = "echo ok"
-            try await Task.sleep(for: .milliseconds(150))
-            try await tour(codeEditor, prompts: prompts)
-            active.draft.script = "#!/bin/sh\necho ok"
-            try await Task.sleep(for: .milliseconds(120))
-            var shebangPrompts = prompts
-            shebangPrompts.remove(at: 1)
-            try await tour(codeEditor, prompts: shebangPrompts)
-            active.draft.script = "echo ok"
-            try await Task.sleep(for: .milliseconds(120))
-            try await key(kVK_Tab)
-            try await key(kVK_Tab)
-            let interpreter = panel.firstResponder as! SettingsChoiceAnchorView
-            precondition(active.focus == .interpreter && interpreter.showsKeyboardFocusRing)
-            try await key(kVK_Space)
-            precondition(picker.activeOverlay?.model.selectedIndex == 0)
-            let openInterpreter = picker.activeOverlay!.model
-            precondition(openInterpreter.presentation == .anchoredSelect &&
-                         openInterpreter.placement.menuRect.width == interpreter.bounds.width &&
-                         openInterpreter.placement.menuRect.minY == openInterpreter.triggerRect.maxY + 6)
-            try await key(kVK_DownArrow)
-            try await key(kVK_Return)
-            try await Task.sleep(for: .milliseconds(320))
-            precondition(active.draft.interpreter == .bash && panel.firstResponder === interpreter && interpreter.showsKeyboardFocusRing)
-            try await key(kVK_Tab)
-            let output = panel.firstResponder as! SettingsChoiceAnchorView
-            precondition(interpreter.bounds.size == CGSize(width: 308, height: 32) && output.bounds.size == interpreter.bounds.size)
-            precondition(active.focus == .output && output !== interpreter && !interpreter.showsKeyboardFocusRing)
-            try await key(kVK_Return)
-            precondition(picker.activeOverlay != nil)
-            try await key(kVK_Escape)
-            try await Task.sleep(for: .milliseconds(320))
-            precondition(panel.firstResponder === output && output.showsKeyboardFocusRing && picker.activeOverlay == nil)
-            try await key(kVK_DownArrow)
-            try await key(kVK_DownArrow)
-            try await key(kVK_Space)
-            try await Task.sleep(for: .milliseconds(320))
-            precondition(active.draft.outputMode == .previewPanel && panel.firstResponder === output)
-            let outside = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 10, y: 100), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
-                eventNumber: 1, clickCount: 1, pressure: 1)!
-            panel.sendEvent(outside)
-            precondition(panel.firstResponder !== output && !output.showsKeyboardFocusRing)
-            let scriptSubmit = footerFrame("launcher-form-submit")
-            precondition(scriptSubmit.maxX == snippetSubmit.maxX)
             precondition(press(kVK_Escape) && model.activeForm == nil)
             // Exercise the disabled form without requesting permission or reading real events.
             app.calendarEnabled = false
@@ -731,6 +649,9 @@ private enum LauncherFormRegression {
             precondition(application.showsKeyboardFocusRing)
             try await key(kVK_Space)
             guard let appMenu = FormPickerOverlayController.active else { preconditionFailure("Missing app menu") }
+            let outside = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 10, y: 100), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1)!
             precondition(!appMenu.handleLocalEvent(outside), "Swallowed outside click")
             precondition(!appMenu.isPresented && panel.firstResponder !== application && !application.showsKeyboardFocusRing)
             try await Task.sleep(for: .milliseconds(240))
@@ -1012,50 +933,6 @@ private enum LauncherFormRegression {
         precondition(press(kVK_Escape) && dismissed == 10)
         precondition(QuickActionBubble.radius == LauncherLayout.shellCornerRadius)
 
-        model.isPresented = true
-        model.query = "scrc"
-        guard let create = model.results.first(where: { $0.target.identifier == "script-create" }) else {
-            throw CocoaError(.coderValueNotFound)
-        }
-        model.execute(create, action: .open)
-        guard case .script(let script) = model.activeForm, !script.direct else { throw CocoaError(.coderValueNotFound) }
-        script.draft.title = "Draft"
-        func checkTabOrder(_ order: [ScriptForm.Field]) {
-            precondition(script.focus == .source)
-            for next in order + [.source] {
-                precondition(press(kVK_Tab) && script.focus == next)
-            }
-            for previous in order.reversed() + [.source] {
-                precondition(press(kVK_Tab, .shift) && script.focus == previous)
-            }
-        }
-        script.draft.script = "echo OK"
-        checkTabOrder([.name, .interpreter, .output, .alias, .hint, .directory])
-        script.draft.script = "#!/bin/sh\necho OK"
-        checkTabOrder([.name, .output, .alias, .hint, .directory])
-        script.draft.argumentPlaceholder = "Value"
-        script.draft.script = "#!/usr/bin/env python3\nimport sys\nprint(sys.argv[1])"
-        checkTabOrder([.name, .output, .alias, .hint, .directory, .argument])
-        script.draft.script = #"printf '%s' "$1""#
-        checkTabOrder([.name, .interpreter, .output, .alias, .hint, .directory, .argument])
-        script.argument = "a & b"
-        script.test()
-        for _ in 0..<100 where script.testing { try await Task.sleep(for: .milliseconds(50)) }
-        precondition(script.output == "a & b" && app.scriptCommands.isEmpty)
-        script.alias = "bad keyword"
-        precondition(press(kVK_Return, .command) && script.error != nil && app.scriptCommands.isEmpty)
-        script.alias = "scriptdraft"
-        precondition(press(kVK_Return, .command) && model.activeForm == nil && model.query == "scrc" && dismissed == 10)
-        guard let savedScript = app.scriptCommands.first else { throw CocoaError(.coderValueNotFound) }
-        precondition(app.preferences.scriptAliases[savedScript.id.uuidString] == "scriptdraft")
-        let direct = ScriptForm(app: app, editing: savedScript, direct: true)
-        model.activeForm = .script(direct)
-        precondition(direct.argument.isEmpty && direct.alias == "scriptdraft")
-        var changed = savedScript
-        changed.script = "#!/opt/local/bin/lua -v\nprint(42)"
-        try app.scriptStore.upsert(changed)
-        precondition(press(kVK_Return, .command) && direct.error != nil)
-        precondition(press(kVK_Escape) && dismissed == 11)
         precondition(Keychain.systemOperationCount == 0)
     }
 }

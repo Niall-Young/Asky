@@ -16,8 +16,6 @@ extension StressRun {
 
         let command = ScriptCommand(title: "Script benchmark", script: #"printf '%s\n%s\n' "$1" "$0""#,
                                     interpreter: .sh, argumentPlaceholder: "value")
-        try app.scriptStore.upsert(command)
-        app.reloadScriptCommands()
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false,
                                   clipboardTextProvider: { "" })
         let state = LauncherPresentationState()
@@ -26,7 +24,7 @@ extension StressRun {
         model.isPresented = true
         let window = panel(LauncherView(model: model, presentation: state))
         defer { window.close() }
-        model.enterScript(command, text: "warmup")
+        model.inputText = "warmup"
         try draw(window)
         _ = try await Self.runOne(command, index: -1)
         try await Task.sleep(for: .milliseconds(300))
@@ -45,7 +43,7 @@ extension StressRun {
                     window.displayIfNeeded()
                     CATransaction.flush()
                     frames.append(elapsed(tick))
-                    guard model.scriptArgument == "argument-\(i)", !window.isVisible, !NSApp.isActive else {
+                    guard model.inputText == "argument-\(i)", !window.isVisible, !NSApp.isActive else {
                         throw StressFailure("Lost input or visible Launcher")
                     }
                 }

@@ -38,7 +38,7 @@ extension LauncherModel {
                 return L10n.text("无匹配结果")
             }
             if !hasQuery { return L10n.text(isTabScope ? "暂无打开的标签页" : "暂无书签", table: .launcher) }
-        case .snippets, .scriptSearch, .scriptHistory:
+        case .snippets:
             return nil // The split browser owns its empty state.
         case .notepadSearch:
             return nil // NotepadSearchBrowser owns its split view and creation action.

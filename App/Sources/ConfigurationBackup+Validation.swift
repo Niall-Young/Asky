@@ -3,6 +3,7 @@ import Foundation
 import MCPGateway
 import ToolService
 import DirectActions
+import Router
 
 extension ConfigurationBackupCodec {
     static let maxCollectionCount = 2_000
@@ -144,7 +145,7 @@ extension ConfigurationBackupCodec {
             try validateShortString(shortcut.label, field: "preferences.pluginHotKeys.label", allowEmpty: false)
         }
         for (id, shortcut) in preferences.searchCommandHotKeys ?? [:] {
-            guard PanelCommand.keywordCommands.contains(where: { $0.id == id }) else {
+            guard AskyCommandLink.retiredScriptCommandIDs.contains(id) || PanelCommand.keywordCommands.contains(where: { $0.id == id }) else {
                 throw ConfigurationBackupError.invalidValue("preferences.searchCommandHotKeys.key")
             }
             try validateCommandShortcut(shortcut, "preferences.searchCommandHotKeys")

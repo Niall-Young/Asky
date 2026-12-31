@@ -194,17 +194,9 @@ private enum LauncherFilterSearchRegression {
             try require(model.filter == category && model.commandInput == nil && model.inputText == "go literal",
                         "nested commands must remain literal")
             panel.onEscape()
-            if category == .scriptHistory {
-                try require(controller.isVisible && model.filter == category && model.inputText.isEmpty,
-                            "Escape must clear the run history filter without reinterpreting it")
-                panel.onEscape()
-                try require(controller.isVisible && !model.hasScope && model.inputText.isEmpty,
-                            "Escape must leave unfiltered history for empty Search")
-            } else {
-                try require(controller.isVisible && model.filter == .all && model.inputText == "literal",
-                            "Escape must return to the root, where normal commands are parsed")
-                model.leaveCommand()
-            }
+            try require(controller.isVisible && model.filter == .all && model.inputText == "literal",
+                        "Escape must return to the root, where normal commands are parsed")
+            model.leaveCommand()
             model.query = name
             try require(model.results.first?.target == TargetRef(kind: "search-command", identifier: id),
                         "category name must discover its command")
@@ -293,7 +285,7 @@ private enum LauncherFilterSearchRegression {
         let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}",
             charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
-        for launcherFilter in [LauncherFilter.scriptHistory, .scriptSearch, .snippets, .quickLinks, .notepadSearch,
+        for launcherFilter in [LauncherFilter.snippets, .quickLinks, .notepadSearch,
                                .calculatorHistory, .colorHistory, .windowManagement, .systemActions] {
             controller.showLauncherFilter(launcherFilter, query: "needle")
             try require(controller.isVisible && model.filter == launcherFilter && model.isDirectFilterSession,
@@ -309,7 +301,7 @@ private enum LauncherFilterSearchRegression {
             try require(controller.isVisible && !model.hasScope && model.inputText.isEmpty,
                         "Back must leave direct \(launcherFilter) for empty Search")
         }
-        controller.showLauncherFilter(.scriptHistory)
+        controller.showLauncherFilter(.snippets)
         controller.showClipboard()
         panel.sendEvent(escape)
         try require(controller.isVisible && !panel.showingClipboard && !model.hasScope,

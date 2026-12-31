@@ -370,11 +370,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onLauncherPopToRootBehaviorChange = { [weak self] in
             self?.launcher.refreshPopToRootSchedule()
         }
-        model.onOpenScriptHistory = { [weak self] recordID in
-            guard let self else { return }
-            if let recordID { launcher.openScriptRunHistory(selecting: recordID) }
-            else { launcher.showLauncherFilter(.scriptHistory) }
-        }
         model.onOpenLauncherForm = { [weak self] form in
             guard let self else { return }
             self.launcher.expireSuspendedSessionIfNeeded()
@@ -445,12 +440,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     "title": .string(item.title),
                     "subtitle": .string(item.subtitle),
                 ]
-            }
-        }
-        NotificationCenter.default.addObserver(forName: .askyScriptsDidChangeFromTool, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.model.reloadScriptCommands()
-                if self?.launcher.isVisible == true { self?.launcherModel.update() }
             }
         }
         NotificationCenter.default.addObserver(forName: .askySnippetsDidChangeFromTool, object: nil, queue: .main) { [weak self] _ in
@@ -888,8 +877,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             launcher.showCommand(query: model.settings.terminalCommandKeyword + " ")
         case .shortcutAlias(_, let name):
             launcherModel.runShortcut(name)
-        case .script(let id):
-            launcherModel.runScriptHotKey(id) { launcher.showCommand(query: "") }
         case .quicklink(let id):
             guard let item = model.preferences.activeQuicklinks.first(where: { $0.id == id }) else { return }
             launcher.showCommand(query: "")

@@ -25,7 +25,6 @@ struct BatchDDesktopOperationsTests {
             if command.id == "quit-asky" { return .init(.pending, result: ["scheduled": true]) }
             return .init(.completed, page: CommandPage(generation: generationID, items: [("one", "One")], fields: [["id": "x"]]))
         }
-        func editScript(_ script: ScriptCommand) -> Bool { true }
         func plainText(_ markdown: String) -> String { markdown.replacingOccurrences(of: "# ", with: "") }
         func attachRecord(text: String, clip: ClipboardItem?, file: (name: String, data: Data)?, session: String) async throws -> Bool { session == "one" }
     }
@@ -42,7 +41,7 @@ struct BatchDDesktopOperationsTests {
         let launcher: Launcher
         let link = Quicklink(name: "Example", template: "https://example.org/?q={query}")
 
-        @MainActor init(lifetime: Duration = .seconds(300), changeScript: Bool = false, reject: Bool = false) async throws {
+        @MainActor init(lifetime: Duration = .seconds(300), reject: Bool = false) async throws {
             root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).resolvingSymlinksInPath()
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             store = try LocalStore(inMemoryWithRoot: root)
@@ -51,12 +50,8 @@ struct BatchDDesktopOperationsTests {
             service = ToolService(store: store, policy: { [denied] in
                 PolicySnapshot(enabledSources: Set(DataSourceID.allCases), approvalMode: .fullAccess,
                                disabledFeatures: denied.withLock { $0 })
-            }, presenter: { [approvals, store] request in
+            }, presenter: { [approvals] request in
                 approvals.withLock { $0.append(request) }
-                if changeScript, var script = try? ScriptCommandStore(store).all().first {
-                    script.script = "replacement"
-                    try? ScriptCommandStore(store).upsert(script)
-                }
                 return reject ? .rejected : .approvedForSession
             }, authorize: { source, _ in
                 if source == .contacts || source == .calendar { #expect(!SystemPermissions.allowPrompts) }
@@ -96,10 +91,6 @@ struct BatchDDesktopOperationsTests {
             ops.open = { [events] url in events.withLock { $0.append(url.absoluteString) }; return true }
             ops.clipboard = { "fake" }
             ops.event = { _, _ in ["title": "Meeting"] }
-            ops.runScript = { [events] _, args in
-                events.withLock { $0.append(args.text("argument")) }
-                return AdapterOutput(output: ["exitCode": 0])
-            }
             let config = AskyBuiltinToolsConfig(store: store, quicklinks: { [link] in [link] },
                 desktopBridges: DesktopBridges(target: bridge, operations: ops),
                 settingsSnapshot: { ["general": ["defaultTimeZone": "Asia/Shanghai", "useNumberGroupingSeparator": true]] })
@@ -346,25 +337,27 @@ struct BatchDDesktopOperationsTests {
         #expect(await f.call("asky_records", attach).error?.code == .conflict)
     }
 
-    @Test func scriptRerunsBindCurrentCodeAndOriginalArgument() async throws {
-        for changed in [false, true] {
-            let f = try await Fixture(changeScript: changed)
-            var command = ScriptCommand(title: "Example", script: "old", argumentPlaceholder: "name")
-            try ScriptCommandStore(f.store).upsert(command)
-            let run = ScriptRunRecord(command: command, argument: "original", exitCode: 0, errorMessage: nil,
-                                      durationMs: 1, startedAt: Date(), output: "result")
-            try await f.store.scriptRunHistory.append(run)
-            command.script = "latest"
-            try ScriptCommandStore(f.store).upsert(command)
-            let list = await f.call("asky_records", ["action": "preview", "kind": "scriptRun"])
-            let ref = try #require(list.output?["items"]?.arrayValue?.first?["ref"])
-            let rerun = await f.call("asky_records", ["action": "rerun", "kind": "scriptRun", "ref": ref])
-            let approval = try #require(f.approvals.withLock { $0.first })
-            #expect(approval.requiresFreshApproval && approval.details == "latest" && approval.note == "original")
-            #expect(f.events.withLock { $0 } == (changed ? [] : ["original"]))
-            if changed { #expect(rerun.error?.code == .conflict) }
-            else { #expect(rerun.status == .completed) }
+    @Test func retiredScriptCommandsAndHistoryAreInaccessible() async throws {
+        let f = try await Fixture()
+        let command = ScriptCommand(title: "Saved", script: "exit 1")
+        try ScriptCommandStore(f.store).upsert(command)
+        let run = ScriptRunRecord(command: command, argument: nil, exitCode: 0, errorMessage: nil,
+                                  durationMs: 1, startedAt: Date(), output: "private")
+        try await f.store.scriptRunHistory.append(run)
+        #expect(CommandKind(rawValue: "script") == nil)
+        #expect(RecordKind(rawValue: "scriptRun") == nil)
+        for action in ["list", "run", "configure"] {
+            let result = await f.call("asky_commands", ["action": .string(action), "kind": "script"])
+            #expect(result.error != nil)
         }
+        for action in ["preview", "rerun", "edit", "delete", "clear"] {
+            let result = await f.call("asky_records", ["action": .string(action), "kind": "scriptRun"])
+            #expect(result.error != nil)
+        }
+        #expect(f.approvals.withLock { $0.isEmpty })
+        #expect(f.events.withLock { $0.isEmpty })
+        #expect(try ScriptCommandStore(f.store).all() == [command])
+        #expect(try await f.store.scriptRunHistory.records().map(\.id) == [run.id])
     }
 
     @Test func deniedFreshApprovalLeavesHistoryUntouched() async throws {

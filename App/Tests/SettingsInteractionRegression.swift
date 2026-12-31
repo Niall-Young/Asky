@@ -92,9 +92,6 @@ enum SettingsInteractionRegression {
         app.settings.mcpEnabled = false
         let client = MCPInstance(name: "Test client", appPath: "/tmp/Example.app", bundleIdentifier: "test.client")
         try MCPInstanceStore(app.store).save(client, credentialHash: "unpaired-fixture")
-        let script = ScriptCommand(title: "QA Script", script: "exit 0")
-        try app.scriptStore.upsert(script)
-        app.reloadScriptCommands()
         app.upsertSnippet(Snippet(id: "sample", name: "QA Snippet", content: "abc"))
         app.preferences.aliases = [LauncherAlias(alias: "qaapp", kind: "app", target: "/tmp/QA App.app"),
                                    LauncherAlias(alias: "qasc", kind: "shortcut", target: "QA Shortcut")]
@@ -695,7 +692,7 @@ enum SettingsInteractionRegression {
     }
 
     static func pages(_ app: AppModel, _ root: NSView) async throws {
-        guard Set(SettingsTab.allCases).count == 34, !SettingsTab.allCases.contains(.commands), DSSizing.commandRow == 46 else { throw Failure("Page or row contract") }
+        guard Set(SettingsTab.allCases).count == 33, !SettingsTab.allCases.contains(.commands), DSSizing.commandRow == 46 else { throw Failure("Page or row contract") }
         var states: [SettingsTab: SettingsPageScrollState] = [:]
         SettingsPageScrollState.didMount = { tab, state in states[tab ?? app.settingsRouter.selectedTab] = state }
         defer { SettingsPageScrollState.didMount = nil }
@@ -717,10 +714,6 @@ enum SettingsInteractionRegression {
             root.layoutSubtreeIfNeeded()
             try await wait("mounted " + page.id) { states[page] != nil }
             guard element("settings-window-close", root) == nil else { throw Failure("Duplicate close on " + page.id) }
-            if page == .scriptCommands {
-                guard element("script-history", root) == nil, element("script-import", root) != nil,
-                      element("script-create", root) != nil else { throw Failure("Script quick actions") }
-            }
             if let id = actions[page] {
                 try await checkHeader(id, root)
             } else {
@@ -962,8 +955,6 @@ enum SettingsInteractionRegression {
         }) else { throw Failure("Built-in web search routes") }
         for (id, destination) in [
             ("about-author", SettingsDestination.tab(.about, highlightID: "about-author")),
-            ("cmd-search-script-history", .tab(.scriptCommands, highlightID: "command-script-history")),
-            ("cmd-search-script-create", .tab(.scriptCommands, highlightID: "command-script-create")),
             ("skill-directories", .tab(.aiCapabilities, highlightID: "skill-directories")),
             ("agent-instructions", .tab(.agent, highlightID: "agent-instructions"))
         ] where !items.contains(where: { $0.id == id && $0.destination == destination }) {

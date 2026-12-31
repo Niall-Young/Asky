@@ -4,7 +4,7 @@ import Theme
 /// A tilted miniature and a raised detail, drawn in the launcher's 120 × 84 pt space.
 struct LauncherIllustration: View {
     enum Symbol: CaseIterable {
-        case search, scripts, scriptHistory, snippets, quicklinks, clipboard, notepad, calendar, plugin
+        case search, snippets, quicklinks, clipboard, notepad, calendar, plugin
     }
 
     let symbol: Symbol
@@ -73,32 +73,6 @@ struct LauncherIllustration: View {
                     .foregroundStyle(ThemeColor.kIconSubtle)
                     .frame(width: 32, height: 32)
                     .offset(x: -9)
-            }
-        case .scripts:
-            sheet(78, 52).overlay(alignment: .topLeading) {
-                VStack(alignment: .leading, spacing: 5) {
-                    windowDots.padding(.bottom, 3)
-                    HStack(spacing: 4) { bar(10, opacity: 0.4); bar(23) }
-                    bar(20).padding(.leading, 9)
-                    HStack(spacing: 4) { bar(7); bar(14, opacity: 0.36) }
-                }
-                .padding(9)
-            }
-        case .scriptHistory:
-            ZStack {
-                sheet(62, 44).rotationEffect(.degrees(18)).offset(x: 5, y: -6)
-                sheet(70, 46).overlay(alignment: .leading) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        bar(23)
-                        Path { path in
-                            path.addLines([.init(x: 0, y: 9), .init(x: 9, y: 9), .init(x: 13, y: 1),
-                                           .init(x: 19, y: 17), .init(x: 24, y: 6), .init(x: 27, y: 9), .init(x: 35, y: 9)])
-                        }
-                        .stroke(outline, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
-                        .frame(width: 35, height: 18)
-                        bar(30)
-                    }.padding(.leading, 9)
-                }.offset(x: -5, y: 4)
             }
         case .snippets:
             ZStack {
@@ -202,33 +176,6 @@ struct LauncherIllustration: View {
                         .offset(x: -3.25, y: -3.25)
                 }
                 .rotationEffect(.degrees(8)).offset(x: 5, y: 1)
-        case .scripts:
-            raised(RoundedRectangle(cornerRadius: 9)).frame(width: 43, height: 35)
-                .overlay {
-                    Path { path in
-                        path.addLines([.init(x: 10, y: 11), .init(x: 17, y: 17), .init(x: 10, y: 23)])
-                        path.move(to: .init(x: 22, y: 23))
-                        path.addLine(to: .init(x: 32, y: 23))
-                    }
-                    .stroke(outline, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
-                }
-                .overlay(RoundedRectangle(cornerRadius: 7).inset(by: 2).strokeBorder(reflection))
-                .rotationEffect(.degrees(10))
-        case .scriptHistory:
-            ZStack {
-                raised(Circle(), line: 0).frame(width: 36, height: 36)
-                Circle().trim(from: 0, to: 0.88)
-                    .stroke(outline, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                    .rotationEffect(.degrees(-158)).frame(width: 36, height: 36)
-                Path { path in
-                    path.addLines([.init(x: 1, y: 6), .init(x: 5.5, y: 15), .init(x: 14.5, y: 11)])
-                    path.move(to: .init(x: 22, y: 12))
-                    path.addLine(to: .init(x: 22, y: 22))
-                    path.addLine(to: .init(x: 29, y: 26))
-                }
-                .stroke(outline, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                .frame(width: 44, height: 44)
-            }
         case .snippets:
             HStack(spacing: 5) {
                 ForEach(0..<2) { _ in

@@ -49,7 +49,7 @@ import Testing
         ("usage", .usage),
         ("apps", .apps), ("builtIn", .builtIn), ("systemActions", .systemActions),
         ("systemSettings", .systemSettings), ("system-settings", .systemSettings),
-        ("quicklinks", .quicklinks), ("scriptCommands", .scriptCommands), ("shortcutAliases", .shortcutAliases),
+        ("quicklinks", .quicklinks), ("scriptCommands", .general), ("script-commands", .general), ("shortcutAliases", .shortcutAliases),
         ("snippets", .snippets), ("calendar", .calendar), ("windows", .windows), ("calculator", .calculator),
         ("sources", .dataAndMCP), ("mcp", .mcp), ("backup", .backup),
         ("extensions", .extensions),
@@ -214,7 +214,8 @@ import Testing
 
     @Test(arguments: AskyURLSettingsTab.allCases)
     func settingsRoundTrip(tab: AskyURLSettingsTab) {
-        #expect(AskyURLRoute.parse("asky://settings/\(tab.rawValue)") == .success(.settings(tab: tab)))
+        let expected: AskyURLSettingsTab = tab == .scriptCommands ? .general : tab
+        #expect(AskyURLRoute.parse("asky://settings/\(tab.rawValue)") == .success(.settings(tab: expected)))
     }
 
     @Test func volume() {

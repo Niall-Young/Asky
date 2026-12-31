@@ -23,7 +23,6 @@ enum LauncherForm {
     case calendar(LauncherCalendar)
     case contact(ContactForm)
     case snippet(SnippetForm)
-    case script(ScriptForm)
     case quickAction(QuickActionForm)
     case quicklink(QuicklinkForm)
     case capture(WindowRoomCaptureForm)
@@ -70,7 +69,6 @@ enum LauncherForm {
                 case .calendar(let form): form.submit(model)
                 case .contact(let form): form.submit(model)
                 case .snippet(let form): form.submit(model)
-                case .script(let form): form.submit(model)
                 case .quickAction(let form): form.submit(model)
                 case .quicklink(let form): form.submit(model)
                 case .capture(let form): form.submit(model)
@@ -78,9 +76,6 @@ enum LauncherForm {
                 }
             }
         default:
-            if case .script(let form) = self {
-                return form.navigate(key: Int(event.keyCode), modifiers: modifiers)
-            }
             guard case .snippet(let form) = self else { return false }
             return form.navigate(key: Int(event.keyCode), modifiers: modifiers)
         }
@@ -100,13 +95,11 @@ extension LauncherModel {
                 return
             }
         }
-        if case .script(let form) = activeForm { form.cancelTest() }
         self.activeForm = nil
         switch activeForm {
         case .calendar(let form) where !form.direct: return
         case .contact(let form) where !form.direct: return
         case .snippet(let form) where !form.direct: return
-        case .script(let form) where !form.direct: return
         case .quicklink(let form) where !form.direct: return
         case .capture(let form) where !form.direct: return
         case .pluginItem(let form) where !form.direct: return

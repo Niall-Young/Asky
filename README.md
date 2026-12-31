@@ -44,14 +44,13 @@ Asky 支持 Codex、Claude Code、Cursor、OpenCode 2 和 Antigravity（`agy`）
 - **单窗并行与调研**：同一窗口最多并行 3 路独立流式对话，支持随时补充转向、内联表单接续，以及免额外密钥的并行联网调研（最多 4 路只读子任务）。
 - **对话中的桌面操作**让你在启动器的搜索范围内查找并打开文件、切换应用或给指定窗口分屏。退出、强退或重启应用、批量隐藏应用和关闭窗口每次都要确认。
 - **从对话继续操作**。助手可按已授权的浏览器来源查询书签和历史、切换 Chrome 和 ego 的普通标签页，也能展开片段、复制记录、从历史结果续算，或换算时区与时间戳。夏令时切换导致本地时间重复或不存在时，助手会标出歧义。停止记录剪贴板后，仍能查看已授权的历史。
-- **逐次确认**。即使已开启完全访问，运行脚本、插件和快捷指令、修改命令配置、跨应用粘贴、清理记录、修改通讯录或向终端交付命令前仍需确认。助手只把你明确提供的命令交给偏好终端，无法确认它是否执行成功。附件只加入当前草稿，联系操作只交给相应应用，不会自动发送。
+- **逐次确认**。即使已开启完全访问，运行插件和快捷指令、修改命令配置、跨应用粘贴、清理记录、修改通讯录或向终端交付命令前仍需确认。助手只把你明确提供的命令交给偏好终端，无法确认它是否执行成功。附件只加入当前草稿，联系操作只交给相应应用，不会自动发送。
 - 记事本等功能尚未启用时，你可以**在对话内确认开启**，让内置助手随即打开它。每次开启都需要确认。外部 MCP 客户端无法开启功能，macOS 权限仍需单独授权。
 - **记忆与人设**：在「设置 › 智能体」编辑 `SOUL.md`（人设）和 `MEMORY.md`（记忆），支持跨语言检索长期记忆、本机月志与允许引用的过往对话。
 - **结构化结果与跨应用联动**：原生矢量 Mermaid 图表（支持缩放与导出 PNG）、表格导出 CSV、改动逐行对比，回复可保存为 Skill 或移交编程助手；支持全局「快速操作」划词处理，并可联动 Apple 日历、提醒事项、备忘录、通讯录、地图与信息。
 
 #### 内置效率工具
 
-- **[快捷脚本](docs/script-commands.md)**：创建、试运行与导入 Shell、Python、AppleScript、Node.js 脚本（兼容 Raycast 元数据），支持参数提示、桌面进度提示与本地 200 次运行历史。
 - **[记事本](docs/notepad.md)**：按 `⌥N` 呼出实时 Markdown 浮窗，支持代码高亮、任务列表、插图与全文检索。
 - **[文本片段](docs/snippets.md)**：富文本模板编辑器，支持标签筛选、动态占位符与全局别名自动展开。
 - **剪贴板历史**：本机保存文本、图片与文件，离线 OCR 让你凭截图文字找回原图，并按 PNG 或 TIFF 粘贴。
@@ -62,6 +61,7 @@ Asky 支持 Codex、Claude Code、Cursor、OpenCode 2 和 Antigravity（`agy`）
 
 - **iCloud 同步**：支持通过 CloudKit 或 iCloud 云盘增量双向同步笔记与配图、文本片段、AI 记忆、人设及通用设置，冲突笔记自动保留副本。
 - **备份与 Raycast 导入**：JSON 备份覆盖 14 类配置。支持在本机读取 Raycast Classic 和 2.x 的加密或未加密 `.rayconfig` 文件，以及单独导出的片段和快速链接 JSON。预览各类可导入和跳过的条数后，可选择合并或覆盖。
+- [快捷脚本](docs/script-commands.md)已暂时下线，本地脚本、运行历史、别名和快捷键设置均保留。
 - **原生与隐私**：基于 SwiftUI 与 AppKit 构建，支持 8 种界面语言与 macOS 26+ 液态玻璃。搜索与剪贴板历史离线可用，API Key 仅存本机钥匙串，不向作者服务器上传数据，详见[隐私政策](PRIVACY.md)。
 
 全新安装后首次打开 Asky 会显示五步欢迎引导，老用户升级时会自动跳过。点击首屏左下角的「从备份导入」，可从 Asky 备份或上述 Raycast 文件中选择要恢复的项目。完成、关闭或成功导入后，引导不再自动弹出。仅 Debug 版可从菜单栏选择「预览欢迎引导」重新打开。
@@ -89,7 +89,7 @@ brew install --cask niall-young/asky/asky
 3. **快捷键**：在「设置 › 快捷键」按类型多选筛选，再按名称、别名或按键搜索。展开分组即可修改别名和快捷键。带默认值的快捷键始终显示「↺」，改动后可点击恢复。无默认值的快捷键可悬停点击「×」解绑，也可在录制时按退格键。
 4. **连接 AI（可选）**：在「设置 › 智能 › 模型配置」接入本机 CLI 或模型服务。
 
-在设置中，使用文本片段、快捷脚本、快速链接或快速操作的「更多」菜单即可停用或重新启用条目，保留原有内容和快捷键。点系统动作或插件命令名称旁的箭头，可在原位展开配置。
+在设置中，使用文本片段、快速链接或快速操作的「更多」菜单即可停用或重新启用条目，保留原有内容和快捷键。点系统动作或插件命令名称旁的箭头，可在原位展开配置。
 
 在「设置 › 文件搜索 › 本地索引」点「重建索引」可查看进度。点「取消重建」可继续使用原索引。重建完成后会显示更新时间。
 
@@ -112,7 +112,6 @@ brew install --cask niall-young/asky/asky
 | 剪贴板历史 | `⌃⇧C` 或 `cb` |
 | AI 对话 | `⌃⇧A` 打开，`⌘↵` 转向，`⌃⇧↑` / `⌃⇧↓` 调节思考强度 |
 | 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索 |
-| 快捷脚本 | `scr` 搜索，`scrc` 新建，`scrh` 运行历史 |
 | 文本片段 | `sn` 搜索，`snc` 新建，`snm` 管理 |
 | 快速链接 | `ql` 搜索，`qlc` 新建 |
 | 截图工具 | `cap` 区域/窗口（放大镜按 `C` 取色），`capl` 长图，`capf` 全屏，`capo` 取字，`capp` 贴图（滚轮缩放、`⌥`+滚轮调透明），`capa` 截图问 AI |
@@ -123,7 +122,7 @@ brew install --cask niall-young/asky/asky
 
 <details><summary><b>URL Scheme（<code>asky://</code>）</b></summary>
 
-在启动器按 `⇧⌘C` 或从「更多」复制深层链接，供 Apple 快捷指令或终端 `open` 调用。可选参数 `q` 最长 512 字符；外部链接不可直接提交终端命令或退出应用，脚本、带参指令与系统动作首次调用需确认。
+在启动器按 `⇧⌘C` 或从「更多」复制深层链接，供 Apple 快捷指令或终端 `open` 调用。可选参数 `q` 最长 512 字符；外部链接不可直接提交终端命令或退出应用，带参指令与系统动作首次调用需确认。
 
 | 链接 | 用途 |
 | --- | --- |
@@ -132,11 +131,9 @@ brew install --cask niall-young/asky/asky
 | `asky://windows?q=Xcode` | 搜索打开的窗口 |
 | `asky://note/<UUID>` | 打开笔记 |
 | `asky://chat?prompt=Hello&new=1` | 新建对话并预填草稿（不自动发送） |
-| `asky://settings/<tab>` | 打开[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)（如 `iCloudSync`、`mcp`、`scriptCommands`） |
+| `asky://settings/<tab>` | 打开[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)（如 `iCloudSync`、`mcp`） |
 | `asky://color-picker` | 启动屏幕取色 |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | 搜索文件或网页 |
-| `asky://command/script-search` / `script-create` / `script-history` | 快捷脚本搜索、新建与运行历史 |
-| `asky://script/<UUID>?q=Asky` | 向已保存的快捷脚本传入一个参数 |
 | `asky://quicklink/<UUID>?q=Asky` | 带参数打开快速链接 |
 | `asky://snippet/<id>` | 展开文本片段 |
 | `asky://quick-action/<id>` | 对选中文字执行快速操作 |
@@ -205,14 +202,13 @@ Drop in screenshots or PDFs, or link the active window. Antigravity currently ac
 - **Parallel tasks & web research**: Stream up to three independent tasks in one window with mid-run steering and inline forms, plus keyless parallel web research (up to four read-only sub-tasks).
 - **Desktop actions in chat** let you find and open files in Launcher search folders, switch apps, and tile a specific window. Quitting, force quitting, restarting, hiding multiple apps, and closing a window always require approval.
 - **Continue a task in chat.** Search authorized bookmarks and history, switch regular Chrome and ego tabs, fill in snippet variables, copy records, continue a calculation, or convert time zones and timestamps. Asky flags repeated or missing local times at daylight saving transitions. Pausing clipboard recording keeps authorized history available.
-- **Approval for each action.** Even with full access, Asky asks before running scripts, plugins or Shortcuts, changing command settings, pasting into another app, clearing records, editing contacts or handing a command to your terminal. Only commands you explicitly supply go to your preferred terminal. Asky cannot verify their exit status. Attachments stay in the current draft and contact actions open the relevant app without sending anything.
+- **Approval for each action.** Even with full access, Asky asks before running plugins or Shortcuts, changing command settings, pasting into another app, clearing records, editing contacts or handing a command to your terminal. Only commands you explicitly supply go to your preferred terminal. Asky cannot verify their exit status. Attachments stay in the current draft and contact actions open the relevant app without sending anything.
 - You can **enable features in chat** and have the built-in assistant open them immediately. Each activation requires your approval. External MCP clients cannot enable features. macOS permissions require separate consent.
 - **Memory & persona**: Edit `SOUL.md` (Persona) and `MEMORY.md` (Memory) under **Settings › Agent**, with cross-language recall across long-term memory, local monthly journals, and opted-in chats.
 - **Reusable outputs & cross-app actions**: Zoom native vector Mermaid diagrams and export PNGs, copy or export CSV tables, inspect line diffs, and save replies as Skills or hand them off to a coding assistant. Use global Quick Actions on selected text and integrate with Apple Calendar, Reminders, Notes, Contacts, Maps, and Messages.
 
 #### Built-in Tools
 
-- **[Script Commands](docs/script-commands.md#english)**: Create, test-run, and import Shell, Python, AppleScript, and Node.js scripts (with Raycast metadata support), complete with argument prompts, non-blocking progress feedback, and 200-run local history.
 - **[Notepad](docs/notepad.md)**: Press `⌥N` for a floating live Markdown editor with syntax highlighting, task lists, embedded images, and full-text search.
 - **[Snippets](docs/snippets.md)**: Rich-text template editor with tag filtering, dynamic placeholders, and global alias expansion.
 - **Clipboard history**: Stores text, images, and files locally; find screenshots by text inside them via offline OCR and paste as PNG or TIFF.
@@ -223,6 +219,7 @@ Drop in screenshots or PDFs, or link the active window. Antigravity currently ac
 
 - **iCloud sync**: Incremental two-way sync via CloudKit or iCloud Drive for notes and images, snippets, AI memory, persona, and shared settings, keeping separate copies on note conflicts.
 - **Backups & Raycast import**: JSON backups cover 14 categories. Open encrypted or unencrypted Raycast Classic and 2.x `.rayconfig` files locally, or import standalone snippet and quicklink JSON exports. Preview available and skipped counts by category before merging or replacing items.
+- [Script Commands](docs/script-commands.md#english) is temporarily unavailable. Local scripts, run history, aliases and hotkey settings are preserved.
 - **Native & private**: Built with SwiftUI and AppKit in 8 interface languages with Liquid Glass on macOS 26+. Local search and clipboard work offline, API keys stay in the macOS Keychain, and no user data is sent to the developer's servers—see [PRIVACY.md](PRIVACY.md).
 
 Asky opens a five-step welcome tour on first launch after a fresh install. Upgrades skip the tour. Choose **Import from Backup** at the bottom left of the first screen to select what to restore from an Asky backup or a Raycast file. Once you finish or close the tour or successfully import a backup, it won't open automatically again. Only Debug builds offer **Preview Welcome Tour** in the menu bar.
@@ -250,7 +247,7 @@ Or download the notarized DMG from [GitHub Releases](https://github.com/Niall-Yo
 3. **Shortcuts**: In **Settings › Shortcuts**, select one or more categories and search by name, alias, or key combination. Expand a group to edit aliases and configurable shortcuts. Shortcuts with defaults always show **↺**, which becomes available after a change. To remove an optional binding, hover and click **×** or press Delete while recording.
 4. **AI (optional)**: Connect a signed-in local CLI or model provider in **Settings › Intelligence › Model Configuration**.
 
-In Settings, use **More** to disable or re-enable a snippet, script command, quicklink, or quick action while keeping its content and shortcuts. Click the arrow beside a system action or plugin command to edit its options inline.
+In Settings, use **More** to disable or re-enable a snippet, quicklink, or quick action while keeping its content and shortcuts. Click the arrow beside a system action or plugin command to edit its options inline.
 
 In **Settings › File Search › Local Index**, click **Rebuild Index** to track progress. Click **Cancel Rebuild** to keep using the previous index. The row shows the last successful rebuild time.
 
@@ -273,7 +270,6 @@ In **Settings › Window Management**, browse tiling commands or apply a Rectang
 | Clipboard history | `⌃⇧C` or `cb` |
 | AI chat | `⌃⇧A` open, `⌘↵` steer, `⌃⇧↑` / `⌃⇧↓` adjust reasoning effort |
 | Notepad | `⌥N` or `note` open, `nc` create, `ns` search |
-| Script Commands | `scr` search, `scrc` create, `scrh` run history |
 | Snippets | `sn` search, `snc` create, `snm` manage |
 | Quicklinks | `ql` search, `qlc` create |
 | Screenshots | `cap` region/window (`C` with loupe to pick color), `capl` scrolling, `capf` full screen, `capo` OCR, `capp` pin (scroll/pinch zoom, `⌥`+scroll opacity), `capa` ask AI |
@@ -284,7 +280,7 @@ In **Settings › Window Management**, browse tiling commands or apply a Rectang
 
 <details><summary><b>URL Scheme (<code>asky://</code>)</b></summary>
 
-Press `⇧⌘C` in the launcher or choose **Copy Deep Link** from **More** for Apple Shortcuts or `open` in Terminal. The optional `q` parameter accepts up to 512 characters. External links cannot submit arbitrary terminal commands or quit Asky, and saved scripts, parameterized commands, and system actions require consent on first use.
+Press `⇧⌘C` in the launcher or choose **Copy Deep Link** from **More** for Apple Shortcuts or `open` in Terminal. The optional `q` parameter accepts up to 512 characters. External links cannot submit arbitrary terminal commands or quit Asky, and parameterized commands and system actions require consent on first use.
 
 | Link | Action |
 | --- | --- |
@@ -293,11 +289,9 @@ Press `⇧⌘C` in the launcher or choose **Copy Deep Link** from **More** for A
 | `asky://windows?q=Xcode` | Find open windows |
 | `asky://note/<UUID>` | Open a note |
 | `asky://chat?prompt=Hello&new=1` | Start a new chat with an unsent draft |
-| `asky://settings/<tab>` | Open a [settings tab](Packages/KulaCore/Sources/Router/AskyURLRoute.swift) (e.g. `iCloudSync`, `mcp`, `scriptCommands`) |
+| `asky://settings/<tab>` | Open a [settings tab](Packages/KulaCore/Sources/Router/AskyURLRoute.swift) (e.g. `iCloudSync`, `mcp`) |
 | `asky://color-picker` | Pick a screen color |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | Search files or the web |
-| `asky://command/script-search` / `script-create` / `script-history` | Search, create, or view history for Script Commands |
-| `asky://script/<UUID>?q=Asky` | Pass an argument to a saved Script Command |
 | `asky://quicklink/<UUID>?q=Asky` | Open a Quicklink with a query |
 | `asky://snippet/<id>` | Expand a snippet |
 | `asky://quick-action/<id>` | Run a Quick Action on selected text |

@@ -16,6 +16,13 @@ public struct AskyCommandLink: Equatable, Sendable {
         case fileSearch = "file-search"
     }
 
+    /// Keep parsing old links so the app and asky_open can stop them before consent.
+    public static let retiredScriptCommandIDs: Set<String> = ["script-search", "script-create", "script-history"]
+
+    public var isRetiredScript: Bool {
+        kind == .script || (kind == .command && Self.retiredScriptCommandIDs.contains(id))
+    }
+
     public let kind: Kind
     public let id: String
     public let query: String?

@@ -516,12 +516,12 @@ private enum LauncherDeepLinkRegression {
             let route = try await verify(row("search-command", id))
             try check(route == .command(.init(.command, id)), id)
         }
-        let history = AskyCommandLink(.command, "script-history")
-        try check(history.url?.absoluteString == "asky://command/script-history", "script history URL")
-        try check(await dispatcher.resolve(history) != nil, "script history route")
-        app.preferences.disabledSearchCommands.insert("script-history")
-        try check(await dispatcher.resolve(history) == nil, "disabled script history")
-        app.preferences.disabledSearchCommands.remove("script-history")
+        for id in ["script-search", "script-create", "script-history"] {
+            let link = AskyCommandLink(.command, id)
+            try check(await dispatcher.resolve(link) == nil, "retired command \(id)")
+            try check(await dispatcher.open(link) == .cancelled, "must ignore \(id) without prompting")
+            try check(model.commandLinkURL(for: row("search-command", id)) == nil, "retired copy link")
+        }
         for (term, id) in [("Search Snippets", "snippets"), ("new note", "notepad-create"),
                            ("管理片段", "snippet-manage"), ("搜索笔记", "notepad-search")] {
             try check(model.matchSearchCommands(for: term, pinyinQuery: nil).contains { $0.target.identifier == id },
@@ -584,37 +584,15 @@ private enum LauncherDeepLinkRegression {
         guard let noteRow = model.results.first else { throw NSError(domain: "missing note", code: 1) }
         try check(try await verify(noteRow) == .note(id: note.id), "note")
         panel.sendEvent(event(kVK_Escape))
-        let create = AskyCommandLink(.command, "script-create")
-        app.onOpenLauncherForm = { model.activeForm = $0 }
-        guard let resolved = await dispatcher.resolve(create) else { throw CocoaError(.coderInvalidValue) }
-        await resolved.run()
-        guard case .script(let form) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
-        try check(form.direct && form.original == nil, "direct script creation")
-        model.closeForm()
-        app.preferences.disabledSearchCommands.insert(create.id)
-        try check(await dispatcher.resolve(create) == nil, "disabled script creation")
-        await resolved.run()
-        try check(model.activeForm == nil, "stale create route")
-        app.preferences.disabledSearchCommands.remove(create.id)
-        try check(await dispatcher.resolve(.init(.command, "script-create", query: "echo ignored")) == nil, "create query")
-        app.onOpenLauncherForm = nil
         let argument = "C++ 中文 & % # / 🦊"
-        for placeholder in [nil, "query"] {
-            let archived = ScriptCommand(title: "Sample", script: "true", argumentPlaceholder: placeholder, isEnabled: false)
-            try app.scriptStore.upsert(archived)
-            app.reloadScriptCommands()
-            guard let script = app.scriptCommands.first(where: { $0.id == archived.id }), script.isEnabled else {
-                throw CocoaError(.coderValueNotFound)
-            }
-            try await verify(ScriptLauncherDomain.row(script))
-            if script.requiresArgument {
-                model.enterScript(script, text: argument)
-                guard let result = model.results.first else { throw NSError(domain: "missing script", code: 1) }
-                try check(try await verify(result) == .command(.init(.script, script.id.uuidString, query: argument)), "script")
-                panel.sendEvent(event(kVK_Escape))
-                try check(model.scriptScope == nil, "leave script")
-            }
+        let archived = ScriptCommand(title: "Sample", script: "exit 1", argumentPlaceholder: "query")
+        try app.scriptStore.upsert(archived)
+        for query in [nil, argument] {
+            let link = AskyCommandLink(.script, archived.id.uuidString, query: query)
+            try check(await dispatcher.resolve(link) == nil, "legacy script resolution")
+            try check(await dispatcher.open(link) == .cancelled, "legacy script dispatch")
         }
+        try check(model.activeForm == nil && !NSApp.isActive, "no editor or consent")
         let archivedSnippet = Snippet(name: "Archived", content: "Welcome", keyword: ";archived", enabled: false)
         app.upsertSnippet(archivedSnippet)
         try check(await dispatcher.resolve(.init(.snippet, archivedSnippet.id)) != nil, "legacy snippet deep link")
@@ -689,7 +667,7 @@ private enum LauncherDeepLinkRegression {
         }
         try check(await dispatcher.resolve(.init(.application, "/tmp/untrusted.app")) == nil, "path injection")
         try check(await dispatcher.resolve(.init(.command, "terminal-entry", query: "echo blocked")) == nil, "terminal injection")
-        try check(seen == Set(AskyCommandLink.Kind.allCases), "missing hosts \(seen)")
+        try check(seen == Set(AskyCommandLink.Kind.allCases).subtracting([.script]), "missing hosts \(seen)")
         print("PASS \(cancelled) consent cancellations, \(executed) delivered callbacks, \(seen.count) hosts, \(plugins.count) plugin commands")
         print("PASS \(count) menu presses + keyboard copies + menu Return, \(pages.count) settings, \(AppModel.searchCommands.count) commands, \(SystemActionCatalog.all.count) system actions, \(SystemSettingCatalog.all.count) panes, \(WindowTilingCatalog.all.count) tiling, \(KeywordCommand.builtIn.count * 2) browser fallbacks")
     }

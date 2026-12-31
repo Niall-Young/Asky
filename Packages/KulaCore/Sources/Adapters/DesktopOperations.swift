@@ -28,7 +28,6 @@ public struct DesktopOperations: DesktopOperationsBridge {
     let clipRetention: @Sendable () -> ClipboardRetention
     let retention: @Sendable () -> CalculatorHistoryRetention
     let host: @MainActor @Sendable () -> (any LauncherOperationHost)?
-    var runScript: @Sendable (ScriptCommandTool, JSONValue) async throws -> AdapterOutput = { try await $0.execute($1) }
     var event: @Sendable (String, Date?) async throws -> JSONValue = { id, occurrence in
         try await desktopIO {
             let bridge = EventKitBridge()
@@ -105,10 +104,10 @@ enum OperationDomain: String, CaseIterable {
         case .terminal: return ["handoff": ["command", "directoryRef", "preferredTerminal"]]
         case .records:
             let base: Set<String> = ["kind", "ref"]
-            return ["preview": base.union(["id", "fields", "limit", "query"]), "copy": base.union(["format", "fields", "id", "occurrence"]),
+            return ["preview": base.union(["id", "fields"]), "copy": base.union(["format", "fields", "id", "occurrence"]),
                     "reveal": base.union(["fields"]), "paste": base.union(["targetRef", "fields"]),
                     "attach": base, "delete": base, "clear": ["kind"], "render": base.union(["fields", "id"]),
-                    "open": base.union(["fields", "id", "occurrence"]), "edit": base, "rerun": base]
+                    "open": base.union(["fields", "id", "occurrence"]), "rerun": base]
         case .commands:
             let base: Set<String> = ["kind", "commandRef", "revision"]
             return ["list": ["kind", "query", "limit"], "describe": base, "prepare": base.union(["args"]),

@@ -550,7 +550,6 @@ struct ResultRow: View {
             }
             return L10n.text("命令", table: .launcher, comment: "Result type")
         }
-        if result.target.kind == "script" { return L10n.text("快捷脚本") }
         if result.target.kind == "snippet" {
             return L10n.text("文本片段", table: .launcher, comment: "Result type")
         }
@@ -642,8 +641,6 @@ struct ResultRow: View {
             LauncherFunctionIcon(kind: .windowTiling(cmd))
         } else if result.target.kind == "snippet" {
             LauncherListGlyph(symbol: Snippet.listGlyph)
-        } else if result.target.kind == "script" {
-            LauncherListGlyph(symbol: ScriptLauncherDomain.listGlyph)
         } else if result.target.kind == "window-room-capture" {
             LauncherFunctionIcon(kind: .windowRoomCapture)
         } else if result.target.kind == "window-room" {

@@ -422,10 +422,9 @@ enum AISettingsRegression {
         let entries = VStack(spacing: DSSpacing.sectionGap) {
             CommandsAndAliasesSettingsView(app: app, selectedTab: .shortcut,
                 loadShortcutNames: { ["Make QR Code", "Shazam shortcut", "Text Last Image"] }).frame(height: 540)
-            ScriptCommandsSettingsView(app: app).frame(height: 645)
             ExcludedApplicationsBlock(app: app).padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
         }
-        _ = try await mount(entries, height: 1410)
+        _ = try await mount(entries, height: 765)
         try save("04b-action-entry-alignment")
         _ = try await mount(ExternalMCPDetail(app: app, id: "offline-tools",
             state: .init(name: "MCP", enabled: true, status: .failed("Offline")), back: {}), height: 500)
@@ -452,13 +451,8 @@ enum AISettingsRegression {
         let first = app.snippets.first!
         let link = app.preferences.quicklinks.first!
         let preset = app.preferences.quickActions.actions.first!
-        let script = ScriptCommand(title: "Record test", script: "echo OK")
-        try app.scriptStore.upsert(script)
-        app.reloadScriptCommands()
-        defer { try? app.scriptStore.delete(id: script.id); app.reloadScriptCommands() }
-        let records: [SettingsPreferences.RecordID] = [.script(script.id), .quickAction(preset.id), .quicklink(link.id)]
+        let records: [SettingsPreferences.RecordID] = [.quickAction(preset.id), .quicklink(link.id)]
         for id in records { app.recordEnabled(id).wrappedValue = false }
-        precondition(!PanelCommand.script(script.id).isAvailable(in: app))
         precondition(!PanelCommand.quicklink(link.id).isAvailable(in: app))
         precondition(app.preferences.quickActions.active(preset.id) == nil)
         let snippets = try await mount(SnippetsExtensionSettingsView(app: app), height: 1170)
@@ -495,7 +489,6 @@ enum AISettingsRegression {
         try await toggle(menus().first { $0.itemTitles == enable }!)
         for id in records { app.recordEnabled(id).wrappedValue = true }
         precondition(app.snippets.first(where: { $0.id == first.id })!.enabled && app.snippets.allSatisfy(\.enabled))
-        precondition(PanelCommand.script(script.id).isAvailable(in: app))
         precondition(PanelCommand.quicklink(link.id).isAvailable(in: app))
         precondition(app.preferences.quickActions.active(preset.id) != nil)
         print("PASS record menus disable, persist, re-enable", scheme)
@@ -695,8 +688,6 @@ enum AISettingsRegression {
             WindowRoomItem(bundleIdentifier: "com.apple.Safari", applicationName: "Safari", placement: .preset(.leftHalf)),
             WindowRoomItem(bundleIdentifier: "com.apple.Notes", applicationName: "备忘录", placement: .preset(.rightHalf))
         ])
-        let script = ScriptCommand(title: "提取网址信息", script: "echo OK", workingDirectory: "~/Documents")
-        app.preferences.scriptAliases[script.id.uuidString] = "urlp"
         app.upsertSnippet(Snippet(name: "工作邮箱", content: "hello@example.com", keyword: ";mail"))
         app.upsertSnippet(Snippet(name: "备用邮箱", content: "other@example.com", keyword: ";other"))
         app.preferences.quicklinks = [Quicklink(name: "项目文档", template: "~/Documents/Project", keyword: "docs")]
@@ -747,7 +738,6 @@ enum AISettingsRegression {
             window.contentMaxSize = NSSize(width: 1200, height: 3400)
             for (tab, name, height) in [(SettingsTab.shortcuts, "01-shortcuts-4groups", 650),
                                         (.systemActions, "02-system-actions-reorder", 1080),
-                                        (.scriptCommands, "03-scripts-empty-and-cell", 720),
                                         (.clipboard, "05-clipboard-flat", 750),
                                         (.calendar, "08-calendar-edges", 720),
                                         (.windows, "09-windows-groups", 1280)] {
@@ -756,17 +746,13 @@ enum AISettingsRegression {
                 try await settle(root, 550)
                 images[name, default: []].append(try OffscreenWindowRenderer.capture(window))
             }
-            try app.scriptStore.upsert(script)
-            app.reloadScriptCommands()
-            for (tab, name) in [(SettingsTab.snippets, "10-snippets-cell"), (.scriptCommands, "11-script-cell"),
+            for (tab, name) in [(SettingsTab.snippets, "10-snippets-cell"),
                                 (.quicklinks, "12-quicklink-cell")] {
                 window.setContentSize(NSSize(width: SettingsMetrics.windowWidth, height: tab == .snippets ? 1180 : 820))
                 app.settingsRouter.selectTab(tab)
                 try await settle(root, 550)
                 images[name, default: []].append(try OffscreenWindowRenderer.capture(window))
             }
-            try app.scriptStore.delete(id: script.id)
-            app.reloadScriptCommands()
             if ProcessInfo.processInfo.environment["ASKY_CAPTURE_ALL_SETTINGS"] == "1" {
                 let pages = output.appending(path: "pages")
                 try FileManager.default.createDirectory(at: pages, withIntermediateDirectories: true)

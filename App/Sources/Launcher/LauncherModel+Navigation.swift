@@ -151,8 +151,6 @@ extension LauncherModel {
         let text = query ?? (isBrowserHistoryScope ? "" : inputText)
         isClipboardScope = false
         clipboardScopeText = ""
-        scriptScope = nil
-        scriptArgument = ""
         quicklinkScope = nil
         quicklinkText = ""
         pluginScope = nil
@@ -168,12 +166,6 @@ extension LauncherModel {
             menuSearchOpenedDirectly = false
         }
         if value != filter { filterOpenedDirectly = false }
-        if value != .scriptHistory {
-            scriptHistoryTarget = nil
-            scriptHistoryReturn = nil
-            scriptHistoryRecords = []
-            scriptHistoryRows = []
-        }
         if value != .snippets { snippetRows = [] }
         if value != .notepadSearch { notepadSearchRows = [] }
         if value != filter { selectedTags.removeAll() }
@@ -234,8 +226,8 @@ extension LauncherModel {
     /// Clear search text in place. Arguments, folders and plugin pages own their navigation.
     private var clearsQueryOnEscape: Bool {
         if !hasScope || isTabScope || isBookmarkScope || isBrowserHistoryScope { return true }
-        guard filter != .all, scriptScope == nil, folderScope == nil else { return false }
-        return filter == .scriptHistory || isDirectFilterSession || isWindowSearch
+        guard filter != .all, folderScope == nil else { return false }
+        return isDirectFilterSession || isWindowSearch
     }
 
     func handleEscape() {
@@ -254,16 +246,6 @@ extension LauncherModel {
             return
         }
         guard hasScope else { return }
-        if filter == .scriptHistory {
-            if let previous = scriptHistoryReturn {
-                setFilter(.scriptSearch, query: previous.query)
-                selection = min(previous.selection, max(0, results.count - 1))
-                filterOpenedDirectly = previous.direct
-            } else {
-                setFilter(.all, query: "")
-            }
-            return
-        }
         if isBrowserHistoryScope {
             inputState.replaceRawQuery("", keywords: app.keywords)
             update()
@@ -274,16 +256,6 @@ extension LauncherModel {
             clipboardScopeText = ""
             onLeaveClipboard()
             update()
-            return
-        }
-        if let script = scriptScope {
-            scriptScope = nil
-            scriptArgument = ""
-            inputState.replaceRawQuery("", keywords: app.keywords)
-            update()
-            if filter == .scriptSearch, let index = results.firstIndex(where: { $0.target.identifier == script.id.uuidString }) {
-                selection = index
-            }
             return
         }
         if quicklinkScope != nil {
@@ -323,7 +295,7 @@ extension LauncherModel {
         guard showsBackButton else { return }
         typeMenu.close()
         closeActionsMenu()
-        if filter == .scriptHistory || isClipboardScope || pluginScope != nil || isBrowserHistoryScope {
+        if isClipboardScope || pluginScope != nil || isBrowserHistoryScope {
             leaveCommand()
         } else if let previous = folderStack.popLast() {
             if folderStack.isEmpty && filter == .all { fileType = .all }
@@ -346,11 +318,6 @@ extension LauncherModel {
     func backspaceOnEmptyInput() -> Bool {
         if isClipboardScope {
             guard clipboardScopeText.isEmpty else { return false }
-            leaveCommand()
-            return true
-        }
-        if scriptScope != nil {
-            guard scriptArgument.isEmpty else { return false }
             leaveCommand()
             return true
         }
@@ -418,7 +385,6 @@ extension LauncherModel {
         case "keyword-match", "quicklink-keyword-match", "launcher-alias", "terminal-command": return true
         case "snippet": return result.score >= 1000
         case SettingsPageCommands.resultKind: trigger = app.preferences.settingsPageAliases[id]
-        case "script": trigger = app.preferences.scriptAlias(for: id)
         case "search-command": trigger = app.commandKeyword(id)
         case "plugin-command": trigger = pluginCommands.first { $0.id == id }?.command.keyword
         case SystemSettingsLauncherDomain.resultKind: trigger = app.preferences.systemSettingAliases[id]
@@ -430,7 +396,6 @@ extension LauncherModel {
 
     func keyword(for result: SearchResult) -> String? {
         guard result.source == .keyword else { return nil }
-        if result.target.kind == "script" { return app.preferences.scriptAlias(for: result.target.identifier) }
         if result.target.kind == "application-menu-item"
             || result.target.kind == "application-menu-permission"
             || result.target.kind == AICapabilitiesLauncherDomain.targetKind {
@@ -438,7 +403,6 @@ extension LauncherModel {
         }
         if result.target.kind == "search-command",
            AppModel.quicklinkCommandIDs.contains(result.target.identifier)
-            || AppModel.scriptCommandIDs.contains(result.target.identifier)
             || SnippetCommand(rawValue: result.target.identifier) != nil
             || ContactsCommand(rawValue: result.target.identifier) != nil || CalendarCommand(rawValue: result.target.identifier) != nil {
             let keyword = app.commandKeyword(result.target.identifier)
@@ -484,7 +448,6 @@ extension LauncherModel {
     func commandTag(for result: SearchResult) -> String? {
         let kind = result.target.kind
         let id = result.target.identifier
-        if kind == "script" { return scriptScope == nil ? app.preferences.scriptAlias(for: id) : nil }
         if kind == "quicklink-expanded"
             || kind == "application-menu-item"
             || kind == "application-menu-permission"
@@ -599,7 +562,7 @@ extension LauncherModel {
             let snippetCommand = SnippetCommand(rawValue: command.id)
             let notepadCommand = NotepadCommand(rawValue: command.id)
             let calendarCommand = CalendarCommand(rawValue: command.id)
-            let isCategory = command.id == AppModel.quicklinkCreate.0 || command.id == AppModel.scriptCreate.0
+            let isCategory = command.id == AppModel.quicklinkCreate.0
                 || calendarCommand != nil || snippetCommand != nil || notepadCommand != nil
                 || ContactsCommand(rawValue: command.id) != nil || LauncherFilter(commandID: command.id) != nil
                 || ["newChat", "clipboard", "bookmark", "browserHistory", "tabs", "link", "colorPicker",
@@ -674,14 +637,10 @@ extension LauncherModel {
             ["ask ai", "window ai", "capture window", "window to ai", "link window", "截取当前窗口到 AI", "截取窗口到 AI", "窗口截图", "当前窗口", "截屏问 AI", "链接窗口"]
         case "colorHistory":
             ["color history", "颜色历史"]
-        case "link", "quickLinks", AppModel.quicklinkCreate.0, AppModel.scriptCreate.0:
+        case "link", "quickLinks", AppModel.quicklinkCreate.0:
             AppModel.commandAliases(for: id)
         case "clipboard":
             ["clipboard", "clipboard history", "search clipboard"]
-        case "script-history":
-            ["script run history", "脚本历史"]
-        case "script-search":
-            ["search script commands", "scripts", "搜索脚本"]
         case "shortcuts":
             ["shortcut", "shortcuts", "apple shortcuts", "search shortcuts"]
         case "windows":
@@ -759,10 +718,6 @@ extension LauncherModel {
         if let notepadCommand = NotepadCommand(rawValue: r.target.identifier), notepadCommand != .search {
             onHide()
             onOpenNotepad?(notepadCommand)
-            return
-        }
-        if r.target.identifier == AppModel.scriptCreate.0 {
-            performScriptOperation(.create)
             return
         }
         if r.target.identifier == AppModel.quicklinkCreate.0 {
