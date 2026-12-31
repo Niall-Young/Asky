@@ -32,6 +32,8 @@ private struct ChatStreamingCursorKey: EnvironmentKey {
     static let defaultValue = false
 }
 extension EnvironmentValues {
+    @Entry var chatDisclosureAnchor: ChatBubbleAnchorBox?
+
     var chatStreamingCursor: Bool {
         get { self[ChatStreamingCursorKey.self] }
         set { self[ChatStreamingCursorKey.self] = newValue }
@@ -221,6 +223,36 @@ class ChatSelectableTextView: NSTextView {
 
     @objc private func performBubbleShare(_ sender: Any?) {
         contextActions?.share()
+    }
+
+    weak var disclosureAnchor: ChatBubbleAnchorBox? {
+        didSet {
+            if disclosureAnchor !== oldValue { window?.invalidateCursorRects(for: self) }
+        }
+    }
+
+    // The SwiftUI mask only hides glyphs. AppKit rebuilds cursor rects for the full
+    // paragraph, independently of the action cursor used by cursorUpdate and mouseMoved.
+    override func addCursorRect(_ rect: NSRect, cursor: NSCursor) {
+        guard let button = disclosureAnchor?.view, let window, button.window === window else {
+            super.addCursorRect(rect, cursor: cursor)
+            return
+        }
+        let covered = rect.intersection(convert(button.bounds, from: button))
+        guard !covered.isEmpty else {
+            super.addCursorRect(rect, cursor: cursor)
+            return
+        }
+        var remainder = rect
+        for (edge, distance) in [(CGRectEdge.minYEdge, covered.minY - rect.minY),
+                                 (.maxYEdge, rect.maxY - covered.maxY),
+                                 (.minXEdge, covered.minX - rect.minX),
+                                 (.maxXEdge, rect.maxX - covered.maxX)] where distance > 0 {
+            let parts = remainder.divided(atDistance: distance, from: edge)
+            super.addCursorRect(parts.slice, cursor: cursor)
+            remainder = parts.remainder
+        }
+        super.addCursorRect(covered, cursor: .arrow)
     }
 
     override func resetCursorRects() {

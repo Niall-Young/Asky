@@ -876,6 +876,7 @@
 "已贴表情 %@" = "Réaction %@ ajoutée";
 "删除这条消息？" = "Supprimer ce message ?";
 "这会永久删除你的消息。此操作无法撤销" = "Votre message sera définitivement supprimé. Cette action est irréversible.";
+"展开全部" = "Afficher tout";
 "展开全部表情" = "Afficher tous les emojis";
 "收起全部表情" = "Masquer tous les emojis";
 "笑脸和人物" = "Smileys et personnes";

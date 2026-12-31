@@ -19,6 +19,7 @@ extension EnvironmentValues {
 @MainActor
 final class TranscriptViewport {
     let revealHighlight = ReplyRevealHighlightState()
+    let userMessageExpansion = UserMessageExpansion()
     enum AutoLoadDirection {
         case older
         case newer

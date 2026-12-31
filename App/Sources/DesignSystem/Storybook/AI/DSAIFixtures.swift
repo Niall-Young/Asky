@@ -12,6 +12,13 @@ enum DSAIScene: String, CaseIterable {
 @MainActor enum DSAIFixtures {
     static let prompt = "周五下午有空安排一小时的设计评审吗？"
     static let reply = "周五下午有两个空档，14:00 和 16:30 都能留出一小时。\n\n建议选 **14:00**，评审结束后还有时间整理反馈。"
+    static let brief = """
+    帮我把评审议程整理成一封邀请邮件，发给设计、产品和开发同事。时间定在本周五下午两点到三点，地点是三楼会议室，远程参会的同事可以用日历里的视频链接加入。开头先说明这次评审要确定哪些交互可以进入开发，哪些还需要补充原型。请大家提前看一下上周的访谈记录，挑一个自己最关心的问题带到会上。
+
+    前十分钟由小林演示从输入问题到收到回复的完整流程。接下来半小时讨论输入框在窄窗口下的表现，以及引用较长的回复时，怎样让人看清上下文。
+
+    最后留二十分钟确认分工和完成时间。请把需要提前阅读的材料放在邮件末尾，方便大家查找。不能参会的同事可以在周四下班前把意见留在设计稿里，我会在会上代为转达。
+    """
     static let stream = ReplyStreamMarkdown(reply, streaming: false)
     static let rich = """
     建议把设计评审安排在 **周五下午**。
@@ -90,6 +97,7 @@ final class DSAIConversation: AgentWindowState {
                 items.append(.init(id: "follow", kind: .user, text: "那就两点吧，顺便列一下议程"))
                 items.append(.init(id: "plan", kind: .assistant, text: "先看原型，再讨论两处交互细节。", responseID: "agenda"))
                 items.append(.init(id: "steps", kind: .assistant, text: "1. 输入框的展开与收起\n2. 消息的引用与回复", responseID: "agenda"))
+                items.append(.init(id: "brief", kind: .user, text: DSAIFixtures.brief))
             }
         case .composer:
             replay(DSAIFixtures.reply, streaming: false)

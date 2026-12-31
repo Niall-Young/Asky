@@ -417,6 +417,7 @@ struct ChatBubble: View {
                                 .layoutPriority(1)
                             DSMaxWidthLayout(maxWidth: AgentLayout.userBubbleMaxWidth) {
                                 bubble(text: bodyText.isEmpty ? item.text : bodyText)
+                                    .modifier(UserMessageDisclosure(messageID: item.id))
                                     .background {
                                         TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
                                     }
