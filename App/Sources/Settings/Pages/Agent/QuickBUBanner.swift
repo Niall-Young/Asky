@@ -45,7 +45,10 @@ struct QuickBUCell: View {
     var body: some View {
         let title = L10n.text("QuickBU 浏览器操控")
         DSSectionCard {
-            DSCell(title: title, icon: "macwindow") {
+            DSCell(title: title, artwork: {
+                Image("QuickBULogo").resizable().scaledToFit().dsRowIcon()
+                    .dsGeometrySample("quickbu-logo")
+            }) {
                 DSAsyncActivity(busy: setup.installing) { visible in
                     if setup.installed && !visible && !setup.installing {
                         if setup.enabled && setup.connected == false {

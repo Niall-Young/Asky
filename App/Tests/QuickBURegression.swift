@@ -213,6 +213,8 @@ enum QuickBURegression {
         precondition(!below.isEmpty && banner.minX == 16 && size.width - banner.maxX == 16)
         precondition(below.allSatisfy { $0.minX == banner.minX && $0.maxX == banner.maxX })
         precondition(cell.height == 46 && cell.minY - banner.maxY == 8)
+        let logo = frames["quickbu-logo"]!
+        precondition(logo == CGRect(x: cell.minX + 16, y: cell.midY - 8, width: 16, height: 16))
         precondition(image.size == CGSize(width: 88, height: 55) && image.minX - banner.minX == 8)
         precondition(image.minY - banner.minY == 8 && banner.maxY - image.maxY == 8)
         precondition(subtitle.height == 20 && button.minX - subtitle.maxX >= 24)
@@ -222,6 +224,12 @@ enum QuickBURegression {
         precondition(button.height == 32 && DSButton.Style.banner.radius == 8)
         func capture(_ kind: String) throws {
             let image = try OffscreenWindowRenderer.capture(window)
+            // The official blue tile fills its slot right up to all four rounded edges.
+            let x = Int(logo.minX * 2), y = Int(logo.minY * 2)
+            for (dx, dy) in [(1, 16), (30, 16), (16, 1), (16, 30)] {
+                let color = image.colorAt(x: x + dx, y: y + dy)!.usingColorSpace(.sRGB)!
+                precondition(color.blueComponent - color.redComponent > 0.5)
+            }
             let rect = CGRect(x: 0, y: (banner.minY - 10) * 2, width: size.width * 2,
                               height: (cell.maxY - banner.minY + 20) * 2)
             let cropped = NSBitmapImageRep(cgImage: image.cgImage!.cropping(to: rect)!)
