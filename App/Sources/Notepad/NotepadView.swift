@@ -100,6 +100,7 @@ struct NotepadView: View {
                         let rect = menu.frame(in: geometry.size)
                         menu
                             .frame(width: rect.width, height: rect.height)
+                            .measureNotepadChrome("picker")
                             .contentShape(.rect)
                             .actionArrowCursor()
                             .id(picker)
@@ -320,6 +321,7 @@ private struct NotepadListMenuButton: View {
             aboveTriggerGap: DSSpacing.sm,
             followsLiquidGlassSetting: true
         )
+        .measureNotepadChrome("notepad-format-list-menu")
         .environment(\.settingsMoreMenuMotion, .quick)
         .onHover { inside in
             hovered = inside
@@ -386,6 +388,7 @@ private struct NotepadButton: View {
         }
         .accessibilityLabel(tooltip)
         .accessibilityIdentifier(identifier)
+        .measureNotepadChrome(identifier)
     }
 }
 

@@ -637,6 +637,207 @@ enum NotepadRegression {
         print("Note and action picker scrolling passed")
     }
 
+    /// Snapshot the transparent document itself. Alpha isolates actual ink and decoration
+    /// pixels from the frosted window, including the area outside the text container.
+    private static func checkBlockPixels(_ editor: NotepadTextView) throws {
+        guard let layout = editor.layoutManager as? NotepadLayoutManager, let container = editor.textContainer,
+              let storage = editor.textStorage else { throw CocoaError(.coderValueNotFound) }
+        let origin = editor.textContainerOrigin
+        let left = origin.x + container.lineFragmentPadding
+        let height = layout.defaultLineHeight(for: NotepadTextView.editorFont)
+        let original = editor.editorScheme
+        let appearance = editor.appearance
+        defer {
+            editor.editorScheme = original
+            editor.appearance = appearance
+            editor.replaceEntireDocument("")
+        }
+        func hasLanguageAnchor(_ view: NSView) -> Bool {
+            view is SettingsChoiceAnchorView || view.subviews.contains(where: { hasLanguageAnchor($0) })
+        }
+        func snapshot() throws -> NSBitmapImageRep {
+            layout.ensureLayout(for: container)
+            editor.layoutSubtreeIfNeeded()
+            let rect = editor.bounds
+            guard let rep = editor.bitmapImageRepForCachingDisplay(in: rect) else { throw CocoaError(.coderInvalidValue) }
+            editor.cacheDisplay(in: rect, to: rep)
+            return rep
+        }
+        func caret(at offset: Int) throws -> CGRect {
+            editor.setSelectedRange(NSRange(location: offset, length: 0))
+            editor.updateInsertionPointStateAndRestartTimer(false)
+            editor.layoutSubtreeIfNeeded()
+            guard let indicator = editor.subviews.compactMap({ $0 as? NSTextInsertionIndicator }).first else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            return indicator.frame
+        }
+        func alpha(_ image: NSBitmapImageRep, _ x: CGFloat, _ y: CGFloat) -> CGFloat {
+            let scale = CGFloat(image.pixelsWide) / image.size.width
+            return image.colorAt(x: Int(x * scale), y: Int(y * scale))?.alphaComponent ?? 0
+        }
+        func checkBar(_ image: NSBitmapImageRep, first: CGRect, last: CGRect) throws {
+            let top = first.minY - NotepadMarkdown.quoteVerticalPadding
+            let bottom = last.maxY + NotepadMarkdown.quoteVerticalPadding
+            let x = left + MarkdownTextStyle.quoteWidth / 2
+            for (y, sign) in [(top, CGFloat(1)), (bottom, CGFloat(-1))] {
+                let inside = y + sign * 0.25
+                try require(alpha(image, x, inside) > 0.15 && alpha(image, left, inside) < 0.12 &&
+                            alpha(image, x, y - sign * 0.25) < 0.01 &&
+                            alpha(image, x + 6, inside) > 0.02 && alpha(image, x + 6, y - sign * 0.25) < 0.01,
+                            "Clipped or offset quote cap/gradient at \(y) in \(editor.string.prefix(25)): \(alpha(image,x,inside)), \(alpha(image,left,inside)), \(alpha(image,x+6,inside))")
+            }
+        }
+        let wrapped = String(repeating: "换行 Wrap 中文 ", count: 6)
+        for scheme in [ColorScheme.light, .dark] {
+            editor.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            editor.editorScheme = scheme
+            for token in ["> ", "[] ", "[x] "] {
+                for start in ["", "上一段\n"] {
+                    editor.replaceEntireDocument(start)
+                    editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+                    editor.insertText(token, replacementRange: editor.selectedRange())
+                    let bar = try caret(at: storage.length)
+                    let image = try snapshot()
+                    if token == "> " {
+                        try checkBar(image, first: bar, last: bar)
+                    } else {
+                        let point = CGPoint(x: left + DSSizing.checkbox / 2, y: bar.midY)
+                        let before = editor.explicitPendingBlock
+                        try require(editor.toggleTask(at: point) && editor.explicitPendingBlock == before?.toggledTask(),
+                                    "Empty task must toggle at the painted center")
+                    }
+                }
+            }
+            for text in ["", "中文", "English", "混排 Kit", wrapped] {
+                for prefix in ["> ", "- [ ] ", "- [x] ", "- ", "12. ", "# ", "## ", "### ", ""] {
+                    editor.replaceEntireDocument(prefix + text + "\n尾行")
+                    layout.ensureLayout(for: container)
+                    let first = try caret(at: 0)
+                    let glyph = layout.glyphIndexForCharacter(at: 0)
+                    let last = layout.glyphIndexForCharacter(at: (text as NSString).length)
+                    let used = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+                    let end = layout.lineFragmentUsedRect(forGlyphAt: last, effectiveRange: nil)
+                    let font = editor.markdown.caretFont(in: editor, at: 0)
+                    let lineHeight = layout.defaultLineHeight(for: font)
+                    let paragraph = storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+                    let image = try snapshot()
+                    let expectedX = left + (paragraph?.firstLineHeadIndent ?? 0)
+                    try require(first.height == lineHeight && first.minY == origin.y + used.minY &&
+                                abs(first.minX - expectedX) < 0.51 && used.minX == end.minX &&
+                                abs(used.height - font.pointSize - 8) <= 0.5,
+                                "Incorrect line height, caret or hanging indent for \(prefix)\(text.prefix(10)): \(first), \(used), \(end), x=\(expectedX)")
+                    if text == wrapped {
+                        try require(end.minY > used.minY, "Expected a wrapped line")
+                    }
+                    if prefix == "> " {
+                        let tail = CGRect(x: first.minX, y: origin.y + end.minY, width: 1, height: height)
+                        try checkBar(image, first: first, last: tail)
+                    } else if let mark = storage.attribute(.notepadTask, at: 0, effectiveRange: nil) as? NSImage,
+                              let rect = layout.taskRect(at: 0, image: mark, in: container) {
+                        let center = CGPoint(x: rect.midX, y: rect.midY)
+                        try require(rect.minX == container.lineFragmentPadding && rect.midY + origin.y == first.midY &&
+                                    layout.taskParagraphLocation(at: center) == 0 &&
+                                    alpha(image, left + rect.width / 2, rect.minY + origin.y + 0.25) > 0.08 &&
+                                    alpha(image, left + rect.width / 2, rect.maxY + origin.y - 0.25) > 0.08,
+                                    "Task ink, target and caret must share a center: \(rect), \(first)")
+                    } else if prefix == "- " || prefix == "12. " {
+                        let occupied = (0..<Int(height * 2)).filter { row in
+                            (0..<Int(expectedX - left)).contains { col in
+                                alpha(image, left + CGFloat(col), first.minY + CGFloat(row) / 2) > 0.35
+                            }
+                        }
+                        guard let top = occupied.first, let bottom = occupied.last else { throw CocoaError(.coderValueNotFound) }
+                        let mid = CGFloat(top + bottom + 1) / 4
+                        try require(abs(mid - height / 2) <= 1, "List marker offset for \(prefix)\(text.prefix(10)): \(mid)")
+                    }
+                }
+            }
+
+            for ending in ["> ", "- [ ] ", "- [x] ", "1. ", "- ", "# ", "```swift\n\n```"] {
+                let source = "正文\n" + ending
+                editor.replaceEntireDocument(source)
+                try require(editor.markdownString == source && storage.length > 3 &&
+                            editor.markdown.blockStyle(at: 3, in: storage) != .body,
+                            "An empty last block must survive reload without adding a newline: \(source.debugDescription) -> \(editor.markdownString.debugDescription)")
+            }
+            // The header and card must neither absorb the line's leading nor jump
+            // when an originally final block is followed by another paragraph.
+            for source in ["", "中文", "print(42)", "let name = \"杭州\"", wrapped + "\n第二行"] {
+                editor.replaceEntireDocument("```swift\n" + source + "\n```\n尾行")
+                editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+                let bitmap = try snapshot()
+                var full = NSRange()
+                guard storage.attribute(.notepadCodeBlock, at: 0, longestEffectiveRange: &full,
+                                        in: NSRange(location: 0, length: storage.length)) != nil else {
+                    throw CocoaError(.coderValueNotFound)
+                }
+                let glyphs = layout.glyphRange(forCharacterRange: full, actualCharacterRange: nil)
+                let card = layout.codeBlockBounds(for: glyphs)
+                let first = layout.lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+                let last = layout.lineFragmentUsedRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil)
+                let codeHeight = layout.defaultLineHeight(for: NotepadMarkdown.codeFont)
+                let controls = editor.subviews.filter { !$0.isHidden && ($0 is NotepadBlockControls.Button ||
+                    hasLanguageAnchor($0)) }.map(\.frame).sorted { $0.minX < $1.minX }
+                try require(first.minY - card.top == NotepadCodeBlock.headerHeight &&
+                            card.bottom - last.minY - codeHeight == MarkdownTextStyle.blockVerticalInset &&
+                            first.minX == NotepadCodeBlock.inset && last.minX == first.minX &&
+                            alpha(bitmap, left + 1, origin.y + card.top + NotepadCodeBlock.headerHeight / 2) > 0.02 &&
+                            alpha(bitmap, left, origin.y + card.top) < 0.01 &&
+                            alpha(bitmap, editor.bounds.midX, origin.y + card.bottom - 0.5) > 0.02 &&
+                            alpha(bitmap, editor.bounds.midX, origin.y + card.bottom + 0.5) < 0.01,
+                            "Code background, insets or corner clipping for \(source.prefix(10)): \(card) \(first) \(last)")
+                try require(controls.count == 2 && controls[0].maxX < controls[1].minX &&
+                            controls[1].maxX == editor.bounds.width - left - 6 &&
+                            controls.allSatisfy { $0.midY == origin.y + card.top + NotepadCodeBlock.headerHeight / 2 },
+                            "Language and copy controls drifted: \(controls) vs \(card)")
+            }
+
+            editor.replaceEntireDocument("**加粗 Bold** *斜体 Italic*\n~~中文 HHH~~\n[链接 HHH](https://asky.app)\n行内 `code` 示例\n---\n尾行")
+            editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+            let image = try snapshot()
+            for (key, name) in [(NSAttributedString.Key.strikethroughStyle, "中文 HHH"), (.underlineStyle, "链接 HHH"),
+                                (.notepadInlineCode, "code"), (.notepadBold, "加粗"), (.notepadItalic, "斜体"), (.attachment, "\u{fffc}")] {
+                let range = (editor.string as NSString).range(of: name)
+                try require(range.location != NSNotFound && storage.attribute(key, at: range.location, effectiveRange: nil) != nil,
+                            "Missing \(key) fixture")
+                let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                let rect = layout.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: origin.x, dy: origin.y)
+                let box = layout.bodyLineBox(at: glyphs.location).offsetBy(dx: origin.x, dy: origin.y)
+                if key == .notepadInlineCode {
+                    let pill = layout.inlineCodePillRect(for: glyphs, in: container,
+                        fragment: layout.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil),
+                        font: NotepadMarkdown.codeFont, origin: origin)
+                    try require(pill.midY == box.midY && pill.height <= 22 &&
+                                alpha(image, pill.minX + 1, pill.midY) > 0.02,
+                                "Inline code fill must center on the font box: \(pill), \(box)")
+                } else if key == .attachment {
+                    let rows = (Int(rect.minY * 2)..<Int(rect.maxY * 2)).filter {
+                        alpha(image, left + 2, CGFloat($0) / 2) > 0.04 &&
+                        alpha(image, editor.bounds.width - left - 2, CGFloat($0) / 2) > 0.04
+                    }
+                    try require(rows.count == 2, "Divider must span both margins at 1 pt: \(rows)")
+                } else {
+                    let widths = (0..<Int(height * 2)).map { row in
+                        (Int(rect.minX)..<Int(rect.maxX)).filter { col in
+                            alpha(image, CGFloat(col), box.minY + CGFloat(row) / 2) > 0.28
+                        }.count
+                    }
+                    let y = CGFloat(widths.firstIndex(of: widths.max()!)!) / 2
+                    if key == .strikethroughStyle || key == .underlineStyle {
+                        let expected = key == .strikethroughStyle ? height / 2 : height - 2
+                        try require(abs(y - expected) <= 1.5 && CGFloat(widths.max()!) >= rect.width * 0.65,
+                                    "Misplaced \(key) for \(name): y=\(y) \(widths)")
+                    } else {
+                        try require(widths.max()! > 0 && widths.first == 0 && widths.last == 0,
+                                    "Clipped bold/italic glyphs: \(widths)")
+                    }
+                }
+            }
+        }
+        print("Notepad block, marker, caret, decoration and hit-test pixels passed in both appearances")
+    }
+
     private static func checkInsertionIndicators(root: URL) async throws {
         let model = NotepadModel(store: try LocalStore(root: root))
         _ = try model.store.createNote(content: "笔记一")
@@ -683,6 +884,7 @@ enum NotepadRegression {
             return caret
         }
         let bodyHeight = layout.defaultLineHeight(for: NotepadTextView.editorFont)
+        try checkBlockPixels(editor)
         let headingHeight = layout.defaultLineHeight(for: MarkdownTextStyle(fontSize: 22).headingFont)
         let image = try model.images.save(NSImage(named: "ShareCardBackdropLight")!.tiffRepresentation!)
         let codeHeight = layout.defaultLineHeight(for: NotepadMarkdown.codeFont)
@@ -804,6 +1006,15 @@ enum NotepadRegression {
                             bar.height == height && abs(bar.midX - bounds.midX) <= 0.5 &&
                             bar.minX >= menu.minX && bounds.height - bar.midY == radius,
                             "Non-concentric Notes chrome in \(bounds), \(scheme), glass=\(glass): \(frames)")
+                let buttons = frames.filter { $0.key.hasPrefix("notepad-") }.map(\.value)
+                let header = buttons.filter { $0.midY == menu.midY }.sorted { $0.minX < $1.minX }
+                let footer = buttons.filter { $0.midY == bar.midY }.sorted { $0.minX < $1.minX }
+                try require(header.count == 4 && footer.count == 9 && header.first == menu &&
+                            header.last?.maxX == actions.maxX && footer.last?.maxX == bar.maxX &&
+                            footer.first?.minX == bar.minX + DSSpacing.xs &&
+                            buttons.allSatisfy { bounds.contains($0) && $0.height == height } &&
+                            zip(footer, footer.dropFirst()).allSatisfy { $0.maxX <= $1.minX },
+                            "Every icon must be centered on its own toolbar without overlaps: \(frames)")
                 let insets = scroll.contentInsets
                 let margin = editor.textContainerOrigin.x + container.lineFragmentPadding
                 try require(margin == 20 && insets.top == insets.bottom &&
@@ -815,7 +1026,8 @@ enum NotepadRegression {
                     try require(abs(layout.defaultLineHeight(for: font) + spacing - font.pointSize - 8) < 0.5,
                                 "Expected font size + 8 leading for \(font)")
                 }
-                editor.replaceEntireDocument(String(repeating: "长文滚动测试 Markdown\n", count: 80))
+                let longText = String(repeating: "长文滚动测试 Markdown\n", count: 40)
+                editor.replaceEntireDocument(longText + "```swift\nlet name = \"中文\"\n```\n" + longText)
                 layout.ensureLayout(for: container)
                 editor.sizeToFit()
                 scroll.layoutSubtreeIfNeeded()
@@ -826,6 +1038,16 @@ enum NotepadRegression {
                 for (y, topActive, bottomActive) in positions {
                     clip.scroll(to: NSPoint(x: 0, y: y))
                     scroll.reflectScrolledClipView(clip)
+                    editor.layoutSubtreeIfNeeded()
+                    guard let code = editor.markdown.blocks.first, let glyph = layout.notepadGlyph(at: code.start),
+                          let copy = editor.subviews.compactMap({ $0 as? NotepadBlockControls.Button }).first else {
+                        throw CocoaError(.coderValueNotFound)
+                    }
+                    let firstLine = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+                    let centerY = editor.textContainerOrigin.y + firstLine.minY - NotepadCodeBlock.headerHeight / 2
+                    let atCode = topActive && bottomActive
+                    try require(copy.isHidden != atCode && (!atCode || copy.frame.midY == centerY),
+                                "Scrolling must keep the copy button attached to its header: \(copy.frame) at \(y)")
                     guard let blur = scroll.subviews.compactMap({ $0 as? ScrollEdgeBlurOverlay.EdgeBlurHostView }).first else {
                         throw CocoaError(.coderValueNotFound)
                     }
@@ -842,9 +1064,64 @@ enum NotepadRegression {
                                 blur.spec.bottomFadeHeight == (bottomActive ? insets.bottom : 0),
                                 "Gradient and progressive blur must follow the exposed edges at \(y): \(blur.spec)")
                 }
-                print("Notes chrome passed \(scheme), glass=\(glass), native=\(WindowSurface.usesNativeGlass), \(frames)")
+                print("Notes chrome passed \(scheme), glass=\(glass), native=\(WindowSurface.usesNativeGlass), buttons=\(buttons.count)")
             }
         }
+    }
+
+    /// Measure ink within a known button/row, excluding the frosted backdrop.
+    private static func inkBounds(_ bitmap: NSBitmapImageRep, in rect: CGRect, scheme: ColorScheme) -> CGRect {
+        let scale = CGFloat(bitmap.pixelsWide) / bitmap.size.width
+        let region = rect.intersection(CGRect(origin: .zero, size: bitmap.size))
+        guard !region.isEmpty else { return .null }
+        var result = CGRect.null
+        for y in Int(region.minY * scale)..<Int(region.maxY * scale) {
+            for x in Int(region.minX * scale)..<Int(region.maxX * scale) {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                      color.alphaComponent > 0.4,
+                      scheme == .dark ? color.brightnessComponent > 0.54 : color.brightnessComponent < 0.55 else { continue }
+                result = result.union(CGRect(x: CGFloat(x) / scale, y: CGFloat(y) / scale,
+                                             width: 1 / scale, height: 1 / scale))
+            }
+        }
+        return result
+    }
+
+    // Reuse the actual window captures so menu anchoring, text and AppKit controls
+    // in the artifact are the same pixels that the regression exercised.
+    private static func saveBlockAudit(_ shots: [String: NSBitmapImageRep]) throws {
+        let arguments = CommandLine.arguments
+        guard let index = arguments.firstIndex(of: "--blocks-audit-path"), index + 1 < arguments.count else { return }
+        let size = NotepadWindowController.defaultSize
+        let width = size.width * 4
+        let height = size.height * 2
+        guard let result = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * 2), pixelsHigh: Int(height * 2),
+                                           bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                           colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else {
+            throw CocoaError(.coderInvalidValue)
+        }
+        result.size = CGSize(width: width, height: height)
+        guard let context = NSGraphicsContext(bitmapImageRep: result) else { throw CocoaError(.coderInvalidValue) }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = context
+        for (column, theme) in ["light", "dark"].enumerated() {
+            let x = CGFloat(column) * size.width
+            for (name, rect) in [
+                ("blocks", CGRect(x: x, y: 0, width: size.width, height: height)),
+                ("list-menu", CGRect(origin: CGPoint(x: x + 2 * size.width, y: size.height), size: size)),
+                ("list", CGRect(origin: CGPoint(x: x + 2 * size.width, y: 0), size: size))
+            ] {
+                guard let bitmap = shots[name + theme] else { throw CocoaError(.coderValueNotFound) }
+                try require(bitmap.pixelsWide == Int(rect.width * 2) && bitmap.pixelsHigh == Int(rect.height * 2),
+                            "The audit requires native 2× captures")
+                (theme == "light" ? NSColor.white : NSColor.black).setFill()
+                rect.fill()
+                bitmap.draw(in: rect)
+            }
+        }
+        guard let png = result.representation(using: .png, properties: [:]) else { throw CocoaError(.coderInvalidValue) }
+        try png.write(to: URL(fileURLWithPath: arguments[index + 1]))
     }
 
     private static func checkWindowSurfaceMultiScreenAndVisualRender(root: URL) async throws {
@@ -986,6 +1263,7 @@ enum NotepadRegression {
         try require(deleted.performDelete(id: deleted.notes[0].id) && deleted.showingPostDeleteEmptyState,
                     "The last deletion must enter the illustrated state")
         deleted.handleWindowWillHide()
+        var shots: [String: NSBitmapImageRep] = [:]
         let modes: [(name: String, configure: () -> Void)] = [
             ("post-delete", {}),
             ("image", { model.selectNote(id: imageID) }),
@@ -1068,6 +1346,34 @@ enum NotepadRegression {
                 ```
                 """)
             }),
+            ("blocks", {
+                model.clearToast()
+                model.prepareForNewNote()
+                model.userDidEditText("""
+                >
+                # 1. 旅行笔记
+                ## 清晨出发
+                ### 随身物品
+                **加粗 Bold**   *斜体 Italic*   ~~删除线 Strike~~   [链接 Link](https://asky.app)
+                行内 `code` 与 `中文 + English` 混排
+                > 走到河边的时候，阳光正好落在桥面上。
+                > Keep walking. 沿着河岸继续向前，穿过两座小桥，再往左走到旧书店。
+                - [ ]
+                - [ ] 带好相机
+                - [x] Tickets and passports
+                - [ ] 记得检查地图 Maps，下载离线区域，并确认周末的末班车时间。
+                - 穿过老街，沿着河畔的步道慢慢走到对岸的咖啡店，坐下来休息。
+                1. 先到车站寄存行李，再乘坐地铁前往博物馆，下午步行回酒店。
+                2. 整理照片
+                ```swift
+                let name = "杭州"
+                print(name)
+                ```
+                ---
+                \(imageReference)
+                """)
+            }),
+            ("wide-buttons", { model.prepareForNewNote() }),
             ("wide", {
                 model.prepareForNewNote()
                 let wideImage = (try? model.images.save(NSImage(named: "ShareCardBackdropLight")!.tiffRepresentation!)) ?? ""
@@ -1090,20 +1396,24 @@ enum NotepadRegression {
         for scheme in [ColorScheme.light, .dark] {
             for mode in modes {
                 mode.configure()
+                var chrome: [String: CGRect] = [:]
+                NotepadChromeMeasurement.record = { chrome[$0] = $1 }
+                defer { NotepadChromeMeasurement.record = nil }
                 let renderSize: NSSize
-                if mode.name == "wide" {
+                if mode.name == "blocks" {
+                    renderSize = NSSize(width: NotepadWindowController.defaultSize.width,
+                                        height: NotepadWindowController.defaultSize.height * 2)
+                } else if mode.name == "wide" || mode.name == "wide-buttons" {
                     renderSize = NSSize(width: 1280, height: 560)
                 } else if ["compact", "long-title"].contains(mode.name) {
                     renderSize = panel.minSize
                 } else {
                     renderSize = NotepadWindowController.defaultSize
                 }
-                let renderWindow = NotepadPanel(
-                    contentRect: NSRect(origin: .zero, size: renderSize),
-                    styleMask: panel.styleMask,
-                    backing: .buffered,
-                    defer: false
-                )
+                let frame = CGRect(origin: .zero, size: renderSize)
+                let renderWindow: NSPanel = mode.name == "blocks"
+                    ? OffscreenEditingPanel(contentRect: frame, styleMask: panel.styleMask, backing: .buffered, defer: false)
+                    : NotepadPanel(contentRect: frame, styleMask: panel.styleMask, backing: .buffered, defer: false)
                 renderWindow.isOpaque = false
                 renderWindow.backgroundColor = .clear
                 renderWindow.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
@@ -1132,6 +1442,29 @@ enum NotepadRegression {
                         if let match = descendant(type, in: child) { return match }
                     }
                     return nil
+                }
+                if mode.name == "blocks" {
+                    guard let editor = renderedModel.editor, let storage = editor.textStorage,
+                          let index = editor.imageAttachmentLocations().first,
+                          let image = storage.attribute(.attachment, at: index, effectiveRange: nil) as? NotepadImageAttachment,
+                          let layout = editor.layoutManager, let container = editor.textContainer else {
+                        throw CocoaError(.coderValueNotFound)
+                    }
+                    editor.setSelectedRange(NSRange(location: 0, length: 0))
+                    editor.updateInsertionPointStateAndRestartTimer(false)
+                    editor.layoutSubtreeIfNeeded()
+                    guard let caret = descendant(NSTextInsertionIndicator.self, in: editor) else {
+                        throw CocoaError(.coderValueNotFound)
+                    }
+                    caret.displayMode = .visible
+                    let glyph = layout.glyphIndexForCharacter(at: index)
+                    let cell = layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+                    let size = image.displaySize
+                    let ratio = image.previewImage.size.width / image.previewImage.size.height
+                    try require(!renderWindow.isVisible && !NSApp.isActive && size.width <= editor.availableContentWidth &&
+                                abs(size.width - ratio * size.height) <= 1 && cell.height >= size.height &&
+                                cell.maxY + editor.textContainerOrigin.y <= editor.visibleRect.maxY,
+                                "Image attachment must fit the column without cropping or stretching: \(cell) / \(size)")
                 }
                 if mode.name == "post-delete" {
                     try require(descendant(NotepadTextView.self, in: host) == nil && !renderWindow.isVisible && !NSApp.isActive,
@@ -1285,6 +1618,39 @@ enum NotepadRegression {
                     }
                 }
                 view.cacheDisplay(in: view.bounds, to: bitmap)
+                // Use an empty wide document for icon ink. cacheDisplay omits the native
+                // glass compositor, so a photo behind it would be counted as button ink.
+                if ["compact", "blocks", "wide-buttons"].contains(mode.name) {
+                    let buttons = chrome.filter { $0.key.hasPrefix("notepad-") }
+                    try require(buttons.count == 13, "Missing toolbar controls")
+                    for (name, rect) in buttons {
+                        let ink = inkBounds(bitmap, in: rect.insetBy(dx: 3, dy: 4), scheme: scheme)
+                        try require(!ink.isNull && abs(ink.midX - rect.midX) <= 1.5 && abs(ink.midY - rect.midY) <= 1.5,
+                                    "Off-center icon \(name) for \(mode.name) \(scheme): \(ink) vs \(rect)")
+                    }
+                }
+                if mode.name == "list" || mode.name == "list-menu" {
+                    let menu = SettingsMoreMenuPresenter.shared.activeOverlay
+                    let overlay = mode.name == "list" ? chrome["picker"] : menu?.model.placement.menuRect
+                    guard let rect = overlay else { throw CocoaError(.coderValueNotFound) }
+                    try require(CGRect(origin: .zero, size: renderSize).contains(rect), "Menu clipped: \(rect)")
+                    if mode.name == "list" {
+                        try require(rect.midX == renderSize.width / 2 && abs(rect.midY - renderSize.height / 2) <= 0.5,
+                                    "Notes drawer must stay centered: \(rect)")
+                    }
+                    let height: CGFloat = mode.name == "list" ? 64 : AgentMenuLayout.rowHeight
+                    for row in 0..<3 {
+                        let y = rect.maxY - AgentMenuLayout.padding - CGFloat(3 - row) * height
+                            - CGFloat(2 - row) * (mode.name == "list" ? 0 : AgentMenuLayout.rowSpacing)
+                        let area = CGRect(x: rect.minX + 12, y: y + 2, width: rect.width - 24, height: height - 4)
+                        let ink = inkBounds(bitmap, in: area, scheme: scheme)
+                        try require(!ink.isNull && abs(ink.midY - area.midY) <= 3,
+                                    "Clipped row in \(mode.name) \(scheme): \(ink) vs \(area)")
+                    }
+                }
+                if ["blocks", "list", "list-menu"].contains(mode.name) {
+                    shots[mode.name + (scheme == .dark ? "dark" : "light")] = bitmap
+                }
                 guard let png = bitmap.representation(using: .png, properties: [:]), !png.isEmpty else {
                     throw NSError(domain: "NotepadRegression", code: 4, userInfo: [NSLocalizedDescriptionKey: "Failed to encode rendered PNG"])
                 }
@@ -1502,6 +1868,7 @@ enum NotepadRegression {
                 }
             }
         }
+        try saveBlockAudit(shots)
         await app.shutdown()
         print("3. Window surface, multi-screen clamping and offscreen visual renders passed")
     }
@@ -1545,6 +1912,62 @@ enum NotepadRegression {
             try require(editor.markdownString == "标题" &&
                         editor.markdown.blockStyle(at: 0, in: storage) == .body,
                         "Backspace at start of H\(level) must clear heading format cleanly")
+        }
+
+        for marker in ["- [ ]", "- [x]"] {
+            editor.replaceEntireDocument("")
+            for c in marker + " 任务" { type(String(c)) }
+            try require(editor.markdownString == marker + " 任务" &&
+                        storage.attribute(.notepadTask, at: 0, effectiveRange: nil) != nil,
+                        "Typing a task marker one key at a time must replace the bullet")
+            editor.replaceEntireDocument(marker + "\n尾行")
+            try require(storage.attribute(.notepadTask, at: 0, effectiveRange: nil) != nil,
+                        "Empty task without a trailing space must keep its checkbox")
+        }
+        editor.replaceEntireDocument("1. 第一行\n2. 第二行")
+        let indents = [0, storage.length - 1].map {
+            (storage.attribute(.paragraphStyle, at: $0, effectiveRange: nil) as? NSParagraphStyle)?.headIndent
+        }
+        try require(indents[0] != nil && indents[0] == indents[1], "Equal-length numbers need a shared text column")
+
+        // Typing, pasting into a pending heading, or reopening Markdown must never
+        // turn a title marker into the next paragraph's list continuation.
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        for level in 1...6 {
+            let hashes = String(repeating: "#", count: level)
+            editor.replaceEntireDocument(hashes + " 1. 标题选中正文")
+            editor.setSelectedRange((editor.string as NSString).range(of: "选中"))
+            editor.insertNewlineIgnoringFieldEditor(nil)
+            try require(editor.markdownString == hashes + " 1. 标题\n正文", "Return on selected title text must start a body")
+            editor.undoManager?.undo()
+            try require(editor.markdownString == hashes + " 1. 标题选中正文", "Undo must restore the entire numbered title")
+            for title in ["1. 标题", "1. **标题**", "- 标题", "- [ ] 标题", "- [x] 标题"] {
+                for method in ["type", "paste", "load"] {
+                    let heading = hashes + " " + title
+                    editor.replaceEntireDocument(method == "load" ? heading : "")
+                    if method == "load" {
+                        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+                    } else {
+                        type(hashes + " ")
+                        if method == "paste" {
+                            pasteboard.clearContents()
+                            pasteboard.setString(title, forType: .string)
+                            try require(editor.pasteMarkdownOrPlainText(from: pasteboard), "Heading paste failed")
+                        } else {
+                            for character in title { type(String(character)) }
+                        }
+                    }
+                    try require(editor.markdown.blockStyle(at: 0, in: storage).headingLevel == level &&
+                                editor.markdownString == heading, "Lost \(method) heading: \(heading) -> \(editor.markdownString)")
+                    editor.insertNewline(nil)
+                    try require(editor.explicitPendingBlock == .body, "Return after \(heading) must arm plain text")
+                    type("正文")
+                    try require(editor.markdownString == heading + "\n正文" &&
+                                editor.markdown.blockStyle(at: storage.length - 1, in: storage) == .body,
+                                "Unexpected list continuation after \(method) \(heading): \(editor.markdownString)")
+                }
+            }
         }
 
         // Bullet, ordered, task, quote, divider, and fenced code block InputRules.
@@ -1770,7 +2193,8 @@ enum NotepadRegression {
         for scheme in [ColorScheme.light, .dark] {
             editor.editorScheme = scheme
             for checked in [false, true] {
-                let glyph = editor.markdown.taskMarkImage(checked: checked, editor: editor)
+                let task = NotepadBlockStyle(.task(level: 0, checked: checked))
+                let glyph = editor.markdown.visualDecorationAttributes(for: task, editor: editor)[.notepadTask] as? NSImage
                 try require(glyph?.size == CGSize(width: DSSizing.checkbox, height: DSSizing.checkbox),
                             "Task lists must use the shared checkbox glyph")
             }
