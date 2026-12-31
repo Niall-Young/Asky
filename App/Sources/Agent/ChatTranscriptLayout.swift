@@ -13,9 +13,6 @@ enum AgentLayout {
     static let avatarTopInset = DSAISizing.avatarInset
     static let avatarTagHeight = DSAISizing.nameplate
     static let avatarTagOverlap: CGFloat = 6
-    /// Bottom edge of the floating avatar and its nameplate, measured from the transcript's top.
-    /// Scrolled rows must be fully faded out before they pass behind this block.
-    static let avatarBlockBottom = avatarTopInset + avatarDiameter - avatarTagOverlap + avatarTagHeight
     static let message = TextStyle(size: DSAIType.body.rawValue, weight: 400, mode: .default)
     static let headerHeight = DSAISizing.header
     static let toastTopInset: CGFloat = headerHeight + 4
