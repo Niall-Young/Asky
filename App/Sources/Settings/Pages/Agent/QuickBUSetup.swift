@@ -3,22 +3,32 @@ import ToolService
 
 @MainActor @Observable
 final class QuickBUSetup {
-    enum Operation { case install, enable }
-    private(set) var status = QuickBUStatus()
-    private(set) var checking = false
-    private(set) var checked = false
-    private(set) var operation: Operation?
-    private(set) var error: QuickBUError?
-    var skillEnabled = false {
-        didSet { if skillEnabled && error == .skill { error = nil } }
+    private(set) var cliInstalled: Bool?
+    private(set) var skillName: String?
+    private(set) var skillEnabled = false
+    private(set) var installing = false
+    private(set) var connected: Bool?
+    private var lastCheck: ContinuousClock.Instant?
+    private var lastStart: ContinuousClock.Instant?
+    private var revision = 0
+    private var detection = 0
+
+    var installed: Bool { cliInstalled == true && skillName != nil }
+    var enabled: Bool { installed && skillEnabled }
+    var showBanner: Bool {
+        #if DEBUG
+        if previewBanner { return true }
+        #endif
+        return !enabled || connected != true
     }
-    var ready: Bool { status.version != nil && status.connected && skillEnabled }
+    #if DEBUG
+    var previewBanner = false
+    #endif
 
     private let executor: (any QuickBUExecuting)?
     private let manager: AICapabilityManager
     private let writes: CapabilitySettingsWrites
     private let root: URL
-    private var revision = 0
 
     init(app: AppModel, executor: (any QuickBUExecuting)? = nil) {
         self.executor = executor ?? (app.keychain.isIsolated ? nil : QuickBUCLI())
@@ -27,51 +37,69 @@ final class QuickBUSetup {
         root = app.store.root.appendingPathComponent("Skills", isDirectory: true)
     }
 
-    func refresh() async {
-        guard let executor, !checking, operation == nil else { return }
-        let request = revision
-        checking = true
-        defer { if revision == request { checking = false } }
-        let result = await executor.status()
-        guard request == revision, !Task.isCancelled else { return }
-        checked = true
-        if status != result { status = result }
-        if result.version != nil && error != .skill { error = nil }
+    // Reuse the page's catalog rather than scanning any private or hard-coded directory.
+    func sync(_ skills: [AISkill]) {
+        let match = skills.first { $0.isQuickBU && $0.enabled } ?? skills.first(where: \.isQuickBU)
+        skillName = match?.name
+        setEnabled(match?.enabled == true)
     }
 
-    func perform(_ action: Operation) async {
-        guard let executor, operation == nil else { return }
-        if action == .enable && (status.version == nil || skillEnabled) { return }
-        if action == .install && (!checked || status.version != nil) { return }
+    func setEnabled(_ value: Bool) {
+        skillEnabled = value
+        if !value { clearHealth() }
+    }
+
+    private func clearHealth() {
         revision &+= 1
-        checking = false
-        operation = action
-        error = nil
-        defer { operation = nil }
-        do {
-            if action == .install {
-                // A terminal install may have completed between the last poll and the click.
-                status = await executor.status()
-                if status.version == nil {
-                    try await executor.installCLI()
-                    status = await executor.status()
-                }
-                guard status.version != nil else { throw QuickBUError.installation }
-            }
-            operation = .enable
-            await writes.pending?.value
-            let existing = await manager.skills().first { $0.name == QuickBUCLI.name }
-            if existing == nil { try await executor.installSkill(in: root) }
-            if existing?.enabled != true {
-                writes.enqueue { [manager, root] in
-                    try? await manager.enableQuickBU(adding: existing == nil ? root : nil)
-                }
-                await writes.pending?.value
-            }
-            skillEnabled = await manager.skills().contains { $0.name == QuickBUCLI.name && $0.enabled }
-            if !skillEnabled { throw QuickBUError.skill }
-        } catch {
-            self.error = operation == .enable ? .skill : (error as? QuickBUError ?? .installation)
+        connected = nil
+        lastCheck = nil
+        lastStart = nil
+    }
+
+    func detectCLI() async {
+        guard let executor, !installing else { return }
+        detection &+= 1
+        let request = detection
+        let found = await executor.installed()
+        guard !Task.isCancelled, request == detection, !installing else { return }
+        cliInstalled = found
+        if !found { clearHealth() }
+    }
+
+    func checkHealth() async {
+        guard let executor, enabled, !installing else { return }
+        let now = ContinuousClock.now
+        if let lastCheck, now - lastCheck < .seconds(3) { return }
+        let allowStart = lastStart.map { now - $0 >= .seconds(60) } ?? true
+        let request = revision
+        let result = await executor.connected(allowStart: allowStart)
+        guard request == revision, enabled, !Task.isCancelled else { return }
+        if allowStart { lastStart = now }
+        lastCheck = .now
+        connected = result
+    }
+
+    func install() async throws {
+        guard let executor, !installing, !installed else { return }
+        detection &+= 1
+        installing = true
+        defer { installing = false }
+        clearHealth()
+        if !(await executor.installed()) {
+            try await executor.installCLI()
+            guard await executor.installed() else { throw QuickBUError.installation }
         }
+        cliInstalled = true
+        await writes.pending?.value
+        let existing = await manager.skills().first(where: \.isQuickBU)
+        if existing == nil { try await executor.installSkill(in: root) }
+        if existing?.enabled != true {
+            writes.enqueue { [manager, root] in
+                try? await manager.enableQuickBU(adding: existing == nil ? root : nil)
+            }
+            await writes.pending?.value
+        }
+        sync(await manager.skills())
+        guard enabled else { throw QuickBUError.skill }
     }
 }

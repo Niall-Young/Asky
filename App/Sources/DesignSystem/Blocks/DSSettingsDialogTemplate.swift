@@ -12,16 +12,13 @@ struct DSSettingsDialogTemplate<Content: View>: View {
     var cancelTitle: String?
     let close: () -> Void
     var leadingLink: SettingsDialogLink?
-    var secondaryAction: DSDialogAction?
-    var uniformInset: CGFloat?
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         DSFormDialog(title: title, width: width,
                      primaryTitle: primaryTitle, primaryDisabled: primaryDisabled, primaryLoading: primaryLoading,
                      primaryAction: primaryAction,
-                     cancelTitle: cancelTitle, close: close, leadingLink: leadingLink,
-                     secondaryAction: secondaryAction, uniformInset: uniformInset, content: content)
+                     cancelTitle: cancelTitle, close: close, leadingLink: leadingLink, content: content)
     }
 }
 

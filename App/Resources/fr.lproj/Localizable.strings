@@ -1887,27 +1887,13 @@
 "快捷键 %@ 已被占用" = "Le raccourci %@ est déjà utilisé";
 
 /* QuickBU */
-"用 QuickBU 让 Asky 操控你的浏览器" = "Laissez Asky piloter votre navigateur avec QuickBU";
-"在真实 Chrome 中静默完成填表、读网页与多步流程，不抢焦点、自带登录态" = "Parcourez le Web, remplissez des formulaires et lancez des tâches en arrière-plan dans un groupe d’onglets isolé de votre Chrome.";
-"已就绪" = "Prêt";
-"管理" = "Gérer";
-"去配置" = "Configurer";
-"访问 QuickBU 官网" = "Site de QuickBU";
-"QuickBU 浏览器操控（Browser Use）" = "Contrôle du navigateur avec QuickBU";
-"刷新状态" = "Actualiser l’état";
-"安装 QuickBU Chrome 扩展" = "Installer l’extension QuickBU pour Chrome";
-"沿用 Chrome 登录状态，在独立标签页组中静默操作" = "Utilisez votre session Chrome dans un groupe d’onglets en arrière-plan.";
-"打开商店" = "Ouvrir la boutique";
-"安装 QuickBU CLI" = "Installer la CLI QuickBU";
-"已安装 %@" = "Installée %@";
-"复制命令" = "Copier la commande";
-"一键安装" = "Installer";
-"启用 QuickBU AI 技能" = "Activer la compétence IA QuickBU";
-"已启用" = "Activée";
-"一键启用" = "Activer";
+"用 QuickBU 让 Asky 操控浏览器" = "Pilotez Chrome avec QuickBU";
+"在真实 Chrome 中静默填表、读网页与执行流程" = "Navigation et saisie discrètes dans Chrome";
+"了解更多" = "En savoir plus";
+"QuickBU 浏览器操控" = "Contrôle du navigateur QuickBU";
+"预览 QuickBU 运营横幅" = "Aperçu de la bannière QuickBU";
+"插件故障" = "Extension hors ligne";
+"检查 Chrome 扩展是否已安装并开启，点击打开商店" = "Vérifiez que l’extension Chrome est installée et activée. Cliquez pour ouvrir la boutique.";
 "请先安装 Node.js 20 或更高版本，再重试" = "Installez Node.js 20 ou plus récent et réessayez.";
-"安装失败，请检查网络或复制命令到终端重试" = "Échec de l’installation. Vérifiez le réseau ou essayez dans Terminal.";
-"让 Asky 通过本机连接 Chrome 扩展" = "Reliez Asky à l’extension Chrome sur ce Mac.";
-"启用失败，请检查技能目录权限后重试" = "Échec de l’activation. Vérifiez les droits du dossier.";
-"请先完成第 2 步" = "Terminez d’abord l’étape 2.";
-"让 Asky 在对话中使用 QuickBU" = "Autorisez Asky à utiliser QuickBU dans les discussions.";
+"无法启用 QuickBU，请检查文件夹权限后重试" = "Impossible d’activer QuickBU. Vérifiez les droits du dossier et réessayez.";
+"QuickBU 安装失败，请检查网络后重试" = "Échec de l’installation de QuickBU. Vérifiez votre connexion et réessayez.";

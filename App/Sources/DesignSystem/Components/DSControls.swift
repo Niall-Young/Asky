@@ -13,6 +13,7 @@ struct DSButton: View {
     }
     let title: String
     var style: Style = .secondary
+    var raisedBanner = false
     var icon: String?
     // nil leaves synchronous buttons content-sized. An async button measures
     // both labels even at rest, without running a hidden animation.
@@ -137,7 +138,16 @@ struct DSButton: View {
                     .frame(minWidth: style.isAlert ? 0 : nil, maxWidth: style.isAlert ? .infinity : nil)
                     .dsGeometrySample("button")
                     .background {
-                        if style == .banner {
+                        if style == .banner && raisedBanner {
+                            shape.fill(DSColor.Surface.bannerAction)
+                                .dsElevation(.subtle)
+                                .overlay(shape.fill(hovered && enabled ? DSColor.Interaction.hover : DSColor.Border.none))
+                                .overlay(shape.strokeBorder(DSColor.Border.subtle, lineWidth: DSBorderWidth.hairline))
+                                .overlay(shape.inset(by: DSBorderWidth.hairline).strokeBorder(
+                                    LinearGradient(colors: [DSColor.Surface.bannerHighlight, DSColor.Border.none],
+                                                   startPoint: .top, endPoint: .bottom), lineWidth: DSBorderWidth.hairline))
+                                .animation(DSSizing.feedback, value: hovered)
+                        } else if style == .banner {
                             shape.fill(DSColor.Surface.bannerAction)
                         } else {
                             shape.fill(fill).dsElevation(style == .dialogSubmit ? .subtle : .none)
@@ -145,7 +155,7 @@ struct DSButton: View {
                     }
                     .overlay {
                         if visible { DSLoadingSheen().clipShape(shape) }
-                        if !visible && hovered && enabled && (style == .primaryAccent || style == .destructive || style == .banner) {
+                        if !visible && hovered && enabled && (style == .primaryAccent || style == .destructive || (style == .banner && !raisedBanner)) {
                             shape.fill(DSColor.Interaction.hover)
                         }
                     }
