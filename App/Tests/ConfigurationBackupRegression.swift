@@ -366,14 +366,16 @@ enum ConfigurationBackupRegression {
                                           clickCount: 1, pressure: 1)!
             window.sendEvent(click)
             try require(recorder.recording && window.firstResponder === recorder && recorder.popover == nil
-                        && recorder.anchoredPopover == nil && recorder.inlineState != nil && (window.childWindows ?? []).isEmpty
+                        && recorder.anchoredPopover?.destination.title == GlobalHotKeySlot.launcher.localizedTitle
+                        && recorder.anchoredPopover?.canBecomeKey == false
                         && content.subviews.count == baseCount,
-                        "The first mouse-down must start recording inline without a popover")
+                        "The first mouse-down must open the Settings recorder")
             let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code == kVK_Escape ? [] : [.control, .option],
                                        timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
                                        charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code))!
             window.sendEvent(key)
-            try require(!window.isVisible && !recorder.recording && recorder.popover == nil && content.subviews.count == baseCount,
+            try require(!window.isVisible && !recorder.recording && recorder.popover == nil
+                        && recorder.anchoredPopover == nil && content.subviews.count == baseCount,
                         "Ending a recording must remove its feedback without opening a window")
             if code == kVK_Escape {
                 try require(app.preferences.launcherHotKey == original, "Escape must keep the previous shortcut")
@@ -384,19 +386,19 @@ enum ConfigurationBackupRegression {
         try require(saved.code == UInt32(kVK_F12) && saved.modifiers == UInt32(controlKey | optionKey),
                     "The recorded launcher shortcut must survive reopening")
         guard let field = content.hitTest(NSPoint(x: 99, y: frame.height - 310)) as? HotKeyRecorderField,
-              field.accessibilityPerformPress() else { throw NSError(domain: "Inline recorder", code: 1) }
+              field.accessibilityPerformPress() else { throw NSError(domain: "Settings recorder", code: 1) }
         for (index, flags) in [NSEvent.ModifierFlags.option, [], .option, []].enumerated() {
             let event = NSEvent.keyEvent(with: .flagsChanged, location: .zero, modifierFlags: flags,
                 timestamp: 2 + Double(index) * 0.08, windowNumber: window.windowNumber, context: nil,
                 characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(kVK_Option))!
             window.sendEvent(event)
             if index == 1 {
-                try require(field.inlineState?.displayedTokens == ["⌥"] && field.recording, "Pending second tap")
+                try require(field.anchoredPopover?.state.pendingDoubleTapModifier?.symbol == "⌥" && field.recording, "Pending second tap")
             }
         }
         try require(!field.recording && app.preferences.launcherHotKey.isDoubleTapModifier
-                    && field.popover == nil && field.anchoredPopover == nil, "Inline modifier double tap")
-        print("PASS inline shortcut, conflict, cancellation, persistence and double tap")
+                    && field.popover == nil && field.anchoredPopover == nil, "Settings recorder modifier double tap")
+        print("PASS Settings recorder, conflict, cancellation, persistence and double tap")
     }
 
     private static func run() async throws {

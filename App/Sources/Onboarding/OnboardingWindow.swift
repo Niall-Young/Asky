@@ -348,16 +348,21 @@ struct OnboardingView: View {
     }
 
     private var shortcut: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let status = app.shortcutCoordinator.status(for: .launcher)
+        return VStack(alignment: .leading, spacing: 24) {
             OnboardingTitle(title: L10n.text("设置呼出快捷键", table: .onboarding),
                             detail: L10n.text("请设置你喜欢的启动台触发快捷键，让这一切悄然开始。如果你愿意的话，还可以设置 Asky 在登录后自动启动，无需每次手动启动", table: .onboarding))
             OnboardingShortcutRecorder(app: app)
-                .padding(.top, 24)
+                .help(L10n.text("如要使用 ⌘ Space，请先在系统设置中停用 Spotlight 快捷键", table: .onboarding))
+            if !status.isEmpty, status != L10n.text("已注册") {
+                DSFeedback(message: status)
+            }
             LaunchAtLoginRow(app: app)
                 .font(.system(size: 16, weight: .medium))
                 .padding(.horizontal, 21)
                 .frame(height: 66)
                 .onboardingCard()
+                .padding(.top, status.isEmpty || status == L10n.text("已注册") ? 24 : 0)
         }
     }
 }

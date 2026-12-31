@@ -11,8 +11,7 @@ struct OnboardingAIStage: View {
 
     var body: some View {
         AgentView(model: conversation)
-            // Let the native transcript follow the reply before it reaches the stage fade.
-            .frame(height: 546)
+            .frame(height: WindowMetrics.agentInitialSize.height)
             .onboardingPreviewWindow()
             .task(id: playing) {
                 do {

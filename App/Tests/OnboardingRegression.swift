@@ -124,7 +124,7 @@ extension SettingsInteractionRegression {
                     }
                     let suffix = glass ? "" : "-off"
                     try await onboardingCapture(root, "onboarding-step\(step.rawValue + 1)-\(style)\(suffix)@2x", step: step)
-                    if glass && step == .shortcut { try await checkInlineRecorder(app, root, style) }
+                    if glass && step == .shortcut { try await checkShortcutPopover(app, root, style) }
                     if glass && !layoutOnly {
                         try await checkTransparentScene(step, app: app, style: style)
                         if step == .shortcut && style == "light" { try await checkScenePlayback(app) }
@@ -179,39 +179,64 @@ extension SettingsInteractionRegression {
         print("PASS three destinations and provider states")
     }
 
-    private static func checkInlineRecorder(_ app: AppModel, _ root: NSView, _ style: String) async throws {
+    private static func checkShortcutPopover(_ app: AppModel, _ root: NSView, _ style: String) async throws {
         let initial = app.preferences.launcherHotKey
         let handler = app.onHotKeyChange
         defer { app.onHotKeyChange = handler }
         app.onHotKeyChange = { _, _ in false }
         let login = try onboardingFrame("settings-launch-at-login", root)
         guard let window = root.window, let field = views(HotKeyRecorderField.self, root).first,
-              let state = field.inlineState, field.accessibilityPerformPress(), window.firstResponder === field
-        else { throw Failure("Missing inline recorder") }
+              field.anchoredPopover == nil, field.popover == nil else { throw Failure("Initial recorder state") }
+        let slot = field.convert(field.bounds, to: nil)
+        let point = CGPoint(x: slot.midX, y: slot.midY)
+        let click = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        window.sendEvent(click)
+        guard let panel = field.anchoredPopover, panel.destination.title == GlobalHotKeySlot.launcher.localizedTitle,
+              field.recording, window.firstResponder === field, field.popover == nil,
+              panel.destination.scheme == (style == "dark" ? .dark : .light), !panel.canBecomeKey,
+              !panel.isVisible, !window.isVisible, let bubble = panel.contentView,
+              abs(panel.frame.minX + DSHotkeyRecorderPopover.margin + panel.tipX - window.convertPoint(toScreen: point).x) < 1
+        else { throw Failure("Keycap click did not open the anchored Settings recorder") }
+
+        // Like the design-system regression, render the actual panel host at its
+        // screen offset. Unordered child windows have no WindowServer backdrop.
+        func capture(_ name: String) async throws {
+            let frame = root.convert(window.convertFromScreen(panel.frame), from: nil)
+            panel.contentView = nil
+            root.addSubview(bubble, positioned: .above, relativeTo: nil)
+            bubble.frame = frame
+            defer {
+                bubble.removeFromSuperview()
+                panel.contentView = bubble
+            }
+            try await pause(150)
+            guard field.anchoredPopover === panel, bubble.frame == frame,
+                  field.convert(field.bounds, to: nil) == slot,
+                  try onboardingFrame("settings-launch-at-login", root) == login else { throw Failure("Recorder layout") }
+            try await onboardingCapture(root, "onboarding-step2-\(name)-\(style)@2x")
+        }
         func send(_ code: UInt16, _ flags: NSEvent.ModifierFlags = [], _ type: NSEvent.EventType = .keyDown) {
             window.sendEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!)
         }
+        try await capture("new-recorder")
         send(58, [.option, .control], .flagsChanged)
-        try await pause(220)
-        guard field.recording, state.displayedTokens == ["⌃", "⌥"], !state.promptText.isEmpty,
-              field.popover == nil, field.anchoredPopover == nil, (window.childWindows ?? []).isEmpty,
-              try onboardingFrame("settings-launch-at-login", root) == login
-        else { throw Failure("Inline modifiers, stable layout or no popovers") }
-        try await onboardingCapture(root, "onboarding-recording-\(style)@2x")
+        guard panel.state.liveModifiers == ["⌃", "⌥"], field.label == initial.label else { throw Failure("Live chord") }
+        try await capture("modifiers")
         send(0)
-        guard state.errorMessage != nil, field.recording else { throw Failure("Plain letter accepted") }
+        guard panel.state.errorMessage != nil, field.recording else { throw Failure("Plain letter accepted") }
         send(111, [.option, .control])
-        try await pause(180)
-        guard field.recording, field.rejectedMessage != nil, state.errorMessage == field.rejectedMessage,
-              state.displayedTokens.last == "F12", field.popover == nil, field.anchoredPopover == nil,
-              app.preferences.launcherHotKey == initial else { throw Failure("Inline conflict") }
-        try await onboardingCapture(root, "onboarding-conflict-\(style)@2x")
+        guard field.recording, field.rejectedMessage != nil, panel.state.errorMessage == field.rejectedMessage,
+              panel.state.rejectedTokens.last == "F12", field.popover == nil, field.anchoredPopover === panel,
+              app.preferences.launcherHotKey == initial else { throw Failure("Settings recorder conflict") }
+        try await capture("conflict")
         send(53)
-        guard !field.recording, state.errorMessage == nil, app.preferences.launcherHotKey == initial
-        else { throw Failure("Escape did not cancel recording") }
-        print("PASS inline modifiers, conflict, Esc and zero popovers " + style)
+        guard !field.recording, field.anchoredPopover == nil, panel.contentView == nil,
+              app.preferences.launcherHotKey == initial else { throw Failure("Escape did not cancel recording") }
+        print("PASS keycap click, DSHotkeyRecorderPopover, modifiers, conflict and Esc " + style)
     }
 
     private static func checkScenePlayback(_ app: AppModel) async throws {
@@ -338,6 +363,26 @@ extension SettingsInteractionRegression {
         }
         guard let layer = host.layer, glassSizes(layer).isEmpty else {
             throw Failure("Unexpected Liquid Glass in frosted scene \(step)")
+        }
+        if step != .ai {
+            guard let field = views(CompletionTextField.self, host).first, !field.isEditable,
+                  field.font?.pointSize == LauncherLayout.inputFontSize,
+                  field.convert(field.bounds, to: host).size == field.bounds.size else {
+                throw Failure("Scaled or interactive launcher input in \(step)")
+            }
+            var current = field.layer
+            while let layer = current {
+                guard !layer.shouldRasterize || layer.rasterizationScale >= window.backingScaleFactor else {
+                    throw Failure("Low resolution rasterization in \(step)")
+                }
+                current = layer.superlayer
+            }
+            if step == .ready {
+                let placeholder = field.placeholderAttributedString?.string ?? field.placeholderString
+                guard placeholder == L10n.text("搜索剪贴板内容") else { throw Failure("Unexpected clipboard search field: \(placeholder ?? "")") }
+                guard !views(ClipboardCardMouseView.self, host).isEmpty else { throw Failure("Production clipboard rows") }
+            }
+            print("PASS native input \(step) scale=1 backing=\(window.backingScaleFactor) font=\(LauncherLayout.inputFontSize)")
         }
         // The scene spans the canvas but leaves the entire left column transparent.
         for x in [10, 800, image.pixelsWide - 10] {

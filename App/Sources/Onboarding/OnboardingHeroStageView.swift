@@ -2,7 +2,6 @@ import SwiftUI
 import Theme
 
 /// Transparent between windows. Only the product views draw material and shadows.
-/// The scene owns no launcher model, global shortcuts, permission readers or file paths.
 struct OnboardingHeroStageView: View {
     let app: AppModel
     let step: OnboardingFlow.Step
@@ -10,8 +9,8 @@ struct OnboardingHeroStageView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var active = false
 
-    // Magnify the top-left of a real product window. Its trailing edge and lower
-    // rows continue outside the viewport, so the layout never squeezes to fit.
+    // Keep the production view in points. Clip overflow at the viewport edge
+    // without resampling text, icons or single-pixel separators.
     private var origin: CGFloat {
         switch step {
         case .welcome: 494
@@ -20,31 +19,36 @@ struct OnboardingHeroStageView: View {
         }
     }
 
-    private var magnification: CGFloat {
+    private var top: CGFloat { step == .ai ? 60 : 84 }
+
+    private func width(in viewport: CGFloat) -> CGFloat {
         switch step {
-        case .ai: 1.12
-        case .ready: 1.28
-        default: 1.44
+        case .ai: WindowMetrics.agentWidth
+        case .permissions, .ready:
+            // The split panes reflow at their native point size so the trailing
+            // filter and metadata remain visible. Never scale the rendered window.
+            min(DSLauncherSizing.width, max(584, viewport - origin - 24))
+        default: DSLauncherSizing.width
         }
     }
 
     var body: some View {
         GeometryReader { viewport in
             let current = flow == nil || flow?.step == step
+            let height = step == .ai ? viewport.size.height : min(viewport.size.height, top + DSLauncherSizing.expanded)
             OnboardingScene(app: app, step: step, playing: active && !reduceMotion && current)
                 .environment(\.dsGlassOverride, false)
-                .frame(width: step == .ai ? WindowMetrics.agentWidth : DSLauncherSizing.width)
+                .frame(width: width(in: viewport.size.width))
                 .fixedSize(horizontal: false, vertical: true)
-                .scaleEffect(magnification, anchor: .topLeading)
                 .padding(.leading, origin)
-                .padding(.top, 60)
-                .frame(width: viewport.size.width, height: viewport.size.height, alignment: .topLeading)
+                .padding(.top, top)
+                .frame(width: viewport.size.width, height: height, alignment: .topLeading)
                 .mask {
                     LinearGradient(stops: [
-                        .init(color: .white, location: step == .ai ? 0.78 : 0.64),
-                        .init(color: .white.opacity(0.94), location: step == .ai ? 0.84 : 0.71),
-                        .init(color: .white.opacity(0.62), location: step == .ai ? 0.90 : 0.80),
-                        .init(color: .white.opacity(0.15), location: step == .ai ? 0.97 : 0.92),
+                        .init(color: .white, location: step == .ai ? 0.78 : 0.70),
+                        .init(color: .white.opacity(0.94), location: step == .ai ? 0.84 : 0.76),
+                        .init(color: .white.opacity(0.62), location: step == .ai ? 0.90 : 0.83),
+                        .init(color: .white.opacity(0.15), location: step == .ai ? 0.97 : 0.94),
                         .init(color: .clear, location: 1)
                     ], startPoint: .top, endPoint: .bottom)
                 }
@@ -64,14 +68,13 @@ struct OnboardingScene: View {
     let playing: Bool
     @State private var selection = 0
     @State private var query = ""
-    @State private var files = false
     @State private var started = false
 
     var body: some View {
         if step == .ai {
             OnboardingAIStage(playing: playing)
         } else {
-            OnboardingLauncherPreview(app: app, mode: mode, selection: selection, query: query)
+            OnboardingLauncherPreview(app: app, step: step, selection: selection, query: query)
                 .task(id: playing) {
                     do {
                         guard playing else {
@@ -87,15 +90,6 @@ struct OnboardingScene: View {
                         while !Task.isCancelled { try await cycle() }
                     } catch { return }
                 }
-        }
-    }
-
-    private var mode: OnboardingLauncherPreview.Mode {
-        switch step {
-        case .welcome, .ai: .home
-        case .shortcut: query.isEmpty ? .home : .search
-        case .permissions: files ? .files : .tiling
-        case .ready: .clipboard
         }
     }
 
@@ -116,8 +110,7 @@ struct OnboardingScene: View {
                 withAnimation(.easeInOut(duration: 0.28)) { _ = query.removeLast() }
             }
         case .permissions:
-            try await browse([1, 0], dwell: 950)
-            withAnimation(.easeInOut(duration: 0.34)) { files.toggle() }
+            try await browse([1, 2, 3, 2, 1, 0], dwell: 1250)
         case .ready:
             try await browse([1, 2, 3, 2, 1, 0], dwell: 1320)
         case .ai: return
