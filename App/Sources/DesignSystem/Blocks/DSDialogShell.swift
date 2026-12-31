@@ -77,6 +77,7 @@ struct DSDialogShell<Fields: View>: View {
     var primary: DSDialogAction?
     let close: () -> Void
     var leading: AnyView?
+    var uniformInset: CGFloat?
     var bodyLimit: CGFloat = SettingsMetrics.windowInitialSize.height
     @ViewBuilder var content: () -> Fields
 
@@ -85,7 +86,7 @@ struct DSDialogShell<Fields: View>: View {
             if !title.isEmpty {
                 DSLabel(title).dsTextStyle(.dialogTitle, color: DSColor.Text.secondary)
                     .lineLimit(3).truncationMode(.middle).accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, DSSpacing.xl).padding(.top, DSSpacing.lg)
+                    .padding(.horizontal, uniformInset ?? DSSpacing.xl).padding(.top, DSSpacing.lg)
                     .layoutPriority(1)
             }
             ViewThatFits(in: .vertical) {
@@ -106,7 +107,7 @@ struct DSDialogShell<Fields: View>: View {
                     actions
                 }.frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .padding(DSSpacing.md).layoutPriority(1)
+            .padding(uniformInset ?? DSSpacing.md).layoutPriority(1)
         }
         .frame(width: width)
         .dsGeometrySample("dialog")
@@ -119,7 +120,7 @@ struct DSDialogShell<Fields: View>: View {
 
     private var fields: some View {
         content().frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, DSSpacing.xl).padding(.vertical, DSSpacing.lg)
+            .padding(.horizontal, uniformInset ?? DSSpacing.xl).padding(.vertical, DSSpacing.lg)
     }
 
     @ViewBuilder private var actions: some View {

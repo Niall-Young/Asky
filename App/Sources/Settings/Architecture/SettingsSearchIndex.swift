@@ -279,7 +279,7 @@ enum SettingsSearchIndex {
         items.append(SettingsSearchItem(
             id: "ai-capabilities", title: SettingsTab.aiCapabilities.title,
             breadcrumb: SettingsSidebarGroup.intelligence.title, iconAsset: SettingsTab.aiCapabilities.iconAsset,
-            keywords: ["AI", "skill", "skills", "SKILL.md", loc("技能目录"), loc("添加技能目录"), loc("已发现的技能")],
+            keywords: ["AI", "QuickBU", "quick-bu", "Browser Use", "skill", "skills", "SKILL.md", loc("技能目录"), loc("添加技能目录"), loc("已发现的技能")],
             destination: .tab(.aiCapabilities)
         ))
         items.append(SettingsSearchItem(

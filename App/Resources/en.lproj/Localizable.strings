@@ -1885,3 +1885,29 @@
 "应用快捷键方案" = "Apply";
 "已应用推荐快捷键" = "Recommended shortcuts applied";
 "快捷键 %@ 已被占用" = "Shortcut %@ is already in use";
+
+/* QuickBU */
+"用 QuickBU 让 Asky 操控你的浏览器" = "Let Asky Control Your Browser with QuickBU";
+"在真实 Chrome 中静默完成填表、读网页与多步流程，不抢焦点、自带登录态" = "Silently browse, fill forms, and run workflows in your real Chrome with Tab Group isolation.";
+"已就绪" = "Ready";
+"管理" = "Manage";
+"去配置" = "Set Up";
+"访问 QuickBU 官网" = "Visit QuickBU";
+"QuickBU 浏览器操控（Browser Use）" = "QuickBU Browser Use";
+"刷新状态" = "Refresh Status";
+"安装 QuickBU Chrome 扩展" = "Install the QuickBU Chrome extension";
+"沿用 Chrome 登录状态，在独立标签页组中静默操作" = "Use your signed-in Chrome session in a separate background tab group.";
+"打开商店" = "Open Store";
+"安装 QuickBU CLI" = "Install the QuickBU CLI";
+"已安装 %@" = "Installed %@";
+"复制命令" = "Copy Command";
+"一键安装" = "Install";
+"启用 QuickBU AI 技能" = "Enable the QuickBU AI skill";
+"已启用" = "Enabled";
+"一键启用" = "Enable";
+"请先安装 Node.js 20 或更高版本，再重试" = "Install Node.js 20 or later and try again.";
+"安装失败，请检查网络或复制命令到终端重试" = "Install failed. Check your network or try the command in Terminal.";
+"让 Asky 通过本机连接 Chrome 扩展" = "Connect Asky to the Chrome extension on this Mac.";
+"启用失败，请检查技能目录权限后重试" = "Couldn’t enable the skill. Check folder permissions and try again.";
+"请先完成第 2 步" = "Complete step 2 first.";
+"让 Asky 在对话中使用 QuickBU" = "Let Asky use QuickBU in chats.";

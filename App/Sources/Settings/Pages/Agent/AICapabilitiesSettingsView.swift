@@ -27,16 +27,25 @@ struct AICapabilitiesSettingsView: View {
     @State private var refreshing = false
     @State private var refreshRevision = 0
 
+    let quickBU: QuickBUSetup
+
+    init(app: AppModel, quickBU: QuickBUSetup? = nil) {
+        self.app = app
+        self.quickBU = quickBU ?? app.quickBUSetup
+    }
+
     private var manager: AICapabilityManager { app.tools.capabilities }
 
     var body: some View {
-        LauncherCatalogPage(app: app, tab: .aiCapabilities, commands: []) {
+        LauncherCatalogPage(tab: .aiCapabilities, router: app.settingsRouter,
+                            horizontalPadding: DSSpacing.cardRowHorizontalPadding) {
+            QuickBUBanner(setup: quickBU) { await reload(silent: true) }
             directoriesSection
             skillsSection
         }
         .task { await reload() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await reload() }
+            Task { await reload(silent: true) }
         }
     }
 
@@ -107,10 +116,10 @@ struct AICapabilitiesSettingsView: View {
         Task { await reload() }
     }
 
-    private func reload() async {
+    private func reload(silent: Bool = false) async {
         refreshRevision &+= 1
         let refresh = refreshRevision
-        refreshing = true
+        if !silent { refreshing = true }
         defer { if refreshRevision == refresh { refreshing = false } }
         let writes = app.capabilitySettingsWrites
         let saveRevision = writes.revision
@@ -118,8 +127,9 @@ struct AICapabilitiesSettingsView: View {
         let snapshot = await manager.settings()
         let found = await manager.skills()
         guard !Task.isCancelled, saveRevision == writes.revision, refresh == refreshRevision else { return }
-        settings = snapshot
-        skills = found
+        if settings != snapshot { settings = snapshot }
+        if skills != found { skills = found }
+        quickBU.skillEnabled = found.contains { $0.name == QuickBUCLI.name && $0.enabled }
         loaded = true
     }
 }

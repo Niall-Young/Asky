@@ -1885,3 +1885,29 @@
 "应用快捷键方案" = "Aplicar";
 "已应用推荐快捷键" = "Atajos recomendados aplicados";
 "快捷键 %@ 已被占用" = "El atajo %@ ya está en uso";
+
+/* QuickBU */
+"用 QuickBU 让 Asky 操控你的浏览器" = "Deja que Asky controle tu navegador con QuickBU";
+"在真实 Chrome 中静默完成填表、读网页与多步流程，不抢焦点、自带登录态" = "Navega, rellena formularios y ejecuta flujos en segundo plano en un grupo de pestañas aislado de tu Chrome.";
+"已就绪" = "Listo";
+"管理" = "Gestionar";
+"去配置" = "Configurar";
+"访问 QuickBU 官网" = "Visitar QuickBU";
+"QuickBU 浏览器操控（Browser Use）" = "Control del navegador con QuickBU";
+"刷新状态" = "Actualizar estado";
+"安装 QuickBU Chrome 扩展" = "Instala la extensión de QuickBU para Chrome";
+"沿用 Chrome 登录状态，在独立标签页组中静默操作" = "Usa tu sesión de Chrome en un grupo de pestañas en segundo plano.";
+"打开商店" = "Abrir tienda";
+"安装 QuickBU CLI" = "Instala la CLI de QuickBU";
+"已安装 %@" = "Instalada %@";
+"复制命令" = "Copiar comando";
+"一键安装" = "Instalar";
+"启用 QuickBU AI 技能" = "Activa la habilidad de IA de QuickBU";
+"已启用" = "Activada";
+"一键启用" = "Activar";
+"请先安装 Node.js 20 或更高版本，再重试" = "Instala Node.js 20 o posterior y reinténtalo.";
+"安装失败，请检查网络或复制命令到终端重试" = "Error de instalación. Revisa la red o prueba en Terminal.";
+"让 Asky 通过本机连接 Chrome 扩展" = "Conecta Asky a la extensión de Chrome en este Mac.";
+"启用失败，请检查技能目录权限后重试" = "No se pudo activar. Revisa los permisos de la carpeta.";
+"请先完成第 2 步" = "Completa primero el paso 2.";
+"让 Asky 在对话中使用 QuickBU" = "Permite que Asky use QuickBU en los chats.";

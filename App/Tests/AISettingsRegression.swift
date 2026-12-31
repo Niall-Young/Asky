@@ -825,6 +825,10 @@ enum AISettingsRegression {
         let app = try AppModel(root: root, permissionSettings: PermissionSettingsModel(readState: { _ in .denied }))
         precondition(app.keychain.isIsolated && !app.cloudSync.preferences.isEnabled)
         CommandsAndAliasesSettingsView.shortcutNamesForTesting = ["Make QR Code", "Shazam shortcut", "Text Last Image"]
+        if let path = ProcessInfo.processInfo.environment["ASKY_QUICKBU_IMAGES"] {
+            try await QuickBURegression.run(app, output: URL(filePath: path))
+            return
+        }
         if let path = ProcessInfo.processInfo.environment["ASKY_ASYNC_IMAGES"] {
             try await SettingsActivityRegression.run(app, path: path)
             return

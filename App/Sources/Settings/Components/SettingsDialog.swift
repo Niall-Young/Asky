@@ -39,7 +39,7 @@ extension View {
 }
 
 struct SettingsDialogLink: View {
-    enum Style { case link, button(loading: Bool) }
+    enum Style { case link, external, button(loading: Bool) }
     let title: String
     let identifier: String
     var disabled: Bool = false
@@ -51,6 +51,8 @@ struct SettingsDialogLink: View {
             switch style {
             case .button(let loading):
                 DSButton(title: title, loading: loading, action: action)
+            case .external:
+                SettingsLinkButton(title: title, action: action)
             case .link:
                 DSButton(title: title, style: .dialogCancel, action: action)
             }
