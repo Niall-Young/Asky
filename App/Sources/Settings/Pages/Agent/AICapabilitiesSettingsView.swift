@@ -27,16 +27,38 @@ struct AICapabilitiesSettingsView: View {
     @State private var refreshing = false
     @State private var refreshRevision = 0
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showBanner: Bool
+    let quickBU: QuickBUSetup
+
+    init(app: AppModel, quickBU: QuickBUSetup? = nil) {
+        self.app = app
+        let setup = quickBU ?? app.quickBUSetup
+        self.quickBU = setup
+        _showBanner = State(initialValue: setup.showBanner)
+    }
+
     private var manager: AICapabilityManager { app.tools.capabilities }
 
     var body: some View {
-        LauncherCatalogPage(app: app, tab: .aiCapabilities, commands: []) {
+        LauncherCatalogPage(tab: .aiCapabilities, router: app.settingsRouter,
+                            horizontalPadding: DSSpacing.cardRowHorizontalPadding) {
+            if showBanner { QuickBUBanner().transition(.opacity) }
+            QuickBUCell(setup: quickBU, toast: app.settingsToast,
+                        enabled: skillBinding(quickBU.skillName ?? QuickBUCLI.name)) {
+                await reload(silent: true)
+            }
             directoriesSection
             skillsSection
         }
-        .task { await reload() }
+        .onChange(of: quickBU.showBanner) { _, show in
+            withAnimation(reduceMotion ? nil : DSSizing.feedback) { showBanner = show }
+        }
+        .task { await quickBU.detectCLI() }
+        .task { await reload(silent: true) }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await reload() }
+            Task { await quickBU.detectCLI() }
+            Task { await reload(silent: true) }
         }
     }
 
@@ -79,6 +101,7 @@ struct AICapabilitiesSettingsView: View {
                 set: { on in
                     settings.disabledSkills.removeAll { $0 == name }
                     if !on { settings.disabledSkills.append(name) }
+                    if name == quickBU.skillName { quickBU.setEnabled(on) }
                     save()
                 })
     }
@@ -107,10 +130,10 @@ struct AICapabilitiesSettingsView: View {
         Task { await reload() }
     }
 
-    private func reload() async {
+    private func reload(silent: Bool = false) async {
         refreshRevision &+= 1
         let refresh = refreshRevision
-        refreshing = true
+        if !silent { refreshing = true }
         defer { if refreshRevision == refresh { refreshing = false } }
         let writes = app.capabilitySettingsWrites
         let saveRevision = writes.revision
@@ -118,8 +141,9 @@ struct AICapabilitiesSettingsView: View {
         let snapshot = await manager.settings()
         let found = await manager.skills()
         guard !Task.isCancelled, saveRevision == writes.revision, refresh == refreshRevision else { return }
-        settings = snapshot
-        skills = found
+        if settings != snapshot { settings = snapshot }
+        if skills != found { skills = found }
+        quickBU.sync(found)
         loaded = true
     }
 }

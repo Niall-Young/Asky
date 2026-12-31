@@ -27,8 +27,10 @@ public final class TerminalRunner: Sendable {
     /// Interactive shells prepend them during startup, and a stale global install (for example
     /// an older Homebrew `claude` lacking current CLI flags) must not shadow the active version
     /// when the login-shell probe is unavailable or times out.
-    static func buildSearchPath(home: String, inherited: [String], loginDirectories: [String]) -> [String] {
-        let nodeBins = ["/.nvm/versions/node", "/.local/share/fnm/node-versions", "/Library/Application Support/fnm/node-versions"]
+    package static func buildSearchPath(home: String, inherited: [String], loginDirectories: [String]) -> [String] {
+        let nodeBins = ["/.nvm/versions/node", "/.fnm/node-versions", "/.local/share/fnm/node-versions",
+                        "/Library/Application Support/fnm/node-versions", "/.local/share/mise/installs/node",
+                        "/.asdf/installs/nodejs"]
             .flatMap { root -> [String] in
                 let versions = (try? FileManager.default.contentsOfDirectory(atPath: home + root)) ?? []
                 return versions.sorted { $0.compare($1, options: .numeric) == .orderedDescending }
@@ -48,7 +50,8 @@ public final class TerminalRunner: Sendable {
             home + "/.local/bin", home + "/go/bin", home + "/.opencode/bin", home + "/.bun/bin",
             home + "/.npm-global/bin", "/opt/homebrew/bin", "/usr/local/bin",
             "/Applications/Codex.app/Contents/Resources", "/Applications/ChatGPT.app/Contents/Resources",
-            home + "/.volta/bin", home + "/.cargo/bin", home + "/.local/share/uv/bin",
+            home + "/.volta/bin", home + "/.local/share/mise/shims", home + "/.asdf/shims",
+            home + "/.cargo/bin", home + "/.local/share/uv/bin",
             "/usr/bin", "/bin"
         ]
         var seen = Set<String>()

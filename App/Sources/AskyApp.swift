@@ -1198,6 +1198,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "预览欢迎引导", #selector(previewOnboarding), table: .onboarding)
         menu.bind(add(menu, "预览未应用推荐快捷键横幅", #selector(toggleShortcutBannerPreview)),
                   checked: { model.settingsRouter.shortcutBannerPreview == .active })
+        let quickBU = add(menu, "预览 QuickBU 运营横幅", #selector(toggleQuickBUPreview(_:)))
+        quickBU.representedObject = model.quickBUSetup
+        menu.bind(quickBU, checked: { model.quickBUSetup.previewBanner })
         #endif
         menu.addItem(.separator())
         add(menu, "设置…", #selector(openSettings), key: ",")
@@ -1235,6 +1238,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleProactiveReminders() { model.settings.proactiveReminders.toggle() }
     #if DEBUG
     @objc private func openDesignSystemStorybook() { StorybookWindow.shared.openGallery() }
+
+    @objc private func toggleQuickBUPreview(_ sender: NSMenuItem) {
+        (sender.representedObject as? QuickBUSetup)?.previewBanner.toggle()
+    }
 
     @objc private func previewReminderBanner() { ReminderBannerCenter.shared.showPreview() }
 

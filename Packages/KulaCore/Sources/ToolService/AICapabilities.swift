@@ -19,6 +19,7 @@ public struct AISkill: Sendable, Hashable, Identifiable {
     public var summary: String
     public var directory: URL
     public var enabled: Bool
+    var folderName: String = ""
 }
 
 /// Lets Asky's AI reuse the skills already on this Mac without
@@ -110,7 +111,8 @@ public actor AICapabilityManager {
                 var summary = (meta["description"] ?? "").replacingOccurrences(of: "\n", with: " ")
                     .trimmingCharacters(in: .whitespaces)
                 if summary.count > maxSummaryCharacters { summary = String(summary.prefix(maxSummaryCharacters - 1)) + "…" }
-                result.append(AISkill(name: name, summary: summary, directory: directory, enabled: !disabled.contains(name)))
+                result.append(AISkill(name: name, summary: summary, directory: directory, enabled: !disabled.contains(name),
+                                      folderName: entry.lastPathComponent))
             }
         }
         return result

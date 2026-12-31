@@ -1885,3 +1885,15 @@
 "应用快捷键方案" = "Apply";
 "已应用推荐快捷键" = "Recommended shortcuts applied";
 "快捷键 %@ 已被占用" = "Shortcut %@ is already in use";
+
+/* QuickBU */
+"用 QuickBU 让 Asky 操控浏览器" = "Control Chrome with QuickBU";
+"在真实 Chrome 中静默填表、读网页与执行流程" = "Browse, fill forms, and run Chrome workflows silently.";
+"了解更多" = "Learn More";
+"QuickBU 浏览器操控" = "QuickBU Browser Control";
+"预览 QuickBU 运营横幅" = "Preview QuickBU Banner";
+"插件故障" = "Extension offline";
+"检查 Chrome 扩展是否已安装并开启，点击打开商店" = "Check that the Chrome extension is installed and enabled. Click to open the store.";
+"请先安装 Node.js 20 或更高版本，再重试" = "Install Node.js 20 or later and try again.";
+"无法启用 QuickBU，请检查文件夹权限后重试" = "Couldn’t enable QuickBU. Check folder permissions and try again.";
+"QuickBU 安装失败，请检查网络后重试" = "QuickBU installation failed. Check your connection and try again.";

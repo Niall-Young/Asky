@@ -16,6 +16,7 @@ struct DSSectionCard<Content: View>: View {
     @Environment(\.dsSettingsDialog) private var dialog
     var heading: String?
     var followsHero = false
+    var radius = DSRadius.xl
     var inset = DSSpacing.cardRowHorizontalPadding
     @ViewBuilder var content: () -> Content
 
@@ -37,7 +38,7 @@ struct DSSectionCard<Content: View>: View {
                         }
                     }.allowsHitTesting(false)
                 }
-                .clipShape(DSRadius.shape(DSRadius.xl))
+                .clipShape(DSRadius.shape(radius))
                 .transformPreference(DSRowBounds.self) { $0.removeAll() }
         }
     }

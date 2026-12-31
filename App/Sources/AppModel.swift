@@ -236,6 +236,8 @@ final class AppModel {
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
     var windowRoomHotKeyErrors: [UUID: String] = [:]
     @ObservationIgnored let capabilitySettingsWrites = CapabilitySettingsWrites()
+    // Keep a running install single-flight when Settings changes tabs.
+    @ObservationIgnored lazy var quickBUSetup = QuickBUSetup(app: self)
     @ObservationIgnored var hotKeyManager: HotKeyManager?
 
     private func syncHotKeys() {

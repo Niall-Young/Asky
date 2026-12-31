@@ -69,7 +69,7 @@ Asky 支持 Codex、Claude Code、Cursor、OpenCode 2 和 Antigravity（`agy`）
 ### 插件、Skills 与双向 MCP
 
 - **插件系统**：支持从本地或 GitHub Release 安装与更新（SHA-256 校验）。[API v4](docs/plugin-ui.md) 将 TSX 渲染为原生界面，[API v2](docs/plugins.md) 支持原生可执行插件。查看[全部示例](examples/plugins/)（含[静态列表](examples/plugins/symbols/symbols.json)、[交互表单](examples/plugins/studio/src/index.tsx)与 [Swift 插件](examples/plugins/native-echo/asky-plugin.json)）。
-- **本机 Skills**：自动发现 `~/.agents/skills`、`~/.codex/skills`、`~/.claude/skills` 并按需读取 `SKILL.md`，在「设置 › AI 能力」统一管理目录与开关。
+- **本机 Skills**：自动发现 `~/.agents/skills`、`~/.codex/skills`、`~/.claude/skills` 并按需读取 `SKILL.md`，在「设置 › AI 能力」统一管理目录与开关。点击 [QuickBU](https://quickbu.pages.dev/) 旁的「安装」，Asky 会打开 Chrome 扩展商店并自动安装本机组件（需 Node.js 20+）。在商店添加扩展后，即可随时开关浏览器操控。
 - **接入外部 MCP**：支持 stdio、Streamable HTTP 与 SSE（含 OAuth 钥匙串鉴权），工具超过 24 个时按需检索加载。
 - **向外暴露能力（`asky-mcp`）**：一键连接 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode，按客户端划分五组权限，所有外部写操作均需原生弹窗确认。
 
@@ -231,7 +231,7 @@ Asky opens a five-step welcome tour on first launch after a fresh install. Upgra
 ### Plugins, Skills & MCP
 
 - **Plugins**: Install and update locally or from GitHub Releases with SHA-256 verification. [API v4](docs/plugin-ui.md) renders TSX components as native views and [API v2](docs/plugins.md) runs native executables. Browse [all examples](examples/plugins/), including a [static list](examples/plugins/symbols/symbols.json), [interactive forms](examples/plugins/studio/src/index.tsx), and a [Swift plugin](examples/plugins/native-echo/asky-plugin.json).
-- **Local Skills**: Automatically discovers skills under `~/.agents/skills`, `~/.codex/skills`, and `~/.claude/skills`, reading `SKILL.md` on demand and managing folders/toggles in **Settings › AI Capabilities**.
+- **Local Skills**: Automatically discovers skills under `~/.agents/skills`, `~/.codex/skills`, and `~/.claude/skills`, reading `SKILL.md` on demand and managing folders/toggles in **Settings › AI Capabilities**. Click **Install** next to [QuickBU](https://quickbu.pages.dev/) to open the Chrome Web Store and install the local components automatically (requires Node.js 20+). Add the extension in Chrome, then toggle browser control anytime.
 - **External MCP clients**: Connect MCP servers over stdio, Streamable HTTP, or SSE (with Keychain-backed OAuth); loads tools on demand when more than 24 are enabled.
 - **Expose Asky (`asky-mcp`)**: Connect Claude Code, Claude Desktop, Cursor, Codex, or OpenCode in one click with per-client permissions across five groups; every external write requires confirmation in a native Asky dialog.
 

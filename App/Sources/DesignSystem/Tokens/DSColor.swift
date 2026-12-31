@@ -67,6 +67,7 @@ enum DSColor {
         // Neutral is black in light mode and white in dark mode. Reverse the alpha ramp to keep the top darker.
         static let bannerAction = LinearGradient(colors: [neutral(0.13, 0.085), neutral(0.055, 0.175)],
                                                  startPoint: .top, endPoint: .bottom)
+        static let bannerHighlight = pair(0xffffff, 0xffffff, 0.68, 0.14)
         static let dialogAction = neutral(0.05, 0.10)
         static let alertDetail = neutral(0.05, 0.075)
         static let alertDestructive = pair(0xd72930, 0xc23b40, 0.11, 0.22)

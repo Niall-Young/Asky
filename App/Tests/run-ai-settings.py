@@ -18,7 +18,10 @@ resources = products / "Asky.app/Contents/Resources"
 os.environ.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
 sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
 sources = [path for path in (root / "App/Sources").rglob("*.swift") if path.stem != "AskyApp"]
-tests = [root / "App/Tests" / name for name in ("AISettingsRegression.swift", "OffscreenWindowRenderer.swift", "SettingsActivityRegression.swift")]
+tests = [root / "App/Tests" / name for name in (
+    "AISettingsRegression.swift", "OffscreenWindowRenderer.swift", "SettingsActivityRegression.swift",
+    "QuickBURegression.swift",
+)]
 reused, args = built_app_link_args(derived, derived, products, sources, tests)
 if not reused:
     sys.exit("Build the current signed Debug app first.")

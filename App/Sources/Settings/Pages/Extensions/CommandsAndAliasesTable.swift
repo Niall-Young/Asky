@@ -11,12 +11,13 @@ struct LauncherCatalogPage<Content: View>: View {
     var search: SettingsPageSearch?
     var action: SettingsPageIconAction?
     var chords: [String] = []
+    var horizontalPadding = SettingsMetrics.contentHorizontalPadding
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         SettingsPageScaffold(tab: tab, search: search, iconAction: action) {
             ScrollViewReader { proxy in
-                SettingsPageScrollView {
+                SettingsPageScrollView(horizontalPadding: horizontalPadding) {
                     VStack(alignment: .leading, spacing: DSSpacing.sectionGap, content: content)
                         .frame(maxWidth: DSSizing.readingWidth, alignment: .leading)
                         .frame(maxWidth: .infinity)

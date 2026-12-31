@@ -64,14 +64,24 @@ enum StatusMenuRegression {
         expected.append(("Design System (设计系统画廊)", "openDesignSystemStorybook"))
         expected += [("预览提醒卡片", "previewReminderBanner"), ("预览欢迎引导", "previewOnboarding")]
         expected.append(("预览未应用推荐快捷键横幅", "toggleShortcutBannerPreview"))
+        expected.append(("预览 QuickBU 运营横幅", "toggleQuickBUPreview:"))
         #else
         precondition(!delegate.responds(to: NSSelectorFromString("toggleShortcutBannerPreview")))
+        precondition(!delegate.responds(to: NSSelectorFromString("toggleQuickBUPreview:")))
         precondition(!delegate.responds(to: NSSelectorFromString("openDesignSystemStorybook")))
         precondition(!delegate.responds(to: NSSelectorFromString("previewOnboarding")))
         #endif
         expected += [("", ""), ("设置…", "openSettings"), ("", ""), ("退出 Asky", "terminate:")]
         check(menu, expected)
         #if DEBUG
+        let quickBUPreview = menu.indexOfItem(withTarget: delegate, andAction: NSSelectorFromString("toggleQuickBUPreview:"))
+        let quickBURevision = app.store.settingsRevision
+        for state in [true, false] {
+            menu.performActionForItem(at: quickBUPreview)
+            delegate.menuNeedsUpdate(menu)
+            precondition(app.quickBUSetup.previewBanner == state && menu.items[quickBUPreview].state == (state ? .on : .off))
+            precondition(app.store.settingsRevision == quickBURevision && !NSApp.isActive)
+        }
         let gallery = StorybookWindow.shared
         var requests = 0
         gallery.onWillOpen = { requests += 1 }
