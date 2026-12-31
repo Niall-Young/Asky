@@ -5,36 +5,32 @@ import ToolService
 @MainActor @Observable
 final class OnboardingFlow {
     enum Step: Int, CaseIterable { case welcome, shortcut, permissions, ai, ready }
-    enum Action { case back, next, launcherHotKey }
+    enum Action { case back, next, launcherHotKey, select(Step) }
     enum Outcome { case stay, openLauncher }
 
     private(set) var movingForward = true
-    private(set) var step: Step = .welcome
+    private(set) var visit = OnboardingVisit(.welcome)
+    var step: Step { visit.step }
     var contentOpacity = 1.0
-    private(set) var visit = 0
-    #if DEBUG
-    var previewFrame: OnboardingFrame?
-    #else
-    var previewFrame: OnboardingFrame? { nil }
-    #endif
 
     func handle(_ action: Action) -> Outcome {
+        let destination: Step
         switch action {
+        case .select(let selected):
+            guard selected != step else { return .stay }
+            destination = selected
         case .back:
             guard let previous = Step(rawValue: step.rawValue - 1) else { return .stay }
-            movingForward = false
-            step = previous
+            destination = previous
         case .launcherHotKey:
             return step == .ready ? .openLauncher : .stay
         case .next:
             guard let next = Step(rawValue: step.rawValue + 1) else { return .openLauncher }
-            movingForward = true
-            step = next
+            destination = next
         }
-        #if DEBUG
-        previewFrame = nil
-        #endif
-        visit += 1
+        movingForward = destination.rawValue > step.rawValue
+        visit.retire()
+        visit = OnboardingVisit(destination)
         return .stay
     }
 }
@@ -251,15 +247,16 @@ struct OnboardingView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
-                let step = flow.step
+                let visit = flow.visit
+                let step = visit.step
                 ZStack(alignment: .topLeading) {
-                    OnboardingHeroStageView(app: app, step: step, flow: flow, visit: flow.visit)
+                    OnboardingHeroStageView(app: app, visit: visit, revealed: flow.contentOpacity != 0)
                     page(step)
                         .frame(width: step == .welcome ? 400 : OnboardingLayout.column, alignment: .leading)
                         .padding(.leading, OnboardingLayout.leading)
                         .padding(.top, OnboardingLayout.top(in: geo.size.height))
                 }
-                .id(flow.visit)
+                .id(ObjectIdentifier(visit))
                 .transition(OnboardingSlide(flow: flow))
                 header
                 if flow.step != .welcome {
@@ -327,18 +324,25 @@ struct OnboardingView: View {
         .padding(.horizontal, 20)
         .frame(height: OnboardingLayout.footerHeight)
         .overlay {
-            HStack(spacing: 7) {
-                ForEach(OnboardingFlow.Step.allCases, id: \.self) { _ in
-                    Circle().fill(DSColor.Text.primary.opacity(0.23)).frame(width: 5, height: 5)
+            HStack(spacing: 0) {
+                ForEach(OnboardingFlow.Step.allCases, id: \.self) { step in
+                    Button { navigate(.select(step)) } label: {
+                        Circle().fill(DSColor.Text.primary.opacity(0.23)).frame(width: 5, height: 5)
+                            .frame(width: 12, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressless)
+                    .accessibilityIdentifier("onboarding-step-\(step.rawValue + 1)")
+                    .accessibilityLabel("\(step.rawValue + 1) / \(OnboardingFlow.Step.allCases.count)")
+                    .accessibilityAddTraits(flow.step == step ? .isSelected : [])
                 }
             }
             .overlay(alignment: .leading) {
                 Circle().fill(DSColor.Text.primary).frame(width: 5, height: 5)
-                    .offset(x: CGFloat(flow.step.rawValue) * 12)
+                    .offset(x: 3.5 + CGFloat(flow.step.rawValue) * 12)
+                    .allowsHitTesting(false)
                     .animation(pageAnimation, value: flow.step)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(flow.step.rawValue + 1) / \(OnboardingFlow.Step.allCases.count)")
         }
     }
 

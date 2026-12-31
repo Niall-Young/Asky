@@ -18,8 +18,7 @@ struct OnboardingCue {
             return [
                 Self(.home(0), 350), Self(.clipboard(0), 760), Self(.clipboard(1), 790), Self(.clipboard(2), 740),
                 Self(.home(0), 560), Self(.home(1), 590),
-                Self(.actions(0), 680), Self(.actions(1), 580), Self(.actions(2), 650),
-                Self(.home(1), 610)
+                Self(.actions(0), 680), Self(.actions(1), 580), Self(.actions(2), 650)
             ]
         case .shortcut:
             let search = L10n.text("搜索", table: .onboarding)
@@ -82,15 +81,41 @@ enum OnboardingFrame: Equatable {
         }
     }
 
-    var animation: Animation? {
-        switch self {
-        case .home(0, let query) where !query.isEmpty: .easeOut(duration: 0.12)
-        // Let the native text renderer lay out each prefix once, without
-        // interpolating stale glyph bounds across several successive updates.
-        case .chat(.reply), .chat(.complete): nil
-        case .chat(.sent): .easeInOut(duration: 0.2)
-        case .window: .spring(response: 0.36, dampingFraction: 0.86)
-        default: .spring(response: 0.33, dampingFraction: 0.86)
+    // Only keyboard browsing in an unchanged result set can move a selection.
+    func continuesList(from previous: Self) -> Bool {
+        switch (previous, self) {
+        case let (.home(_, before), .home(_, after)): before == after
+        case (.clipboard, .clipboard), (.actions, .actions), (.window, .window): true
+        default: false
         }
+    }
+}
+
+/// A slide retains this instance throughout removal. Its clock and snapshot
+/// cannot be redirected to the next slide, even when going back immediately.
+@MainActor @Observable
+final class OnboardingVisit {
+    let step: OnboardingFlow.Step
+    let cues: [OnboardingCue]
+    private(set) var cursor = 0
+    private(set) var isCurrent = true
+    #if DEBUG
+    var previewFrame: OnboardingFrame?
+    #else
+    var previewFrame: OnboardingFrame? { nil }
+    #endif
+
+    init(_ step: OnboardingFlow.Step) {
+        self.step = step
+        cues = OnboardingCue.script(for: step)
+    }
+
+    var cue: OnboardingCue { cues[cursor] }
+
+    func retire() { isCurrent = false }
+
+    func advance() {
+        guard isCurrent, previewFrame == nil else { return }
+        cursor = (cursor + 1) % cues.count
     }
 }

@@ -24,7 +24,7 @@ struct OnboardingAIStage: View {
                 withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) { landing = false }
             }
             .onChange(of: phase, initial: true) { _, value in
-                withAnimation(playing ? OnboardingFrame.chat(value).animation : nil) {
+                withAnimation(playing ? value.animation : nil) {
                     conversation.display(value)
                 }
             }
@@ -37,6 +37,14 @@ struct OnboardingAIStage: View {
 final class OnboardingConversation: AgentWindowState, ObservableObject {
     enum Phase: Equatable {
         case sent, loading, schedule, reply(String), complete
+
+        var animation: Animation? {
+            switch self {
+            case .reply, .complete: nil
+            case .sent: .easeInOut(duration: 0.2)
+            case .loading, .schedule: .spring(response: 0.33, dampingFraction: 0.86)
+            }
+        }
     }
 
     static let question = L10n.text("看看周五的日程，帮我安排评审前的准备工作", table: .onboarding)

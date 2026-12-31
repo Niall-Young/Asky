@@ -4,16 +4,22 @@ import SwiftUI
 import Theme
 import ToolService
 
+private enum BrowsingSelection: TransactionKey {
+    static let defaultValue = false
+}
+
 /// A page owns its production model for the whole push/pop transition. The
 /// outgoing view keeps its selection and never observes the incoming page's data.
 struct OnboardingLauncherPreview: View {
     @StateObject private var session: Session
     @Namespace private var selection
+    let visit: OnboardingVisit
     let frame: OnboardingFrame
     let playing: Bool
 
-    init(app: AppModel, step: OnboardingFlow.Step, frame: OnboardingFrame, playing: Bool) {
-        _session = StateObject(wrappedValue: Session(app: app, step: step, frame: frame))
+    init(app: AppModel, visit: OnboardingVisit, frame: OnboardingFrame, playing: Bool) {
+        self.visit = visit
+        _session = StateObject(wrappedValue: Session(app: app, step: visit.step, frame: frame))
         self.frame = frame
         self.playing = playing
     }
@@ -21,10 +27,33 @@ struct OnboardingLauncherPreview: View {
     var body: some View {
         LauncherView(model: session.model, presentation: session.presentation, clipboard: session.clipboard,
                      keepsExpanded: true, onSearchFieldCreated: Self.readOnly, onClipboardSearchFieldCreated: Self.readOnly)
-            .environment(\.launcherSelectionMotion, selection)
-            .onChange(of: frame) { _, next in
-                withAnimation(playing ? next.animation : nil) { session.display(next) }
+            .environment(\.launcherSelectionMotion, .init(namespace: selection, listID: session.listID))
+            .transaction { transaction in
+                // The outer slide and subpage fade must never animate the list itself.
+                if !transaction[BrowsingSelection.self] {
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
             }
+            .onChange(of: frame) { previous, next in
+                guard visit.isCurrent else { return }
+                session.update(from: previous, to: next, playing: playing, restarting: visit.cursor == 0)
+            }
+    }
+
+    private static var refresh: Transaction {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        return transaction
+    }
+
+    static func listTransaction(from previous: OnboardingFrame, to next: OnboardingFrame,
+                                playing: Bool, restarting: Bool) -> Transaction {
+        guard playing, !restarting, next.continuesList(from: previous) else { return refresh }
+        let response = next.page == .windows ? 0.36 : 0.33
+        var transaction = Transaction(animation: .spring(response: response, dampingFraction: 0.86))
+        transaction[BrowsingSelection.self] = true
+        return transaction
     }
 
     private static func readOnly(_ field: NSTextField) {
@@ -33,6 +62,7 @@ struct OnboardingLauncherPreview: View {
     }
 
     @MainActor final class Session: ObservableObject {
+        @Published private(set) var listID = 0
         let model: LauncherModel
         let presentation = LauncherPresentationState()
         let clipboard: ClipboardController?
@@ -96,7 +126,17 @@ struct OnboardingLauncherPreview: View {
 
         private var recommendations = [SearchResult]()
 
-        func display(_ frame: OnboardingFrame) {
+        func update(from previous: OnboardingFrame, to next: OnboardingFrame, playing: Bool, restarting: Bool) {
+            let transaction = OnboardingLauncherPreview.listTransaction(from: previous, to: next,
+                                                                        playing: playing, restarting: restarting)
+            withTransaction(transaction) {
+                display(next, browsing: transaction[BrowsingSelection.self])
+            }
+        }
+
+        func display(_ frame: OnboardingFrame, browsing: Bool = false) {
+            // A new result set has no geometric relationship to its predecessor.
+            if !browsing { listID += 1 }
             switch frame {
             case .home(let index, let query):
                 if model.query != query || model.results.isEmpty { search(query) }

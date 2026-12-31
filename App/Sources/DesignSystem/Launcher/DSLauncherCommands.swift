@@ -1,9 +1,14 @@
 import SwiftUI
 import Theme
 
+struct LauncherSelectionMotion {
+    let namespace: Namespace.ID
+    let listID: Int
+}
+
 extension EnvironmentValues {
     // Opt in only for scripted browsing. Live keyboard selection stays immediate.
-    @Entry var launcherSelectionMotion: Namespace.ID?
+    @Entry var launcherSelectionMotion: LauncherSelectionMotion?
 }
 
 struct DSLauncherSelectionBackground: View {
@@ -18,7 +23,7 @@ struct DSLauncherSelectionBackground: View {
             .allowsHitTesting(false)
         if let motion {
             if selected {
-                fill.matchedGeometryEffect(id: "selection", in: motion).transition(.identity)
+                fill.matchedGeometryEffect(id: motion.listID, in: motion.namespace).transition(.identity)
             }
         } else {
             fill

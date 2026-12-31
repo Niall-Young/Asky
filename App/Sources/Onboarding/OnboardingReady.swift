@@ -45,9 +45,9 @@ struct OnboardingReady: View {
                             toast.showError(NSLocalizedString("无法打开链接，请检查默认浏览器或邮件应用。", comment: ""))
                         }
                     } label: {
-                        HStack(alignment: .center, spacing: 10) {
+                        HStack(alignment: .center, spacing: 12) {
                             Image(link.artwork).renderingMode(.original)
-                                .resizable().scaledToFit().frame(width: 36, height: 36)
+                                .resizable().scaledToFit().frame(width: 28, height: 28)
                                 .dsGeometrySample("onboarding-icon-" + link.rawValue)
                                 .accessibilityHidden(true)
                             DSLabel(link.title).dsTextStyle(.dialogTitle)

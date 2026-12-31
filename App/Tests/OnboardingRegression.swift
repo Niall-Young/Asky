@@ -112,20 +112,30 @@ extension SettingsInteractionRegression {
                 let root = window.contentView!
                 root.layoutSubtreeIfNeeded()
                 try checkNavigationKeys(window, flow: controller.flow)
+                if glass && style == "light" && !layoutOnly {
+                    try await checkSlideIsolation(root, controller.flow)
+                }
                 let previous = DSSettingsMeasurement.record
                 var geometry = [String: CGRect]()
                 DSSettingsMeasurement.record = { geometry[$0] = $1 }
                 defer { DSSettingsMeasurement.record = previous }
                 for step in OnboardingFlow.Step.allCases {
                     if step != .welcome { try await click("onboarding-next", root) }
-                    controller.flow.previewFrame = .still(for: step)
+                    controller.flow.visit.previewFrame = .still(for: step)
                     try await pause(400)
+                    if step == .shortcut {
+                        // A busy offscreen host can start the 340 ms slide a run loop late.
+                        // Measure the recorder only after the departing Launcher is gone.
+                        try await wait("Launcher slide completion") { views(CompletionTextField.self, root).count == 1 }
+                        try await pause(80)
+                    }
                     if step == .ready {
+                        guard DSTypography.Token.dialogTitle.fontSize == 16 else { throw Failure("Link title size") }
                         for link in OnboardingLink.allCases {
                             guard let icon = geometry["onboarding-icon-" + link.rawValue],
                                   let label = geometry["onboarding-label-" + link.rawValue],
-                                  icon.size == CGSize(width: 36, height: 36), abs(icon.midY - label.midY) <= 0.5,
-                                  abs(label.minX - icon.maxX - 10) <= 0.5 else { throw Failure("Link geometry \(link)") }
+                                  icon.size == CGSize(width: 28, height: 28), abs(icon.midY - label.midY) <= 0.5,
+                                  abs(label.minX - icon.maxX - 12) <= 0.5 else { throw Failure("Link geometry \(link)") }
                             print("PASS \(link) icon=\(icon) gap=\(label.minX - icon.maxX)")
                         }
                     }
@@ -186,7 +196,7 @@ extension SettingsInteractionRegression {
         guard destinations == ["https://asky.work/docs", "https://github.com/Niall-Young/Asky",
                                "https://github.com/Niall-Young"] else { throw Failure("Links \(destinations)") }
         for link in OnboardingLink.allCases {
-            guard let image = NSImage(named: link.artwork), !image.isTemplate, image.size == CGSize(width: 36, height: 36)
+            guard let image = NSImage(named: link.artwork), !image.isTemplate, image.size == CGSize(width: 28, height: 28)
             else { throw Failure("Missing original link artwork for \(link)") }
         }
         typealias State = OnboardingProviderCard.State
@@ -234,9 +244,12 @@ extension SettingsInteractionRegression {
                 panel.contentView = bubble
             }
             try await pause(150)
+            let currentSlot = field.convert(field.bounds, to: nil)
+            let currentLogin = try onboardingFrame("settings-launch-at-login", root)
             guard field.anchoredPopover === panel, bubble.frame == frame,
-                  field.convert(field.bounds, to: nil) == slot,
-                  try onboardingFrame("settings-launch-at-login", root) == login else { throw Failure("Recorder layout") }
+                  currentSlot == slot, currentLogin == login else {
+                throw Failure("Recorder layout \(name) slot \(slot) → \(currentSlot), login \(login) → \(currentLogin), panel \(frame) → \(bubble.frame)")
+            }
             try await onboardingCapture(root, "onboarding-step2-\(name)-\(style)@2x")
         }
         func send(_ code: UInt16, _ flags: NSEvent.ModifierFlags = [], _ type: NSEvent.EventType = .keyDown) {
@@ -261,12 +274,99 @@ extension SettingsInteractionRegression {
         print("PASS keycap click, DSHotkeyRecorderPopover, modifiers, conflict and Esc " + style)
     }
 
+    private static func checkSlideIsolation(_ root: NSView, _ flow: OnboardingFlow) async throws {
+        let slide = OnboardingSlide(flow: flow)
+        let query = L10n.text("搜索", table: .onboarding)
+        try await pause(400)
+        try await click("onboarding-next", root)
+        let outgoing = flow.visit
+        outgoing.previewFrame = .home(4, query)
+        try await pause(400)
+        guard let field = views(CompletionTextField.self, root).first, field.stringValue == query else {
+            throw Failure("Missing outgoing search")
+        }
+        try await click("onboarding-step-5", root)
+        guard flow.step == .ready, flow.visit !== outgoing, !outgoing.isCurrent,
+              slide.offset(.willAppear) > 0, slide.offset(.didDisappear) < 0,
+              flow.visit.cue.frame == .home(0), flow.visit.previewFrame == nil else { throw Failure("Forward slide") }
+        try await pause(55)
+        let fields = views(CompletionTextField.self, root)
+        guard field.stringValue == query, fields.contains(where: { $0 !== field && $0.stringValue.isEmpty }),
+              outgoing.previewFrame == .home(4, query) else { throw Failure("Reused outgoing search") }
+        try await pause(350)
+        try await click("onboarding-step-2", root)
+        guard flow.step == .shortcut, flow.visit !== outgoing, flow.visit.cue.frame == .home(0),
+              slide.offset(.willAppear) < 0, slide.offset(.didDisappear) > 0 else { throw Failure("Reverse slide") }
+        try await pause(400)
+        guard let fresh = views(CompletionTextField.self, root).first, fresh !== field, fresh.stringValue.isEmpty else {
+            throw Failure("Reused previous visit")
+        }
+        try await click("onboarding-back", root)
+        try await pause(400)
+        guard flow.step == .welcome else { throw Failure("Back slide") }
+        print("PASS independent forward, reverse and repeated visits with frozen outgoing search")
+    }
+
+    private static func checkListTransactions(_ app: AppModel) throws {
+        let flow = OnboardingFlow()
+        var visits = [OnboardingVisit]()
+        var sessions = [OnboardingLauncherPreview.Session]()
+        for step in OnboardingFlow.Step.allCases {
+            if step != .welcome { _ = flow.handle(.next) }
+            let visit = flow.visit
+            guard visit.step == step, visit.cursor == 0, visit.isCurrent,
+                  visits.allSatisfy({ $0 !== visit && !$0.isCurrent }) else { throw Failure("Shared visit") }
+            visits.append(visit)
+            if step == .ai { continue }
+            var session = OnboardingLauncherPreview.Session(app: app, step: step, frame: visit.cue.frame)
+            sessions.append(session)
+            for _ in visit.cues.indices {
+                let previous = visit.cue.frame
+                let priorList = session.listID
+                let priorSelection = session.model.selection
+                visit.advance()
+                let next = visit.cue.frame
+                let reset = visit.cursor == 0
+                let transaction = OnboardingLauncherPreview.listTransaction(from: previous, to: next, playing: true, restarting: reset)
+                let refreshed: Bool
+                if case .home(_, let before) = previous, case .home(_, let after) = next {
+                    refreshed = reset || before != after
+                } else {
+                    refreshed = reset || previous.page != next.page
+                }
+                guard (transaction.animation == nil) == refreshed, transaction.disablesAnimations == refreshed else {
+                    throw Failure("Unexpected list motion \(previous) → \(next)")
+                }
+                if previous.page != next.page {
+                    let incoming = OnboardingLauncherPreview.Session(app: app, step: step, frame: next)
+                    guard incoming.model.selection == 0, session.model.selection == priorSelection,
+                          incoming.clipboard?.selection ?? 0 == 0 else { throw Failure("Subpage reset") }
+                    session = incoming
+                    sessions.append(incoming)
+                } else {
+                    session.update(from: previous, to: next, playing: true, restarting: reset)
+                    guard (session.listID != priorList) == refreshed,
+                          !refreshed || session.model.selection == 0 else { throw Failure("Selection carried over") }
+                }
+            }
+            visit.advance()
+        }
+        for visit in visits.dropLast() {
+            let position = visit.cursor
+            visit.advance()
+            guard visit.cursor == position else { throw Failure("Retired timeline advanced") }
+        }
+        guard Set(sessions.map { ObjectIdentifier($0.model) }).count == sessions.count else { throw Failure("Shared Launcher") }
+        print("PASS independent visits and Launcher models, fresh list IDs on search, subpage and loop reset")
+    }
+
     private static func checkScenePlayback(_ app: AppModel) async throws {
         let frame = NSRect(origin: .zero, size: OnboardingLayout.size)
         let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let scene = OnboardingScene(app: app, step: .shortcut, playing: true)
+        let visit = OnboardingVisit(.shortcut)
+        let scene = OnboardingScene(app: app, visit: visit, playing: true)
         let host = NSHostingView(rootView: scene.frame(width: DSLauncherSizing.width))
         host.sizingOptions = [.intrinsicContentSize]
         window.contentView = host
@@ -277,7 +377,7 @@ extension SettingsInteractionRegression {
         guard let field = views(CompletionTextField.self, host).first, field.stringValue.isEmpty,
               initial.height == DSLauncherSizing.expanded else { throw Failure("Initial search layout \(initial)") }
         let target = L10n.text("搜索", table: .onboarding)
-        host.rootView = OnboardingScene(app: app, step: .shortcut, playing: false).frame(width: DSLauncherSizing.width)
+        host.rootView = OnboardingScene(app: app, visit: visit, playing: false).frame(width: DSLauncherSizing.width)
         try await pause(390)
         guard field.stringValue.isEmpty, host.intrinsicContentSize == initial else {
             throw Failure("Inactive playback continued typing")
@@ -295,7 +395,7 @@ extension SettingsInteractionRegression {
         let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let scene = OnboardingScene(app: app, step: .ai, playing: true)
+        let scene = OnboardingScene(app: app, visit: OnboardingVisit(.ai), playing: true)
         let start = ProcessInfo.processInfo.systemUptime
         let host = NSHostingView(rootView: scene.frame(width: frame.width, height: frame.height))
         window.contentView = host
@@ -343,17 +443,18 @@ extension SettingsInteractionRegression {
     }
 
     private static func checkScripts(_ app: AppModel) throws {
+        try checkListTransactions(app)
         typealias Session = OnboardingLauncherPreview.Session
         let welcome = OnboardingCue.script(for: .welcome).map(\.frame)
         var pages = [OnboardingFrame.Page]()
-        for frame in welcome where pages.last != frame.page { pages.append(frame.page) }
+        for frame in welcome + welcome.prefix(1) where pages.last != frame.page { pages.append(frame.page) }
         for step in [OnboardingFlow.Step.welcome, .shortcut, .permissions, .ready] {
             let hold = OnboardingCue.script(for: step)[0].hold
             guard (.milliseconds(250)...Duration.milliseconds(400)).contains(hold) else { throw Failure("Late start") }
         }
         guard pages == [.launcher, .clipboard, .launcher, .actions, .launcher],
               welcome.starts(with: [.home(0), .clipboard(0), .clipboard(1), .clipboard(2)]),
-              welcome.suffix(5) == [.home(1), .actions(0), .actions(1), .actions(2), .home(1)] else {
+              welcome.suffix(4) == [.home(1), .actions(0), .actions(1), .actions(2)] else {
             throw Failure("Welcome loop")
         }
         let home = Session(app: app, step: .welcome, frame: .home(1))
@@ -449,11 +550,11 @@ extension SettingsInteractionRegression {
                       ("streaming-mid", stream[stream.startIndex + stream.count / 2].frame), ("streaming-done", .chat(.complete))]
         case .ready: return
         }
-        defer { flow.previewFrame = .still(for: step) }
+        defer { flow.visit.previewFrame = .still(for: step) }
         let script = OnboardingCue.script(for: step)
         for (name, frame) in frames {
             guard script.contains(where: { $0.frame == frame }) else { throw Failure("Unreachable cue " + name) }
-            flow.previewFrame = frame
+            flow.visit.previewFrame = frame
             try await pause(400)
             if frame.page == .clipboard && views(ClipboardCardMouseView.self, root).isEmpty { throw Failure("Clipboard rows") }
             try await onboardingCapture(root, "onboarding-step\(step.rawValue + 1)-\(name)-light@2x", step: step)
@@ -537,9 +638,9 @@ extension SettingsInteractionRegression {
             if role == "onboardingScene" { scene = rect }
         }
         defer { DSSettingsMeasurement.record = previous }
-        let flow = OnboardingFlow()
-        flow.previewFrame = .still(for: step)
-        let host = NSHostingView(rootView: OnboardingHeroStageView(app: app, step: step, flow: flow))
+        let visit = OnboardingVisit(step)
+        visit.previewFrame = .still(for: step)
+        let host = NSHostingView(rootView: OnboardingHeroStageView(app: app, visit: visit))
         host.sizingOptions = []
         host.frame = frame
         window.contentView = host

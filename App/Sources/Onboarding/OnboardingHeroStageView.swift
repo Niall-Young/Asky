@@ -4,9 +4,9 @@ import Theme
 /// Transparent between windows. Only the product views draw material and shadows.
 struct OnboardingHeroStageView: View {
     let app: AppModel
-    let step: OnboardingFlow.Step
-    var flow: OnboardingFlow?
-    var visit: Int?
+    let visit: OnboardingVisit
+    var revealed = true
+    private var step: OnboardingFlow.Step { visit.step }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var active = false
 
@@ -35,10 +35,10 @@ struct OnboardingHeroStageView: View {
 
     var body: some View {
         GeometryReader { viewport in
-            let current = flow == nil || (flow?.step == step && flow?.visit == visit)
             let height = step == .ai ? viewport.size.height : min(viewport.size.height, top + DSLauncherSizing.expanded)
-            let still = flow?.previewFrame ?? (reduceMotion ? OnboardingFrame.still(for: step) : nil)
-            OnboardingScene(app: app, step: step, playing: active && current && still == nil && flow?.contentOpacity != 0, still: still)
+            let still = visit.previewFrame ?? (reduceMotion ? OnboardingFrame.still(for: step) : nil)
+            OnboardingScene(app: app, visit: visit, playing: active && revealed && visit.isCurrent && still == nil, still: still)
+                .id(ObjectIdentifier(visit))
                 .environment(\.dsGlassOverride, false)
                 .frame(width: step == .ai ? WindowMetrics.agentInitialSize.width : DSLauncherSizing.width)
                 .fixedSize(horizontal: false, vertical: true)
@@ -66,50 +66,40 @@ struct OnboardingHeroStageView: View {
 /// The Launcher keeps its expanded size throughout typing, filtering and browsing.
 struct OnboardingScene: View {
     let app: AppModel
-    let step: OnboardingFlow.Step
+    let visit: OnboardingVisit
+    private var step: OnboardingFlow.Step { visit.step }
     let playing: Bool
     var still: OnboardingFrame?
-    @State private var cursor = 0
-    @State private var current: OnboardingFrame?
 
     var body: some View {
-        let frame = still ?? current ?? initial
+        let frame = still ?? visit.cue.frame
         ZStack {
             if case .chat(let phase) = frame {
                 OnboardingAIStage(phase: phase, playing: playing)
             } else {
-                OnboardingLauncherPreview(app: app, step: step, frame: frame, playing: playing)
+                OnboardingLauncherPreview(app: app, visit: visit, frame: frame, playing: playing)
                     .id(frame.page)
                     .transition(.offset(x: frame.page == .launcher ? -22 : 38).combined(with: .opacity))
             }
         }
+        // Only the page shell fades. Its list never inherits this transaction.
+        .animation(playing ? .easeInOut(duration: 0.23) : nil, value: frame.page)
         .frame(height: step == .ai ? WindowMetrics.agentInitialSize.height : DSLauncherSizing.expanded)
         .clipShape(DSRadius.shape(DSRadius.window))
         .onboardingPreviewWindow()
         .task(id: playing) {
             guard playing else { return }
-            let cues = OnboardingCue.script(for: step)
             do {
                 let clock = ContinuousClock()
                 var deadline = clock.now
-                while !Task.isCancelled {
+                while visit.isCurrent && !Task.isCancelled {
                     // Account for rendering time without replaying missed cues in a burst.
-                    deadline = max(deadline + cues[cursor].hold, clock.now + .milliseconds(16))
+                    deadline = max(deadline + visit.cue.hold, clock.now + .milliseconds(16))
                     try await clock.sleep(until: deadline)
                     try Task.checkCancellation()
-                    cursor = (cursor + 1) % cues.count
-                    let next = cues[cursor].frame
-                    withAnimation(next.animation) { current = next }
+                    visit.advance()
                 }
             } catch { return }
-        }
-    }
-
-    private var initial: OnboardingFrame {
-        switch step {
-        case .permissions: .window(.leftHalf)
-        case .ai: .chat(.sent)
-        default: .home(0)
         }
     }
 }
