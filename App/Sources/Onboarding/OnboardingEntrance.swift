@@ -167,7 +167,7 @@ struct OnboardingLaunchFrame {
 struct OnboardingLaunchArt: View {
     var frame = OnboardingLaunchFrame(elapsed: 0)
     private let field: [Glyph]
-    private let landing: CGPoint
+    let landing: CGPoint
     private static let alphabet = ["<", ">", "/", "\\", "+", "=", ":", "*"]
 
     // Sample the bundled mark once, so the character lattice follows its actual silhouette.
@@ -189,7 +189,8 @@ struct OnboardingLaunchArt: View {
         }
         guard !glyphs.isEmpty else { return nil }
         field = glyphs
-        landing = CGPoint(x: window.midX - screen.midX, y: screen.midY - window.maxY + OnboardingWelcome.markCenterY)
+        landing = CGPoint(x: window.minX - screen.midX + OnboardingLayout.leading + OnboardingMark.size / 2,
+                          y: screen.midY - window.maxY + OnboardingLayout.top(in: window.height) + OnboardingMark.size / 2)
     }
 
     var body: some View {

@@ -1,8 +1,9 @@
 import AppKit
+import SwiftUI
 import Contracts
 import DirectActions
 import LocalStore
-import MetalKit
+@testable import AgentHost
 import ToolService
 
 extension SettingsInteractionRegression {
@@ -76,62 +77,69 @@ extension SettingsInteractionRegression {
         print("PASS onboarding isolation, upgrades, interrupted launch, close, finish and successful imports")
     }
 
-    static func onboardingMatrix(_ home: URL) async throws {
+    static func onboardingMatrix(_ home: URL, layoutOnly: Bool = false) async throws {
         LocalAIProviderRow.installedFixture = [.cursor]
         defer { LocalAIProviderRow.installedFixture = nil }
-        try await onboardingLaunch(home)
+        try onboardingContracts()
+        if !layoutOnly { try await onboardingLaunch(home) }
         let original = SurfaceCompatibility.state.liquidGlassEnabled
         defer {
             SurfaceCompatibility.state.liquidGlassEnabled = original
             SettingsFileSelectionFixture.url = nil
         }
-        for glass in [true, false] {
-            // Exercise both the connect button and the missing-installation badge on the fifth card.
-            LocalAIProviderRow.installedFixture = glass ? [.cursor, .antigravity] : [.cursor]
+        for glass in layoutOnly ? [true] : [true, false] {
+            LocalAIProviderRow.installedFixture = glass ? [.codex, .claude] : [.cursor, .antigravity]
             for style in ["light", "dark"] {
                 let name = style + (glass ? "-glass" : "-material")
                 let app = try AppModel(root: home.appending(path: name))
                 guard app.keychain.isIsolated, !app.cloudSync.preferences.isEnabled else { throw Failure("Isolation") }
+                if glass {
+                    let model = LocalAIModel("offline")
+                    app.upsertModelProfile(.local(.codex, model: model))
+                    app.localCatalogs[.codex] = try LocalAICatalog([model])
+                }
                 app.preferences.appearance = style
                 app.hotKeyStatus = L10n.text("已注册")
                 SurfaceCompatibility.state.liquidGlassEnabled = glass
                 let launcher = LauncherController(model: LauncherModel(app: app, searchProviders: []))
                 let controller = OnboardingWindowController(app: app, launcher: launcher)
-                controller.onPermissionRequest = { _ in .authorized }
+                var requests = [SystemPermission]()
+                controller.onPermissionRequest = { requests.append($0); return .authorized }
                 let window = controller.makeWindow()
                 defer { controller.close() }
                 window.appearance = NSAppearance(named: style == "dark" ? .darkAqua : .aqua)
                 let root = window.contentView!
                 root.layoutSubtreeIfNeeded()
+                try checkNavigationKeys(window, flow: controller.flow)
                 for step in OnboardingFlow.Step.allCases {
                     if step != .welcome { try await click("onboarding-next", root) }
-                    try await pause(step == .ready ? 1250 : 500)
+                    try await pause(400)
                     guard controller.flow.step == step, SurfaceCompatibility.state.liquidGlassEnabled == glass,
-                          root.bounds.size == CGSize(width: 720, height: 520) else { throw Failure(name) }
-                    var controls = ["onboarding-title", "onboarding-detail", "onboarding-close", "onboarding-next",
-                                    step == .welcome ? "onboarding-import" : "onboarding-back"]
-                    switch step {
-                    case .shortcut: controls.append("settings-launch-at-login")
-                    case .permissions:
+                          GlassScope.control.allowsGlass() == SurfaceCompatibility.supportsLiquidGlass,
+                          root.bounds.size == OnboardingLayout.size else { throw Failure(name) }
+                    if step == .permissions && glass {
+                        if !layoutOnly { try await onboardingCapture(root, "permissions-denied-\(style)@2x") }
+                        try await click("onboarding-full-disk", root)
+                        try await pause(120)
+                    }
+                    let suffix = glass ? "" : "-off"
+                    try await onboardingCapture(root, "onboarding-step\(step.rawValue + 1)-\(style)\(suffix)@2x", step: step)
+                    if glass && !layoutOnly {
+                        try await checkTransparentScene(step, app: app, style: style)
+                        if step == .welcome { try await checkOpening(window, flow: controller.flow, style: style) }
+                    }
+                    if step == .permissions {
                         try await click("onboarding-accessibility", root)
-                        try checkPermissionControls(root)
-                        controls += ["onboarding-granted", "onboarding-full-disk"]
-                    case .ai: controls.append("onboarding-add-provider")
-                    default: break
-                    }
-                    for id in controls {
-                        let frame = try onboardingFrame(id, root)
-                        if ["onboarding-import", "onboarding-next", "onboarding-add-provider"].contains(id),
-                           frame.height != 24 {
-                            throw Failure("Expected 24 pt action \(id), got \(frame.size)")
-                        }
-                        if id == "onboarding-back", frame.size != CGSize(width: 38, height: 38) {
-                            throw Failure("Expected 38 pt onboarding back button, got \(frame.size)")
+                        if !glass { try await click("onboarding-full-disk", root) }
+                        let order: [SystemPermission] = glass ? [.fullDiskAccess, .accessibility] : [.accessibility, .fullDiskAccess]
+                        guard requests == order else { throw Failure("Permission routing") }
+                        if glass && !layoutOnly {
+                            try await pause(120)
+                            try await onboardingCapture(root, "permissions-granted-\(style)@2x")
                         }
                     }
-                    try await onboardingCapture(root, name + "-\(step.rawValue + 1)", step: step)
                 }
-                if glass {
+                if glass && !layoutOnly {
                     for _ in 0..<4 { try await click("onboarding-back", root) }
                     try await pause(500)
                     try await onboardingImport(app, root, name)
@@ -149,256 +157,214 @@ extension SettingsInteractionRegression {
         return rect
     }
 
-    private static func checkPermissionControls(_ root: NSView) throws {
-        let granted = try onboardingFrame("onboarding-granted", root)
-        let action = try onboardingFrame("onboarding-full-disk", root)
-        guard abs(granted.maxX - action.maxX) <= 0.5, abs(granted.maxX - 600) <= 0.5,
-              abs(granted.width - 56) <= 0.5, abs(action.width - 63) <= 0.5,
-              abs(granted.midY - 273.5) <= 0.5, abs(action.midY - 186) <= 0.5,
-              granted.height == 20, action.height == 24 else {
-            throw Failure("Permission controls \(granted) / \(action)")
+    private static func onboardingContracts() throws {
+        let destinations = OnboardingLink.allCases.map { $0.url.absoluteString }
+        guard destinations == ["https://asky.work/docs", "https://github.com/Niall-Young/Asky",
+                               "https://github.com/Niall-Young"] else { throw Failure("Links \(destinations)") }
+        for link in OnboardingLink.allCases {
+            guard let image = NSImage(named: link.artwork), !image.isTemplate, image.size == CGSize(width: 36, height: 36)
+            else { throw Failure("Missing original link artwork for \(link)") }
         }
-        print("PASS permission controls \(granted) / \(action)")
+        typealias State = OnboardingProviderCard.State
+        guard State.resolve(installed: false, saved: false, verified: false) == .refresh,
+              State.resolve(installed: true, saved: false, verified: false) == .connect,
+              State.resolve(installed: true, saved: true, verified: false) == .refresh,
+              State.resolve(installed: true, saved: true, verified: true) == .connected,
+              State.resolve(installed: false, saved: true, verified: true) == .refresh else {
+            throw Failure("Local AI installation, connection or refresh state")
+        }
+        guard NSImage(named: "OnboardingAmbience") != nil else { throw Failure("Missing ambience") }
+        print("PASS three destinations and provider states")
     }
 
-    private static func checkProviderIcons(_ image: NSBitmapImageRep, _ root: NSView) throws {
+    private static func checkNavigationKeys(_ window: NSWindow, flow: OnboardingFlow) throws {
+        for (key, step) in [(36, OnboardingFlow.Step.shortcut), (53, .welcome)] {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                             windowNumber: window.windowNumber, context: nil, characters: "",
+                                             charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(key))
+            else { throw Failure("Navigation key") }
+            window.sendEvent(event)
+            guard flow.step == step else { throw Failure("Navigation key \(key)") }
+        }
+    }
+
+    /// Exercise the real particle artwork and aperture at fixed times without ordering a desktop panel.
+    private static func checkOpening(_ window: NSWindow, flow: OnboardingFlow, style: String) async throws {
+        guard let root = window.contentView, let layer = root.layer,
+              var art = OnboardingLaunchArt(screen: root.bounds, window: root.bounds) else {
+            throw Failure("Missing particle artwork")
+        }
+        let host = NSHostingView(rootView: art)
+        host.safeAreaRegions = []
+        host.sizingOptions = []
+        host.frame = root.bounds
+        root.addSubview(host)
+        let aperture = CALayer()
+        aperture.backgroundColor = NSColor.black.cgColor
+        aperture.cornerCurve = .continuous
+        guard let surface = root.subviews.first, surface !== host, let content = surface.layer else {
+            throw Failure("Missing opening surface")
+        }
+        let mask = content.mask
+        let originalBackground = layer.backgroundColor
+        layer.backgroundColor = nil
+        defer {
+            host.removeFromSuperview()
+            content.mask = mask
+            layer.backgroundColor = originalBackground
+            flow.contentOpacity = 1
+        }
+        let center = CGPoint(x: layer.bounds.midX, y: layer.bounds.midY)
+        for (phase, time) in [("intake", 0.29), ("logo", 0.82), ("expand", 0.94),
+                              ("land", OnboardingLaunchFrame.duration)] {
+            let frame = OnboardingLaunchFrame(elapsed: time)
+            flow.contentOpacity = frame.content
+            art.frame = frame
+            host.rootView = art
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            aperture.frame = frame.opening(in: content.bounds, from: center)
+            aperture.cornerRadius = frame.radius
+            aperture.opacity = Float(frame.background)
+            content.mask = aperture
+            CATransaction.commit()
+            try await pause(110)
+            try await onboardingCapture(root, "intro-" + phase + "-" + style + "@2x")
+        }
+        print("PASS offscreen particle intake, logo, expansion and landing " + style)
+    }
+
+    private static func glassSizes(_ layer: CALayer) -> [CGSize] {
+        let kind = String(describing: Swift.type(of: layer))
+        if kind.contains("Glass") || kind.contains("SDF") { return [layer.bounds.size] }
+        return (layer.sublayers ?? []).flatMap { glassSizes($0) }
+    }
+
+    private static func checkTransparentScene(_ step: OnboardingFlow.Step, app: AppModel, style: String) async throws {
+        let frame = NSRect(origin: .zero, size: OnboardingLayout.size)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.appearance = NSAppearance(named: style == "dark" ? .darkAqua : .aqua)
+        defer { window.close() }
+        let host = NSHostingView(rootView: OnboardingHeroStageView(app: app, step: step))
+        host.sizingOptions = []
+        host.frame = frame
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await pause(240)
+        let image = try OffscreenWindowRenderer.capture(window)
+        if let path = ProcessInfo.processInfo.environment["ASKY_ONBOARDING_IMAGES"] {
+            let file = "scene-step\(step.rawValue + 1)-\(style)@2x.png"
+            try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: path).appending(path: file))
+        }
+        guard let layer = host.layer, glassSizes(layer).isEmpty else {
+            throw Failure("Unexpected Liquid Glass in frosted scene \(step)")
+        }
+        // The scene spans the canvas but leaves the entire left column transparent.
+        for x in [10, 800, image.pixelsWide - 10] {
+            for y in [10, image.pixelsHigh - 10] {
+                guard let alpha = image.colorAt(x: x, y: y)?.alphaComponent, alpha < 0.06 else {
+                    throw Failure("Opaque stage background \(step) \(style)")
+                }
+            }
+        }
+        guard (image.colorAt(x: 800, y: 480)?.alphaComponent ?? 1) < 0.02,
+              (image.colorAt(x: 1400, y: 480)?.alphaComponent ?? 0) > 0.1,
+              (image.colorAt(x: 1400, y: 1250)?.alphaComponent ?? 1) < 0.2 else {
+            throw Failure("Scene margin or fade \(step)")
+        }
+        guard !window.isVisible, !NSApp.isActive else { throw Failure("Visible scene") }
+        print("PASS transparent scene \(step) \(style)")
+    }
+
+    private static func checkPage(_ step: OnboardingFlow.Step, root: NSView) throws {
         let title = try onboardingFrame("onboarding-title", root)
-        let add = try onboardingFrame("onboarding-add-provider", root)
-        // The page spans y = 90...472 in the window's bottom-up coordinate system.
-        guard abs((title.maxY + add.minY) / 2 - 281) <= 1 else {
-            throw Failure("AI page off centre: \(title) / \(add)")
+        let detail = try onboardingFrame("onboarding-detail", root)
+        let next = try onboardingFrame("onboarding-next", root)
+        _ = try onboardingFrame("onboarding-close", root)
+        guard let close = element("onboarding-close", root) as? NSButton,
+              let stack = close.superview as? NSStackView,
+              stack.arrangedSubviews.compactMap({ ($0 as? NSButton)?.isEnabled }) == [true, false, false],
+              root.window?.styleMask.contains(.miniaturizable) == false,
+              root.window?.styleMask.contains(.resizable) == false,
+              !(root.window?.firstResponder is NSTextView) else { throw Failure("Window buttons or focus") }
+        guard abs(title.minX - 64) <= 1, abs(detail.minX - 64) <= 1, detail.maxX <= 545,
+              title.maxX <= 545, title.minY >= detail.maxY, next.height == 44 else {
+            throw Failure("Column or navigation \(step) \(title) \(detail) \(next)")
         }
-        let providers = LocalAIProvider.allCases
-        guard providers.count == 5, let installed = LocalAIProviderRow.installedFixture else {
-            throw Failure("Expected five local provider cards with isolated installation states")
+        let sizes = root.layer.map { glassSizes($0) } ?? []
+        let native = WindowSurface.usesNativeGlass(for: .control)
+        guard sizes.contains(next.size) == native,
+              step == .welcome || sizes.contains(CGSize(width: 40, height: 40)) == native else {
+            throw Failure("Glass controls \(step) expected native=\(native) \(next.size) found \(sizes)")
         }
-        // Onboarding pairs the Settings connect button with a DS tag and icon-only refresh action.
-        func controlWidth(_ label: String, style: DSTypography.Token, inset: CGFloat) -> CGFloat {
-            ceil((label as NSString).size(withAttributes: [.font: style.font]).width) + 2 * inset
+        if step == .welcome {
+            let secondary = try onboardingFrame("onboarding-import", root)
+            guard secondary.height == 44, abs(secondary.minX - next.maxX - 12) <= 1,
+                  secondary.maxX <= 545 else { throw Failure("Welcome actions \(secondary) / \(next)") }
+        } else {
+            let back = try onboardingFrame("onboarding-back", root)
+            guard back.size == CGSize(width: 40, height: 40), abs(back.midY - next.midY) <= 0.5,
+                  next.maxX == 1180 else { throw Failure("Footer \(back) / \(next)") }
         }
-        let connectWidth = controlWidth(L10n.text("连接"), style: .button, inset: SettingsMetrics.buttonInset)
-        let statusWidth = controlWidth(L10n.text("未安装"), style: .tag, inset: DSSpacing.tagInset)
-        let rows = (providers.count + 1) / 2
-        for (index, provider) in providers.enumerated() {
-            let canConnect = installed.contains(provider)
-            let title = try onboardingFrame("onboarding-provider-" + provider.rawValue, root)
-            // The 28 pt tile ends 9 pt before the provider title, centred on the same row.
-            let tile = CGRect(x: title.minX - 9 - 28, y: title.midY - 14, width: 28, height: 28)
-            let action = try onboardingFrame("onboarding-action-" + provider.rawValue, root)
-            // Two 309 × 60 cards per row, with 14 pt gutters and 30 pt above the add button.
-            let card = CGRect(x: 44 + CGFloat(index % 2) * 323, y: add.maxY + 30 + CGFloat(rows - 1 - index / 2) * 74,
-                              width: 309, height: 60)
-            guard abs(tile.minX - card.minX - 18) <= 0.5, abs(card.maxX - action.maxX - 18) <= 0.5,
-                  abs(tile.minY - card.minY - 16) <= 0.5, abs(action.midY - card.midY) <= 0.5,
-                  action.height == (canConnect ? SettingsMetrics.buttonHeight : DSSizing.iconButtonSize) else {
-                throw Failure("\(provider.title) card \(card), tile \(tile), action \(action)")
-            }
-            if canConnect {
-                guard abs(action.width - connectWidth) <= 0.5 else { throw Failure("Connect width \(action)") }
-            } else {
-                let status = try onboardingFrame("onboarding-status-" + provider.rawValue, root)
-                guard action.width == DSSizing.iconButtonSize, abs(action.minX - status.maxX - 4) <= 0.5,
-                      status.height == DSSizing.tagHeight, abs(status.width - statusWidth) <= 0.5,
-                      abs(status.midY - action.midY) <= 0.5 else { throw Failure("Provider status \(status)") }
-                print("PASS \(provider.title) status \(status)")
-            }
-            var low = 255, high = 0, chroma = 0
-            for y in Int(tile.minY * 2)..<Int(tile.maxY * 2) {
-                for x in Int(tile.minX * 2)..<Int(tile.maxX * 2) {
-                    guard let pixel = image.colorAt(x: x, y: image.pixelsHigh - 1 - y)?.usingColorSpace(.sRGB)
-                        else { throw Failure("Missing icon pixel") }
-                    let r = Int((pixel.redComponent * 255).rounded())
-                    let g = Int((pixel.greenComponent * 255).rounded())
-                    let b = Int((pixel.blueComponent * 255).rounded())
-                    chroma = max(chroma, max(r, g, b) - min(r, g, b))
-                    low = min(low, r)
-                    high = max(high, r)
-                }
-            }
-            // Stage 3 uses DSColor.Text.primary (#0e0f11 in light, white in dark).
-            // Allow one compositing step beyond the token's three-channel spread.
-            let dark = root.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            guard chroma <= (dark ? 0 : 4), high - low > 100 else {
-                throw Failure("\(provider.title) tile \(tile) chroma \(chroma), range \(low)...\(high)")
-            }
-            print("PASS \(provider.title) tile \(tile) action \(action) chroma \(chroma)")
-        }
-    }
-
-    // Sample the composited canvas 8 pt inside each edge, away from rounded
-    // corners, controls and the original full-colour artwork in the content.
-    private static func checkCanvasEdges(_ image: NSBitmapImageRep, _ name: String) throws {
-        let width = image.pixelsWide, height = image.pixelsHigh
-        func check(_ x: Int, _ y: Int) throws {
-            guard let pixel = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else {
-                throw Failure("Missing canvas pixel")
-            }
-            let r = Int((pixel.redComponent * 255).rounded())
-            let g = Int((pixel.greenComponent * 255).rounded())
-            let b = Int((pixel.blueComponent * 255).rounded())
-            guard max(r, g, b) - min(r, g, b) <= 1 else {
-                throw Failure("Tinted canvas \(name) at \(x),\(y): \(r),\(g),\(b)")
-            }
-        }
-        for x in stride(from: 64, to: width - 64, by: 17) {
-            try check(x, 16)
-            try check(x, height - 17)
-        }
-        for y in stride(from: 64, to: height - 64, by: 17) {
-            try check(16, y)
-            try check(width - 17, y)
-        }
-    }
-
-    // Top-down Metal coordinates in the 2x texture. Check both outer flanks
-    // independently so a bright spot beside an otherwise blank card cannot pass.
-    private static func checkSilk(_ pixels: [UInt32], width: Int, step: OnboardingFlow.Step,
-                                  dark: Bool, name: String) throws {
-        let hero = step == .welcome
-        let canvas = dark ? 13...16 : 253...255
-        let fold = dark ? (hero ? 88...138 : 52...82) : (hero ? 186...214 : 208...226)
-        let minimumRange = dark ? (hero ? 74 : 38) : (hero ? 41 : 29)
-        let height = pixels.count / width
-        var low = 255, high = 0
-        for y in 0..<height {
-            for x in 0..<width {
-                let pixel = pixels[y * width + x]
-                let r = Int((pixel >> 16) & 255), g = Int((pixel >> 8) & 255), b = Int(pixel & 255)
-                let edge = x < 16 || x >= width - 16 || y < 16 || y >= height - 16
-                guard max(r, g, b) - min(r, g, b) <= 1,
-                      !edge || (canvas.contains(r) && canvas.contains(g) && canvas.contains(b)) else {
-                    throw Failure("Metal \(name) at \(x),\(y): \(r),\(g),\(b)")
-                }
-                low = min(low, r)
-                high = max(high, r)
-            }
-        }
-        print("Metal \(name) RGB \(low)...\(high) range \(high - low)")
-        guard high - low >= minimumRange, fold.contains(dark ? high : low),
-              canvas.contains(dark ? low : high) else { throw Failure("Metal range " + name) }
-
-        let inset: Int, rows: Range<Int>
         switch step {
-        case .welcome: return
-        case .shortcut: (inset, rows) = (192, 659..<767)
-        case .permissions: (inset, rows) = (192, 406..<754)
-        case .ai: (inset, rows) = (88, 382..<650)
-        case .ready: (inset, rows) = (88, 346..<814)
-        }
-        for columns in [(inset - 40)..<inset, 560..<880, (width - inset)..<(width - inset + 40)] {
-            var peak = dark ? 0 : 255
-            for y in rows {
-                for x in columns {
-                    if step == .ai && ((502..<530).contains(y) || (706..<734).contains(x)) { continue }
-                    let r = Int((pixels[y * width + x] >> 16) & 255)
-                    peak = dark ? max(peak, r) : min(peak, r)
+        case .shortcut:
+            _ = try onboardingFrame("settings-launch-at-login", root)
+        case .permissions:
+            let first = try onboardingFrame("onboarding-accessibility", root)
+            let last = try onboardingFrame("onboarding-full-disk", root)
+            guard first.maxX == last.maxX, first.height == 28, last.height == 28, abs(first.midY - last.midY - 68) <= 0.5 else {
+                throw Failure("Permission actions \(first) and \(last)")
+            }
+        case .ai:
+            let ids = LocalAIProvider.allCases.map { "onboarding-action-" + $0.rawValue } + ["onboarding-add-provider"]
+            let first = try onboardingFrame(ids[0], root)
+            for (index, id) in ids.enumerated() {
+                let frame = try onboardingFrame(id, root)
+                let right = CGFloat(282 + index % 2 * 246)
+                guard frame.height == 28, abs(frame.maxX - right) <= 1,
+                      abs(first.midY - CGFloat(index / 2 * 70) - frame.midY) <= 1 else {
+                    throw Failure("Provider action \(id) \(frame)")
                 }
             }
-            guard fold.contains(peak) else { throw Failure("Metal \(name) at \(columns): \(peak)") }
+        case .ready:
+            for link in OnboardingLink.allCases {
+                let row = try onboardingFrame("onboarding-link-" + link.rawValue, root)
+                guard row.width == 480, row.minY > 76 else { throw Failure("Link \(link) \(row)") }
+            }
+        case .welcome: break
         }
     }
 
-    // cacheDisplay omits CAMetalLayer drawables. Use the mounted surface's
-    // production pipeline and uniforms to render the same frame to a 2x texture.
     private static func onboardingCapture(_ root: NSView, _ name: String, step: OnboardingFlow.Step? = nil) async throws {
-        guard !NSApp.isActive, root.window?.isVisible == false,
-              let surface = views(OnboardingMetalView.Surface.self, root).first,
-              let renderer = surface.renderer, surface.bounds.size == root.bounds.size else { throw Failure("Metal surface " + name) }
-        let width = Int(root.bounds.width * 2), height = Int(root.bounds.height * 2)
-        let spec = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
-        spec.usage = .renderTarget
-        spec.storageMode = .shared
-        guard let texture = renderer.pipeline.device.makeTexture(descriptor: spec) else { throw Failure("Texture") }
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = texture
-        pass.colorAttachments[0].storeAction = .store
-        func render(at seconds: Float) async throws -> [UInt32] {
-            var parameters = surface.parameters
-            parameters.x = seconds
-            guard let command = renderer.encode(pass: pass, parameters: parameters) else { throw Failure("Metal encode") }
-            await withCheckedContinuation { continuation in
-                command.addCompletedHandler { _ in continuation.resume() }
-                command.commit()
-            }
-            guard command.status == .completed else { throw Failure("Metal completion") }
-            var pixels = [UInt32](repeating: 0, count: width * height)
-            texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
-            return pixels
-        }
-        let pixels = try await render(at: 0)
-        if let step {
-            let dark = name.hasPrefix("dark")
-            guard surface.parameters.y == (dark ? 1 : 0), surface.parameters.z == (step == .welcome ? 1 : 0),
-                  surface.parameters.w == Float(step.rawValue) else { throw Failure("Metal uniforms " + name) }
-            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                let start = surface.parameters.x
-                try await wait("Metal clock " + name) { surface.parameters.x > start }
-            }
-            try checkSilk(pixels, width: width, step: step, dark: dark, name: name)
-            let later = try await render(at: 2)
-            try checkSilk(later, width: width, step: step, dark: dark, name: name + " t=2")
-            var moved = 0
-            for i in pixels.indices where abs(Int(pixels[i] & 255) - Int(later[i] & 255)) >= 5 { moved += 1 }
-            guard moved > pixels.count / 20 else { throw Failure("Static silk " + name) }
-            print("PASS silk \(name) moved \(moved) of \(pixels.count) pixels")
-        }
-        let data = pixels.withUnsafeBytes { Data($0) }
-        let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
-        let frame = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-                            bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                            bitmapInfo: CGBitmapInfo(rawValue: info), provider: CGDataProvider(data: data as CFData)!,
-                            decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
-        let copy = NSImageView(frame: surface.bounds)
-        copy.image = NSImage(cgImage: frame, size: surface.bounds.size)
-        surface.addSubview(copy)
-        defer { copy.removeFromSuperview() }
-        let image = try captureOffscreen(root, in: root.bounds)
-        guard image.pixelsWide == width, image.pixelsHigh == height else { throw Failure("Expected 2x image") }
-        if let step {
-            try checkCanvasEdges(image, name)
-            try checkGlassTransmission(image, step: step, name: name)
-        }
-        if step == .ai { try checkProviderIcons(image, root) }
-        if views(SettingsDialogOverlay.self, root).isEmpty {
-            for id in ["onboarding-title", "onboarding-detail"] {
-                let rect = try onboardingFrame(id, root)
-                try checkTextContrast(image, in: rect, name: name + " " + id)
-            }
-        }
+        guard let window = root.window, !window.isVisible, !NSApp.isActive else { throw Failure("Offscreen window") }
+        let image = try OffscreenWindowRenderer.capture(window)
+        guard image.pixelsWide == 2400, image.pixelsHigh == 1360,
+              !NSApp.isActive, Keychain.systemOperationCount == 0 else { throw Failure("Capture \(name)") }
         if let path = ProcessInfo.processInfo.environment["ASKY_ONBOARDING_IMAGES"] {
             try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: path).appending(path: name + ".png"))
         }
-    }
-
-    // Empty parts of the cards, excluding text, icons, seams and outlines.
-    // A flat, opaque panel must fail even if the underlying Metal frame passes.
-    private static func checkGlassTransmission(_ image: NSBitmapImageRep, step: OnboardingFlow.Step, name: String) throws {
-        let area: CGRect
-        switch step {
-        case .welcome: return
-        case .shortcut: area = CGRect(x: 220, y: 337, width: 280, height: 39)
-        case .permissions: area = CGRect(x: 465, y: 211, width: 51, height: 68)
-        case .ai: area = CGRect(x: 202, y: 195, width: 45, height: 52)
-        case .ready: area = CGRect(x: 301, y: 186, width: 204, height: 45)
+        guard let step else { return }
+        try checkPage(step, root: root)
+        for id in ["onboarding-title", "onboarding-detail"] {
+            try checkTextContrast(image, in: onboardingFrame(id, root), name: name + " " + id)
         }
-        var samples = [Int]()
-        for y in Int(area.minY)..<Int(area.maxY) {
-            for x in Int(area.minX)..<Int(area.maxX) {
-                guard let color = image.colorAt(x: x * 2, y: y * 2)?.usingColorSpace(.sRGB) else {
-                    throw Failure("Missing card pixel " + name)
+        var levels: [CGFloat] = []
+        for y in stride(from: 240, through: 980, by: 10) {
+            for x in stride(from: 1310, through: 2200, by: 10) {
+                if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
+                    levels.append(color.greenComponent)
                 }
-                samples.append(Int((color.redComponent * 255).rounded()))
             }
         }
-        samples.sort()
-        let tail = samples.count / 100
-        let range = samples[samples.count - tail - 1] - samples[tail]
-        guard range >= 12 else { throw Failure("Flat card \(name) range \(range)") }
-        print("PASS card \(name) range \(range)")
+        guard let low = levels.min(), let high = levels.max(), high - low > 0.18,
+              (levels.reduce(0, +) / CGFloat(levels.count) < 0.5) == name.contains("dark") else {
+            throw Failure("Missing UI or wrong scene appearance \(name)")
+        }
     }
 
-    // Sample the interior of the actual accessibility frame, with the bitmap's
-    // top-left origin. Percentiles ignore isolated antialiasing and grain.
     private static func checkTextContrast(_ image: NSBitmapImageRep, in rect: CGRect, name: String) throws {
         func linear(_ component: CGFloat) -> CGFloat {
             component < 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)

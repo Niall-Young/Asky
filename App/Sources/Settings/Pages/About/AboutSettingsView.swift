@@ -3,6 +3,7 @@ import Theme
 import ToolService
 
 struct AboutSettingsView: View {
+    static let authorURL = URL(string: "https://github.com/Niall-Young")!
     @Bindable var app: AppModel
 
     var body: some View {
@@ -42,7 +43,7 @@ struct AboutSettingsView: View {
                 SettingsListGlyph(symbol: "at")
             }
             AuthorLinkRow(title: "GitHub", value: "@Niall-Young",
-                          destination: URL(string: "https://github.com/Niall-Young")!) {
+                          destination: Self.authorURL) {
                 SettingsListGlyph(asset: "GitHubMark")
             }
             AuthorLinkRow(title: "X", value: "@NiallxYoung", destination: LauncherAppMenuCatalog.xProfileURL) {

@@ -219,7 +219,7 @@ enum ConfigurationBackupRegression {
         try require(OnboardingFlow().step == .welcome, "Reopening the preview should start a new tour")
 
         let visible = CGRect(x: 0, y: 108, width: 1470, height: 815)
-        let bounds = CGRect(x: 0, y: 0, width: 720, height: 520)
+        let bounds = CGRect(origin: .zero, size: OnboardingLayout.size)
         let window = OnboardingWindowController.initialFrame(size: bounds.size, visible: visible)
         try require(visible.contains(window) && window.midX == visible.midX && window.midY > visible.midY,
                     "Keep the welcome window above the center of the usable desktop")
@@ -244,17 +244,17 @@ enum ConfigurationBackupRegression {
         try require(landed.content == 1 && landed.expansion == 1 && landed.markScale == 1 && landed.lift == 1,
                     "The opening must end at the welcome page's final geometry")
 
-        let start = OnboardingReadyReveal(time: 0)
-        let glow = OnboardingReadyReveal(time: 0.4)
-        let entering = OnboardingReadyReveal(time: 0.6)
-        let settled = OnboardingReadyReveal(time: OnboardingReadyReveal.duration)
-        try require(start.light == 0 && start.opacity == 0 && glow.light > 0 && glow.spread > start.spread
-                    && glow.opacity == 0 && glow.rise == 0, "The light must spread before the preview appears")
-        try require(entering.spread > glow.spread && entering.light < glow.light && entering.light > 0
-                    && entering.opacity > 0 && entering.opacity < 1 && entering.rise > 0 && entering.rise < 1,
-                    "The preview should rise and fade in as the light dissipates")
-        try require(settled.light == 0 && settled.opacity == 1 && settled.rise == 1,
-                    "The final frame must show the stationary preview without residual light")
+        guard let art = OnboardingLaunchArt(screen: visible, window: window) else {
+            throw NSError(domain: "Onboarding mark", code: 1)
+        }
+        try require(bounds.size == CGSize(width: 1200, height: 680) && landed.radius == 24
+                    && art.landing.x + visible.midX - window.minX == 100
+                    && window.maxY - visible.midY + art.landing.y == 196,
+                    "The particle mark must land on the welcome logo without jumping")
+        try require(expanding.markScale > 1 && expanding.background == 1 && expanding.content == 0
+                    && gathered.compression < 1 && landed.solid == 1,
+                    "Gather the mark before expanding the aperture and fading in the welcome page")
+        print("PASS particle intake, compression, expansion and landing (100,196) 1200x680 radius 24")
 
         let host = NSHostingView(rootView: ConfigurationImportConfirmDialog(
             preview: preview, mode: .constant(.replace), selection: .constant(preview.backup.availableSections),
@@ -327,7 +327,7 @@ enum ConfigurationBackupRegression {
         let app = try AppModel(root: root)
         let flow = OnboardingFlow()
         _ = flow.handle(.next)
-        let frame = NSRect(x: 0, y: 0, width: 720, height: 520)
+        let frame = NSRect(origin: .zero, size: OnboardingLayout.size)
         let window = SettingsEditingWindow(contentRect: frame, styleMask: [.titled, .fullSizeContentView],
                                            backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -343,12 +343,16 @@ enum ConfigurationBackupRegression {
         host.layoutSubtreeIfNeeded()
         var pauses: [Bool] = []
         app.onHotKeyRecordingChange = { pauses.append($0) }
-        app.onHotKeyChange = { _, _ in true }
         let original = app.preferences.launcherHotKey
+        app.onHotKeyChange = { _, _ in false }
+        let conflict = app.shortcutCoordinator.applyGlobal(.launcher, code: UInt32(kVK_F12),
+                                                            modifiers: UInt32(controlKey | optionKey), label: "⌃⌥F12")
+        try require(conflict != .accepted && app.preferences.launcherHotKey == original, "Reject occupied hotkeys")
+        app.onHotKeyChange = { _, _ in true }
         let baseCount = content.subviews.count
         // Exercise both keycaps without ever ordering a window or registering a global key.
-        for (x, code) in [(260.0, kVK_Escape), (415.0, kVK_F12)] {
-            let point = NSPoint(x: x, y: 302)
+        for (x, code) in [(99.0, kVK_Escape), (228.0, kVK_F12)] {
+            let point = NSPoint(x: x, y: frame.height - 310)
             let target = content.hitTest(point) as? HotKeyRecorderField
             try require(target?.acceptsFirstMouse(for: nil) == true, "Both keycaps accept the first click")
             guard let recorder = target else { return }

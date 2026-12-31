@@ -1,123 +1,157 @@
 import Contracts
 import SwiftUI
 import Theme
+import ToolService
 
-/// Use real command rows without mounting a search session or taking keyboard focus.
 struct OnboardingLauncherPreview: View {
+    enum Mode { case home, search, tiling, files }
     let app: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var appeared = false
+    let mode: Mode
+    var selection = 0
+    var query = ""
+    var expanded = true
+    @Environment(\.colorScheme) private var scheme
 
-    var body: some View {
-        launcher
-            .frame(width: 632)
-            .onboardingCard(radius: LauncherLayout.shellCornerRadius)
-            .padding(.horizontal, 44)
-            .padding(.top, 30)
-            .mask {
-                LinearGradient(stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .black, location: 0.1),
-                    .init(color: .black, location: 0.54),
-                    .init(color: .black.opacity(0.65), location: 0.71),
-                    .init(color: .clear, location: 0.91)
-                ], startPoint: .top, endPoint: .bottom)
-            }
-            .padding(.top, -30)
-            .frame(height: 234, alignment: .top)
-            .modifier(OnboardingReadyReveal(time: appeared || reduceMotion ? OnboardingReadyReveal.duration : 0))
-            .animation(reduceMotion ? nil : .linear(duration: OnboardingReadyReveal.duration), value: appeared)
-            .onAppear { appeared = true }
-            .allowsHitTesting(false)
-    }
-
-    private var launcher: some View {
-        let prefs = app.preferences
-        return VStack(spacing: 0) {
-            HStack(spacing: LauncherLayout.iconSpacing) {
-                Image("AskyLauncherMark").resizable()
-                    .frame(width: LauncherLayout.searchIconSize, height: LauncherLayout.searchIconSize)
-                    .foregroundStyle(ThemeColor.kIconSubtle)
-                    .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-                    .accessibilityHidden(true)
-                Text(L10n.text("搜索或输入你的任务"))
-                    .font(.system(size: LauncherLayout.inputFontSize))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .lineLimit(1).minimumScaleFactor(0.78)
-                Spacer()
-                if !prefs.launcherHotKey.label.isEmpty {
-                    LauncherActionKeyCap(value: prefs.launcherHotKey.label)
-                        .accessibilityLabel(L10n.text("快速搜索", table: .onboarding))
-                        .accessibilityValue(prefs.launcherHotKey.label)
-                }
-            }
-            .padding(.horizontal, DSLauncherSizing.contentRailInset)
-            .frame(height: LauncherLayout.inputHeight)
-            VStack(spacing: LauncherLayout.rowSpacing) {
-                command("clipboard", L10n.text("剪贴板历史"), prefs.clipboardHotKey, selected: true)
-                command("ai", L10n.text("AI 对话"), prefs.agentHotKey)
-                command("notepad", L10n.text("记事本"), prefs.notepadHotKey)
-                command("windows", L10n.text("搜索窗口"), prefs.windowSearchHotKey)
-                command("systemSettings", L10n.text("系统设置"), prefs.systemSettingsHotKey)
-            }
-            .padding(.horizontal, LauncherLayout.listHorizontalPadding)
-            .padding(.top, LauncherLayout.listTopPadding)
-            .padding(.bottom, LauncherLayout.listBottomPadding)
+    private var text: String {
+        switch mode {
+        case .home: ""
+        case .search: expanded ? query : ""
+        case .tiling: L10n.text("窗口管理")
+        case .files: L10n.text("评审", table: .onboarding)
         }
     }
 
-    private func command(_ id: String, _ title: String, _ shortcut: LauncherActionShortcut?,
-                         selected: Bool = false) -> some View {
-        let keyword = app.commandKeyword(id)
-        let label = shortcut?.label ?? ""
-        let result = SearchResult(source: .keyword, target: TargetRef(kind: "search-command", identifier: id),
-                                  title: title, actions: [.open], score: 50)
-        return ResultRow(result: result, selected: selected, keyword: nil,
-                         commandTag: keyword.isEmpty && label.isEmpty ? L10n.text("未设置") : keyword,
-                         shortcutBadge: label, category: .command)
-            .accessibilityElement(children: .combine)
-            .accessibilityValue([keyword, label].filter { !$0.isEmpty }.joined(separator: ", "))
-    }
-}
-
-/// The page slides in for 280 ms. Let the light spread from the search field
-/// before the card moves, then dim it as the card settles.
-struct OnboardingReadyReveal: ViewModifier, Animatable {
-    static let duration = 0.96
-    nonisolated var time: Double
-    @Environment(\.colorScheme) private var scheme
-
-    nonisolated var animatableData: Double {
-        get { time }
-        set { time = newValue }
+    private var count: Int {
+        switch mode {
+        case .home: 10
+        case .search: 10
+        case .files: 2
+        case .tiling: 10
+        }
     }
 
-    private func progress(from start: Double, to end: Double) -> Double {
-        min(1, max(0, (time - start) / (end - start)))
-    }
-
-    var spread: Double { 1 - pow(1 - progress(from: 0.22, to: 0.80), 2) }
-    var light: Double { progress(from: 0.22, to: 0.40) * (1 - progress(from: 0.54, to: Self.duration)) }
-    var opacity: Double { progress(from: 0.50, to: 0.75) }
-    var rise: Double { 1 - pow(1 - progress(from: 0.50, to: Self.duration), 3) }
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(0.96 + 0.04 * rise, anchor: .top)
-            .offset(y: 32 * (1 - rise))
-            .opacity(opacity)
-            .background(alignment: .top) {
-                if light > 0 {
-                    SolidWindowPalette.onboardingGlow
-                        .overlay(EllipticalGradient(colors: [.white, .clear], endRadiusFraction: 0.36))
-                        .mask(EllipticalGradient(colors: [.black, .black.opacity(0.54), .clear],
-                                                 endRadiusFraction: 0.5))
-                        .frame(width: 1060, height: 310)
-                        .scaleEffect(0.08 + 0.92 * spread)
-                        .opacity(light * (scheme == .dark ? 0.18 : 0.38))
-                        .offset(y: -100)
-                        .accessibilityHidden(true)
+    var body: some View {
+        let height = DSLauncherSizing.search + (expanded ? CGFloat(count) * DSLauncherSizing.row
+            + DSLauncherSizing.footer + 21 : 0)
+        DSLauncherShell(height: height) {
+            VStack(spacing: 0) {
+                DSLauncherCommandBar {
+                    if mode == .files { Image(mingCute: "chevron.left", size: 16) }
+                    else { DSLauncherMark() }
+                } input: {
+                    LauncherSearchField(text: .constant(text), fontSize: LauncherLayout.inputFontSize,
+                        textColor: NSColor(ThemeColor.kText.color(for: scheme)),
+                        placeholder: L10n.text("搜索或输入你的任务"),
+                        placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: scheme)),
+                        backspaceOnEmpty: { false }, move: { _ in }, submit: { _ in },
+                        automaticallyFocus: false, onCreate: { $0.isEditable = false; $0.isSelectable = false })
+                } trailing: {
+                    if mode == .search && !app.preferences.launcherHotKey.label.isEmpty {
+                        DSKeycaps(shortcut: app.preferences.launcherHotKey.label)
+                    }
+                }
+                if expanded {
+                    VStack(spacing: DSLauncherSizing.rowSpacing) {
+                        DSLauncherSectionHeader(title: heading)
+                        VStack(spacing: 0) { rows }
+                            .background(alignment: .top) {
+                                DSLauncherSelectionBackground(selected: true)
+                                    .frame(height: DSLauncherSizing.row)
+                                    .offset(y: CGFloat(selection) * DSLauncherSizing.row)
+                            }
+                    }
+                    .padding(.horizontal, DSLauncherSizing.rowHighlightOuterInset)
+                    footer
                 }
             }
+        }
+        .onboardingPreviewWindow()
+    }
+
+    private var heading: String {
+        switch mode {
+        case .home: L10n.text("常用推荐", table: .launcher)
+        case .search: L10n.text("搜索指令")
+        case .tiling: L10n.text("窗口管理")
+        case .files: L10n.text("搜索文件")
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
+        let preferences = app.preferences
+        switch mode {
+        case .home:
+            command("clipboard", L10n.text("剪贴板历史"), preferences.clipboardHotKey)
+            command("ai", L10n.text("AI 对话"), preferences.agentHotKey)
+            command("notepad", L10n.text("记事本"), preferences.notepadHotKey)
+            command("windows", L10n.text("搜索窗口"), preferences.windowSearchHotKey)
+            command("files", L10n.text("搜索文件"), preferences.searchCommandHotKeys?["files"])
+            command("calculator", L10n.text("计算"), preferences.searchCommandHotKeys?["calculator"])
+            command("systemSettings", L10n.text("系统设置"), preferences.systemSettingsHotKey)
+            command("applications", L10n.text("搜索应用"), preferences.searchCommandHotKeys?["applications"])
+            command("bookmark", L10n.text("搜索书签"), preferences.searchCommandHotKeys?["bookmark"])
+            command("contacts", L10n.text("搜索联系人"), preferences.searchCommandHotKeys?["contacts"])
+        case .search:
+            command("files", L10n.text("搜索文件"), preferences.searchCommandHotKeys?["files"])
+            command("windows", L10n.text("搜索窗口"), preferences.windowSearchHotKey)
+            command("applications", L10n.text("搜索应用"), preferences.searchCommandHotKeys?["applications"])
+            command("bookmark", L10n.text("搜索书签"), preferences.searchCommandHotKeys?["bookmark"])
+            command("shortcuts", L10n.text("搜索快捷指令"), preferences.searchCommandHotKeys?["shortcuts"])
+            command("contacts", L10n.text("搜索联系人"), preferences.searchCommandHotKeys?["contacts"])
+            command("browserHistory", L10n.text("搜索浏览器历史记录"), preferences.searchCommandHotKeys?["browserHistory"])
+            command("menuItems", L10n.text("搜索应用菜单"), preferences.searchCommandHotKeys?["menuItems"])
+            command("quickLinks", L10n.text("搜索快速链接"), preferences.searchCommandHotKeys?["quickLinks"])
+            command("plugins", L10n.text("搜索插件"), preferences.searchCommandHotKeys?["plugins"])
+        case .tiling:
+            ForEach(WindowTilingCommandID.allCases.prefix(count)) { id in
+                let tile = WindowTilingCatalog.command(id)
+                DSLauncherCommandRow(selected: false) {
+                    HStack(spacing: DSLauncherSizing.iconGap) {
+                        LauncherFunctionIcon(kind: .windowTiling(tile))
+                        DSLabel(L10n.text(tile.titleKey, table: .windowManagement)).launcherText(.title)
+                        Spacer()
+                        if let shortcut = preferences.windowCommandHotKeys[id.rawValue] {
+                            DSKeycaps(shortcut: shortcut.label)
+                        }
+                    }
+                }
+            }
+        case .files:
+            file(L10n.text("产品评审记录.md", table: .onboarding), folder: L10n.text("文稿", table: .onboarding))
+            file(L10n.text("设计评审.pdf", table: .onboarding), folder: L10n.text("桌面", table: .onboarding))
+        }
+    }
+
+    private func command(_ id: String, _ title: String, _ shortcut: LauncherActionShortcut?) -> some View {
+        let result = SearchResult(source: .keyword, target: TargetRef(kind: "search-command", identifier: id),
+                                  title: title, actions: [.open], score: 50)
+        return ResultRow(result: result, selected: false, keyword: nil, commandTag: app.commandKeyword(id),
+                         shortcutBadge: shortcut?.label, category: .command)
+    }
+
+    private func file(_ name: String, folder: String) -> some View {
+        DSLauncherCommandRow(selected: false) {
+            HStack(spacing: DSLauncherSizing.iconGap) {
+                Image(mingCute: "doc.text", size: 18).frame(width: DSLauncherSizing.icon)
+                DSLabel(name).launcherText(.title).lineLimit(1).truncationMode(.middle)
+                Spacer()
+                DSLabel(folder).launcherText(.subtitle).foregroundStyle(DSColor.Text.tertiary)
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Image(mingCute: "line.2.horizontal", size: 20)
+                .frame(width: DSLauncherSizing.action, height: DSLauncherSizing.action)
+                .nativeGlassBackground(in: Circle())
+            Spacer()
+            LauncherActionLabel(title: "打开", shortcut: app.preferences.shortcut(.execute).label)
+                .nativeGlassBackground(in: DSRadius.pill)
+            LauncherActionLabel(title: "更多", shortcut: app.preferences.shortcut(.launcherMore).label)
+                .nativeGlassBackground(in: DSRadius.pill)
+        }
+        .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
+        .frame(height: DSLauncherSizing.footer, alignment: .bottom)
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct OnboardingMark: View {
-    static let size: CGFloat = 156
+    static let size: CGFloat = 72
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -9,23 +9,19 @@ struct OnboardingMark: View {
             .resizable()
             .frame(width: Self.size, height: Self.size)
             .foregroundStyle(SolidWindowPalette.onboardingMark(scheme))
-            .shadow(color: .black.opacity(0.025), radius: 1, y: 1)
-            .shadow(color: .black.opacity(scheme == .dark ? 0.07 : 0.025), radius: 8, y: 2)
             .accessibilityHidden(true)
     }
 }
 
-struct OnboardingWelcome: View {
-    // Keep the landing point independent of the localized subtitle's line count.
-    static let markCenterY: CGFloat = 180
+struct OnboardingWelcome<Actions: View>: View {
+    @ViewBuilder let actions: () -> Actions
 
     var body: some View {
-        VStack(spacing: 16) {
-            OnboardingMark()
+        VStack(alignment: .leading, spacing: 0) {
+            OnboardingMark().padding(.bottom, 24)
             OnboardingTitle(title: L10n.text("欢迎使用 Asky", table: .onboarding),
-                            detail: L10n.text("用一个快捷键搜索文件、查看剪贴板或与 AI 对话", table: .onboarding), hero: true)
+                            detail: L10n.text("任何操作，只需要快捷键，全部收录在启动台中", table: .onboarding))
+            actions().padding(.top, 48)
         }
-        .padding(.top, Self.markCenterY - OnboardingView.headerHeight - OnboardingMark.size / 2)
-        .frame(maxWidth: 630, maxHeight: .infinity, alignment: .top)
     }
 }

@@ -857,13 +857,13 @@ enum SolidWindowPalette {
     }
 
     static func onboardingCanvas(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x0E) : .white
+        scheme == .dark ? srgb(0x0D0E12) : gray(0xFA)
     }
 
     static func onboardingTitle(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> LinearGradient {
         let primary = scheme == .dark ? Color.white : gray(0x11)
-        let accent = scheme == .dark ? gray(0xDF) : gray(0x39)
-        return LinearGradient(colors: [primary, primary, contrast == .increased ? primary : accent],
+        let accent = scheme == .dark ? gray(0xCA) : gray(0x61)
+        return LinearGradient(colors: [primary, contrast == .increased ? primary : accent],
                               startPoint: .leading, endPoint: .trailing)
     }
 

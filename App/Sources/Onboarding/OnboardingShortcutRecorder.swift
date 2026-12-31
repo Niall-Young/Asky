@@ -14,13 +14,11 @@ struct OnboardingShortcutRecorder: View {
                     .foregroundStyle(ThemeColor.kTextSubtlest)
             } else {
                 ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in
-                    prominentKey(token)
+                    prominentKey(token, compact: tokens.count > 4)
                 }
             }
         }
         .fixedSize()
-        .padding(.vertical, 2)
-        .padding(.horizontal, 4)
         .frame(minWidth: SettingsMetrics.controlHeight, minHeight: SettingsMetrics.controlHeight)
         .accessibilityHidden(true)
         .overlay {
@@ -33,14 +31,14 @@ struct OnboardingShortcutRecorder: View {
         }
     }
 
-    private func prominentKey(_ token: String) -> some View {
+    private func prominentKey(_ token: String, compact: Bool) -> some View {
         let dark = scheme == .dark
         let face = SolidWindowPalette.keycapFace(scheme)
         return Text(token)
             .font(.system(size: 21, weight: .semibold))
             .foregroundStyle(dark ? Color.white : .black.opacity(0.86))
             .padding(.horizontal, 11)
-            .frame(minWidth: token == "Space" ? 164 : 66, minHeight: 58)
+            .frame(minWidth: token == "Space" && !compact ? 164 : 66, minHeight: 58)
             .background {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(face.shadow(.inner(color: .white.opacity(dark ? 0.28 : 0.95), radius: 1, y: 1)))
