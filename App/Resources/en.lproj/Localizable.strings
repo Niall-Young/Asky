@@ -1898,3 +1898,29 @@
 "请先安装 Node.js 20 或更高版本，再重试" = "Install Node.js 20 or later and try again.";
 "无法启用 QuickBU，请检查文件夹权限后重试" = "Couldn’t enable QuickBU. Check folder permissions and try again.";
 "QuickBU 安装失败，请检查网络后重试" = "QuickBU installation failed. Check your connection and try again.";
+
+/* Icon picker */
+"iconPicker.link" = "Link";
+"iconPicker.globe" = "Globe";
+"iconPicker.search" = "Search";
+"iconPicker.bookmark" = "Bookmark";
+"iconPicker.star" = "Star";
+"iconPicker.bolt" = "Bolt";
+"iconPicker.folder" = "Folder";
+"iconPicker.document" = "Document";
+"iconPicker.book" = "Book";
+"iconPicker.calendar" = "Calendar";
+"iconPicker.map" = "Map";
+"iconPicker.pin" = "Pin";
+"iconPicker.terminal" = "Terminal";
+"iconPicker.code" = "Code";
+"iconPicker.grid" = "Grid";
+"iconPicker.layout" = "Layout";
+"iconPicker.window" = "Window";
+"iconPicker.inbox" = "Inbox";
+"iconPicker.chat" = "Chat";
+"iconPicker.video" = "Video";
+"iconPicker.music" = "Music";
+"iconPicker.photo" = "Photo";
+"iconPicker.paint" = "Paint";
+"iconPicker.sparkles" = "Sparkles";

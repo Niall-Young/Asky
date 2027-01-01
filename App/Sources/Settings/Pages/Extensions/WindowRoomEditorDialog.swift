@@ -114,11 +114,9 @@ struct WindowRoomEditor: View {
         ScrollViewReader { proxy in
             SettingsScrollView {
                 VStack(alignment: .leading, spacing: DSSpacing.sm) {
-                    HStack(spacing: DSSpacing.sm) {
-                        DSIconPicker(title: L10n.text("图标"), symbols: WindowRoomIconCatalog.curatedSymbols,
-                                     selection: $form.room.iconSymbol, variant: variant)
-                        DSInput(text: $form.room.name, placeholder: L10n.text("场景名称"), variant: variant)
-                    }
+                    DSIconInput(text: $form.room.name, placeholder: L10n.text("场景名称"), variant: variant,
+                                picker: DSIconPicker(symbols: WindowRoomIconCatalog.curatedSymbols,
+                                                     selection: $form.room.iconSymbol, language: app.preferences.language))
                     HStack {
                         DSLabel(L10n.text("窗口")).dsTextStyle(.body)
                         Spacer()

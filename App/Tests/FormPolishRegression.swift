@@ -841,6 +841,119 @@ extension ScriptCommandsRegression {
         try save(samples, to: target.appending(path: "native-select-and-launcher-forms-1to1@2x.png"))
     }
 
+    private static func iconChecks(_ app: AppModel, language: String, target: URL) async throws {
+        let previous = SurfaceCompatibility.state.liquidGlassEnabled
+        defer { SurfaceCompatibility.state.liquidGlassEnabled = previous }
+        let english = DSIconCatalog.bundle(for: .english)
+        let entries = DSIconCatalog.entries
+        precondition(Set(entries.map(\.symbol)) == Set(QuicklinkIconCatalog.symbols + WindowRoomIconCatalog.curatedSymbols))
+        for locale in ApplicationLanguage.allCases where locale != .system {
+            let bundle = DSIconCatalog.bundle(for: locale)
+            let names = entries.map { DSIconCatalog.name(for: $0.symbol, bundle: bundle) }
+            precondition(Set(names).count == entries.count)
+            for (entry, name) in zip(entries, names) {
+                let original = DSIconCatalog.name(for: entry.symbol, bundle: english)
+                precondition(!name.isEmpty && name != entry.key && (locale == .english || name != original))
+                let item = SettingsChoiceOption(id: 0, title: name, searchKeywords: entry.keywords)
+                precondition(item.matches(tokens: [name]) && item.matches(tokens: [original.uppercased()]))
+            }
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            app.preferences.appearance = scheme == .dark ? "dark" : "light"
+            for glass in [true, false] {
+                SurfaceCompatibility.state.liquidGlassEnabled = glass
+                let room = WindowRoomCaptureForm(app: app, initial: WindowRoom(name: "Studio"), captureOnOpen: false)
+                let dialog = mount(WindowRoomEditorDialog(app: app, form: room, onSave: { _ in }, close: {}),
+                                   scheme, width: 800, height: 708)
+                defer { dialog.close() }
+                let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false,
+                                          clipboardTextProvider: { "" })
+                let link = QuicklinkForm(Quicklink(name: "Docs", template: "https://example.com/docs", keyword: "docs"))
+                model.activeForm = .quicklink(link)
+                let state = LauncherPresentationState()
+                state.isPresented = true
+                state.hasExpanded = true
+                model.isPresented = true
+                let launcher = mount(LauncherView(model: model, presentation: state), scheme,
+                                     width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+                defer { launcher.close() }
+                for (window, kind, symbols) in [(dialog, "room", WindowRoomIconCatalog.curatedSymbols),
+                                                (launcher, "quicklink", QuicklinkIconCatalog.symbols)] {
+                    let stem = "\(kind)-\(language)-\(scheme == .dark ? "dark" : "light")-glass-\(glass ? "on" : "off")"
+                    let closed = try await snapshot(window)
+                    try save([[closed]], to: target.appending(path: stem + "-closed@2x.png"))
+                    let names = symbols.map(DSIconCatalog.name(for:))
+                    guard let anchor = descendants(SettingsChoiceAnchorView.self, in: window.contentView!).first(where: {
+                        $0.itemTitles == names
+                    }) else { fatalError("Missing icon trigger in \(stem)") }
+                    precondition(anchor.bounds.width >= 44 && anchor.bounds.height >= 26 && anchor.focusFromKeyboard())
+                    anchor.openMenu()
+                    guard let menu = SettingsChoicePresenter.shared.activeOverlay?.model else { fatalError(stem) }
+                    let fullHeight = menu.placement.menuRect.height
+                    try await Task.sleep(for: .milliseconds(500))
+                    let opened = try compositedSnapshot(window)
+                    try save([[opened]], to: target.appending(path: stem + "-open@2x.png"))
+                    precondition(menu.searchable && menu.menuRows == AgentMenuLayout.rows && menu.isExpanded)
+                    precondition(menu.options.allSatisfy { $0.image != nil })
+                    for (term, symbol) in [("布局", "rectangle.3.group"), ("终端", "terminal"), ("书签", "bookmark")]
+                        where symbols.contains(symbol) {
+                        for query in [term, DSIconCatalog.name(for: symbol), DSIconCatalog.name(for: symbol, bundle: english).uppercased()] {
+                            menu.searchQuery = query
+                            precondition(menu.filteredOptions.contains { symbols[$0.id] == symbol })
+                        }
+                    }
+                    menu.searchQuery = "no-results-226"
+                    precondition(menu.activeSelectionID == nil && menu.placement.menuRect.height < fullHeight)
+                    menu.searchQuery = ""
+                    precondition(menu.filteredOptions.count == symbols.count && menu.placement.menuRect.height == fullHeight)
+                    for delta in [-1, 1] {
+                        for _ in symbols { menu.moveHighlight(delta: delta) }
+                        let revision = menu.scrollRevision
+                        menu.moveHighlight(delta: delta)
+                        precondition(menu.scrollRevision == revision && menu.highlightedIndex == (delta < 0 ? 0 : symbols.count - 1))
+                    }
+                    menu.searchQuery = "TeRmiNaL"
+                    func key(_ code: UInt16) {
+                        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
+                            charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
+                        NSApp.sendEvent(event)
+                    }
+                    func waitForDismissal() async throws {
+                        for _ in 0..<60 {
+                            if SettingsChoicePresenter.shared.activeOverlay == nil { return }
+                            try await Task.sleep(for: .milliseconds(50))
+                        }
+                        preconditionFailure("Menu still mounted in \(stem), closing=\(SettingsChoicePresenter.shared.activeOverlay?.model.isClosing == true)")
+                    }
+                    key(36) // Return
+                    try await waitForDismissal()
+                    if kind == "quicklink" {
+                        precondition(link.name == "Docs" && link.iconSymbol == "terminal")
+                        anchor.selectItem(at: 0)
+                        precondition(link.iconSymbol == nil)
+                    } else {
+                        precondition(room.room.name == "Studio" && room.room.iconSymbol == "terminal")
+                    }
+                    anchor.openMenu()
+                    try await Task.sleep(for: .milliseconds(220))
+                    guard let reopened = SettingsChoicePresenter.shared.activeOverlay?.model else { fatalError(stem) }
+                    precondition(reopened.highlightedIndex == anchor.selectedIndex)
+                    key(125) // Down
+                    precondition(reopened.highlightedIndex == anchor.selectedIndex + 1)
+                    key(126) // Up
+                    precondition(reopened.highlightedIndex == anchor.selectedIndex)
+                    key(53) // Escape
+                    try await waitForDismissal()
+                    precondition(window.firstResponder === anchor)
+                    precondition(!NSApp.isActive && !window.isVisible && Keychain.systemOperationCount == 0)
+                    print("PASS", stem, "isActive=false Keychain.systemOperationCount=0")
+                }
+            }
+        }
+    }
+
     static func polishChecks(_ app: AppModel) async throws {
         NSApp.finishLaunching()
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
@@ -848,6 +961,11 @@ extension ScriptCommandsRegression {
         let language = env["ASKY_LAYOUT_LANGUAGE"]!
         precondition(Bundle.main.preferredLocalizations.first == language, "\(Bundle.main.preferredLocalizations)")
         let target = URL(filePath: env["ASKY_SCRIPT_IMAGES"]!)
+        if CommandLine.arguments.contains("--icon-picker") {
+            precondition(app.keychain.isIsolated)
+            try await iconChecks(app, language: language, target: target)
+            return
+        }
         if language == "zh-Hans" { try await pathChecks(app, target: target) }
         app.upsertSnippet(Snippet(name: "工作邮箱", content: "hello@example.com", keyword: ";mail", enabled: false))
         app.preferences.quicklinks = [Quicklink(name: "项目文档", template: "https://example.com/docs", keyword: "docs")]

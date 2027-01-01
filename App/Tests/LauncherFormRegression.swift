@@ -566,8 +566,9 @@ private enum LauncherFormRegression {
             link.selectIcon("book")
             precondition(link.iconSymbol == "book")
             // The compact trigger hosts an AppKit anchor, so capture it in a hidden hosting view.
-            let iconTrigger = DSIconPicker(title: "Icon", symbols: QuicklinkIconCatalog.symbols,
-                                           selection: .constant("book"), style: .plain)
+            let iconTrigger = DSIconInput(text: .constant("Docs"), placeholder: L10n.text("名称"), variant: .launcher,
+                picker: DSIconPicker(symbols: QuicklinkIconCatalog.symbols, selection: .constant("book")))
+                .frame(width: 308)
             let iconPanel = LauncherPanel()
             let iconView = NSHostingView(rootView: iconTrigger.background(Color(nsColor: .windowBackgroundColor)))
             iconPanel.setContentSize(iconView.fittingSize)

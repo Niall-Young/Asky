@@ -163,8 +163,10 @@ struct DSComponentGallery: View {
                 }.frame(width: DSSizing.addField * 2)
             }
             DSCell(title: "Hotkey") { DSHotKeyField(value: $shortcut, defaultValue: "⇧ Q", reset: { shortcut = "⇧ Q" }) }
-            DSCell(title: "Icon picker", subtitle: "Compact trigger, searchable icon menu") {
-                DSIconPicker(title: "Icon", symbols: QuicklinkIconCatalog.symbols, selection: $icon)
+            DSCell(title: "Icon picker") {
+                DSIconInput(text: $name, placeholder: L10n.text("名称"),
+                            picker: DSIconPicker(symbols: QuicklinkIconCatalog.symbols, selection: $icon))
+                    .frame(width: DSSizing.addField * 2)
             }
             DSCell(title: "Inline select") { DSSelect(selection: $theme, options: themes.map { ($0, $0) }) }
             DSCell(title: "Field select") {

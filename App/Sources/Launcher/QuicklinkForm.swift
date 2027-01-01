@@ -117,20 +117,6 @@ final class QuicklinkForm {
     }
 }
 
-private struct QuicklinkIconPicker: View {
-    let form: QuicklinkForm
-
-    var body: some View {
-        LauncherEditorAccessoryLabel {
-            DSIconPicker(title: L10n.text("图标"), symbols: QuicklinkIconCatalog.symbols,
-                         selection: Binding(get: { QuicklinkIconCatalog.resolve(form.iconSymbol) },
-                                            set: { form.selectIcon($0) }),
-                         style: .plain)
-        }
-        .accessibilityIdentifier("quicklink-icon-picker")
-    }
-}
-
 struct QuicklinkEditor: View {
     let model: LauncherModel
     @Bindable var form: QuicklinkForm
@@ -178,7 +164,10 @@ struct QuicklinkEditor: View {
     private var nameField: some View {
         LauncherEditorField(title: L10n.text("名称"), prompt: L10n.text("例如：Linear 搜索、项目目录", table: .commands),
                             text: $form.name, focus: $focus, index: "name",
-                            trailingAction: AnyView(QuicklinkIconPicker(form: form)))
+                            trailingAction: DSIconPicker(symbols: QuicklinkIconCatalog.symbols,
+                                selection: Binding(get: { QuicklinkIconCatalog.resolve(form.iconSymbol) },
+                                                   set: { form.selectIcon($0) }),
+                                language: model.app.preferences.language))
     }
 
     @ViewBuilder private var templateEditor: some View {
