@@ -4,6 +4,23 @@ import Contracts
 @testable import AgentHost
 
 @Suite struct NativeReplyLinksTests {
+    @Test func urlBoundariesInReplyAndCompaction() {
+        let base = "https://example.com/item"
+        let full = base + "?id=1&v=(a)"
+        for suffix in ["", "))", ".,;:!?", "。；！？", ").，"] {
+            let source = full + suffix
+            let reply = NativeReplyLinks.restoringQueryParameters(in: base + suffix, messages: [], userText: source)
+            #expect(reply == source)
+            #expect(CompactionFactGuard.extract(from: [["role": "user", "content": .string(source)]]).queryURLs == [full])
+        }
+        let url = base + "?id=1"
+        for (text, expected) in [("~~~\n\(base)\n~~~", "~~~\n\(base)\n~~~"), ("[来源](\(base))", "[来源](\(url))")] {
+            #expect(NativeReplyLinks.restoringQueryParameters(in: text, messages: [], userText: url) == expected)
+            let source = text.replacingOccurrences(of: base, with: url)
+            #expect(CompactionFactGuard.extract(from: [["role": "user", "content": .string(source)]]).queryURLs == [url])
+        }
+    }
+
     @Test func restoresXiaohongshuXsecTokenFromUserTextAndToolOutput() {
         let fullURL = "https://www.xiaohongshu.com/discovery/item/6b17c737000000002503a9ea?source=webshare&xhsshare=pc_web&xsec_token=ABi9dfPslnpZN3NIE9Gzv5PRVoJ50ef3H4conGKopsvC8=&xsec_source=pc_share"
         let stripped = "https://www.xiaohongshu.com/discovery/item/6b17c737000000002503a9ea"

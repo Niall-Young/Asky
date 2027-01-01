@@ -897,11 +897,6 @@ public actor ChatLinkService {
         return results
     }
 
-    /// Standard site-level favicon fallback for mobile/subdomains (e.g. m.36kr.com -> www.36kr.com/favicon.ico).
-    static func parentFaviconCandidates(for url: URL, excluding origin: URL) -> [URL] {
-        parentOrigins(for: url, excluding: origin).map { $0.appendingPathComponent("favicon.ico") }
-    }
-
     static func registrableDomain(for host: String) -> String {
         let labels = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")).split(separator: ".").map(String.init)
         guard labels.count >= 2 else { return host }

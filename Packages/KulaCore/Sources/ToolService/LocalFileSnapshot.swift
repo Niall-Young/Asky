@@ -393,20 +393,6 @@ enum LocalFileCrawler {
         return body()
     }
 
-    /// Lists non-excluded immediate children of `directoryPath` sorted by UTF-8 name, or `nil` if unreadable.
-    static func listImmediateChildren(
-        of directoryPath: String,
-        policy: LocalFileCrawlPolicy,
-        scratchBuffer: UnsafeMutableRawBufferPointer? = nil
-    ) -> [DiskChild]? {
-        listImmediateChildrenWithIgnoreStack(
-            of: directoryPath,
-            policy: policy,
-            parentIgnoreStack: nil,
-            scratchBuffer: scratchBuffer
-        )?.children
-    }
-
     static func listImmediateChildrenWithIgnoreStack(
         of directoryPath: String,
         policy: LocalFileCrawlPolicy,

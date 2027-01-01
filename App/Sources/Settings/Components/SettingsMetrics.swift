@@ -568,22 +568,14 @@ struct SettingsAliasField<FocusID: Hashable>: View {
 
 // MARK: - Unified Row Highlight (Global Search Jump Target)
 
-@available(macOS 15, *)
-extension ContainerValues {
-    @Entry var settingsHighlightID: String? = nil
-}
-
 extension View {
-    func settingsHighlightTarget(_ id: String, router: SettingsRouter, showsHighlight: Bool = true) -> some View {
-        modifier(SettingsHighlightTargetModifier(id: id, router: router, showsHighlight: showsHighlight))
-            .settingsHighlightID(id)
-    }
-
-    @ViewBuilder func settingsHighlightID(_ id: String) -> some View {
+    @ViewBuilder func settingsHighlightTarget(_ id: String, router: SettingsRouter, showsHighlight: Bool = true) -> some View {
+        let target = modifier(SettingsHighlightTargetModifier(id: id, router: router, showsHighlight: showsHighlight))
+        // Keep the availability boundary so lazy command tables can resolve offscreen search targets.
         if #available(macOS 15, *) {
-            containerValue(\.settingsHighlightID, id)
+            Group { target }
         } else {
-            self
+            target
         }
     }
 }

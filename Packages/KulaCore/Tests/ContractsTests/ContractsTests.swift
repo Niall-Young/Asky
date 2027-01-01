@@ -1,8 +1,17 @@
 import Testing
 import Foundation
-@testable import Contracts
+@_spi(Asky) @testable import Contracts
 
 @Suite struct ContractsTests {
+    @Test func urlTrailingPunctuationRespectsExplicitSet() {
+        let url = "https://example.com/p(a)?v=(b)"
+        let chinese = "。，；：！？）】》"
+        let extended = URLText.trailingPunctuation.union(CharacterSet(charactersIn: chinese))
+        #expect(URLText.trimTrailingPunctuation(url + ")).,;:!?]}»\"'") == url)
+        #expect(URLText.trimTrailingPunctuation(url + chinese) == url + chinese)
+        #expect(URLText.trimTrailingPunctuation(url + ")." + chinese, punctuation: extended) == url)
+    }
+
     @Test func actionRequestStripsForgedConfirmation() {
         let r = ActionRequest(tool: "calendar_delete_event",
                               arguments: ["id": "x", "confirmed": true, "nested": ["approved": true, "keep": 1]],

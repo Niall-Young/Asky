@@ -851,10 +851,6 @@ final class SettingsChoiceOverlayModel {
         return basePlacement.withCollapsedTriggerWidth(cachedCollapsedTriggerWidth)
     }
 
-    var currentOption: SettingsChoiceOption? {
-        options.indices.contains(selectedIndex) ? options[selectedIndex] : options.first
-    }
-
     var activeSelectionID: Int? {
         if filteredOptions.contains(where: { $0.id == highlightedIndex }) {
             return highlightedIndex

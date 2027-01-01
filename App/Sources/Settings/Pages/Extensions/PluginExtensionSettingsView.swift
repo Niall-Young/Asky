@@ -632,7 +632,6 @@ struct PluginExtensionDescriptor: SettingsExtensionDescriptor {
     let titleKey = "插件"
     let subtitleKey = "功能插件的安装、更新与配置"
     let iconAsset = "Settings-plugins"
-    let isBuiltIn = false
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         [SettingsSearchItem(

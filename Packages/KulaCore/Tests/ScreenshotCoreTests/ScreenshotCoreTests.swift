@@ -272,6 +272,8 @@ struct ScreenshotCoreTests {
         let trimmed = ScreenshotImageEncoder.trimmingTransparentPadding(image)
         #expect(trimmed.width == 40)
         #expect(trimmed.height == 30)
+        let expected = try #require(image.cropping(to: CGRect(x: 20, y: 15, width: 40, height: 30)))
+        #expect(try ScreenshotImageEncoder.encode(trimmed, format: .png) == ScreenshotImageEncoder.encode(expected, format: .png))
     }
 
     @Test func cropsPaddedShadowCaptureSymmetricallyWithoutClippingShadow() throws {
@@ -312,6 +314,8 @@ struct ScreenshotCoreTests {
         #expect(cropped.width == 140)
         // Top shadow starts at y=2 and ends at y=99 => bottom safety margin mirrors top (99 + 1 + 2 = 102).
         #expect(cropped.height == 102)
+        let expected = try #require(image.cropping(to: CGRect(x: 0, y: 0, width: 140, height: 102)))
+        #expect(try ScreenshotImageEncoder.encode(cropped, format: .png) == ScreenshotImageEncoder.encode(expected, format: .png))
     }
 
     @Test func cropsPaddedShadowCaptureWhenWindowHasNoShadow() throws {

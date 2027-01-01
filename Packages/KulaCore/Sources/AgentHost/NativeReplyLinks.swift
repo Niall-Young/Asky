@@ -1,5 +1,5 @@
 import Foundation
-import Contracts
+@_spi(Asky) import Contracts
 
 /// Restores required URL query parameters (e.g. Xiaohongshu `xsec_token`, WeChat `sn`/`__biz`,
 /// YouTube `v`) when an assistant reply trims them from an unambiguous URL present in the current
@@ -62,7 +62,6 @@ enum NativeReplyLinks {
     private static let bareURLRegex = try! NSRegularExpression(
         pattern: #"https?://[A-Za-z0-9\-._~:/?#@!$&'()*+,;=%]+"#
     )
-    private static let trailingPunctuation = CharacterSet(charactersIn: ".,;:!?]}»\"'")
 
     static func restoringQueryParameters(in text: String, messages: [JSONValue], userText: String) -> String {
         let (primary, secondary) = knownURLPools(messages: messages, userText: userText)
@@ -237,7 +236,7 @@ enum NativeReplyLinks {
                    match.range.location == 0,
                    let rawRange = Range(match.range, in: slice) {
                     let rawMatched = String(slice[rawRange])
-                    let trimmed = trimTrailingPunctuation(rawMatched)
+                    let trimmed = URLText.trimTrailingPunctuation(rawMatched)
                     let suffixCount = rawMatched.count - trimmed.count
                     let rewritten = resolve(trimmed) ?? trimmed
                     output += rewritten
@@ -272,7 +271,7 @@ enum NativeReplyLinks {
             let ns = text as NSString
             for match in bareURLRegex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
                 guard let range = Range(match.range, in: text) else { continue }
-                let trimmed = trimTrailingPunctuation(String(text[range]))
+                let trimmed = URLText.trimTrailingPunctuation(String(text[range]))
                 record(trimmed, into: &pool)
             }
         }
@@ -456,26 +455,5 @@ enum NativeReplyLinks {
     private static func hasHTTPPrefix(in text: String, at index: String.Index) -> Bool {
         let rest = text[index...]
         return rest.prefix(8).lowercased() == "https://" || rest.prefix(7).lowercased() == "http://"
-    }
-
-    private static func trimTrailingPunctuation(_ candidate: String) -> String {
-        var raw = candidate
-        while let last = raw.last {
-            if last == ")" {
-                let opens = raw.filter { $0 == "(" }.count
-                let closes = raw.filter { $0 == ")" }.count
-                if closes > opens {
-                    raw.removeLast()
-                    continue
-                }
-                break
-            }
-            if let scalar = last.unicodeScalars.first, trailingPunctuation.contains(scalar) {
-                raw.removeLast()
-                continue
-            }
-            break
-        }
-        return raw
     }
 }

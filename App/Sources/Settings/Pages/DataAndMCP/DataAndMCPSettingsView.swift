@@ -214,10 +214,6 @@ struct DataAndMCPSettingsView: View {
         group.sources.filter { $0 != .chrome || app.chromeEnabled }
     }
 
-    private func allVisibleSources() -> [DataSourceID] {
-        Self.capabilityGroups.flatMap { visibleSources(in: $0) }
-    }
-
     private func mcpEnabledBinding() -> Binding<Bool> {
         Binding(
             get: { app.settings.mcpEnabled ?? instances.contains(where: \.enabled) },

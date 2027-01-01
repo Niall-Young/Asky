@@ -1102,8 +1102,12 @@ enum SettingsInteractionRegression {
                 let id = route == .soul ? "soulMarkdownEditor" : "memoryIndexEditor"
                 try await wait(id) { views(NSTextView.self, root).contains { $0.accessibilityIdentifier() == id } }
             }
-            if item.id == "system-actions-menubar-items" ||
-                (item.id.hasPrefix("plugin-field/") && !item.id.contains("/cmd-")) {
+            if item.id == "system-actions-menubar-items" {
+                guard anchor == item.id, mounted[router.highlightNonce] == item.id,
+                      views(SettingsDialogOverlay.self, root).isEmpty else {
+                    throw Failure("Expected the inline menu bar list to be highlighted")
+                }
+            } else if item.id.hasPrefix("plugin-field/") && !item.id.contains("/cmd-") {
                 try await closeDialog(root)
             }
             if expected.selectedPlugin != nil {
