@@ -206,6 +206,7 @@ struct DSFieldButton: View {
             .foregroundStyle(DSColor.Text.primary)
             .padding(.horizontal, showsTitle ? DSSpacing.md : DSSpacing.none)
             .frame(width: showsTitle ? nil : DSSizing.formInputHeight, height: DSSizing.formInputHeight)
+            .frame(maxWidth: showsTitle ? .infinity : nil)
             .fieldChrome(variant, focused: false, hovered: hovered && enabled)
             .contentShape(DSRadius.shape(DSRadius.md))
         }

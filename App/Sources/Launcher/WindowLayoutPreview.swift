@@ -9,9 +9,9 @@ struct WindowDisplayCaption: View {
 
     var body: some View {
         HStack(spacing: DSSpacing.sm) {
-            DSLabel(screen.localizedName).dsTextStyle(.caption, color: DSColor.Text.secondary).lineLimit(1)
+            DSLabel(screen.localizedName).dsTextStyle(.caption, color: DSColor.Text.tertiary).lineLimit(1)
             DSLabel("\(Int(screen.frame.width)) × \(Int(screen.frame.height))")
-                .dsTextStyle(.caption, color: DSColor.Text.secondary).fixedSize()
+                .dsTextStyle(.caption, color: DSColor.Text.tertiary).fixedSize()
         }
     }
 }

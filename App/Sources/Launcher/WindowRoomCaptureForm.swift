@@ -29,9 +29,10 @@ final class WindowRoomCaptureForm {
                         orderedIndex: ordered.firstIndex { $0.id == screen.id } ?? 0)
     }
 
-    func removeSelected(in screens: [WindowRoomScreen]) {
-        guard let index = room.items.firstIndex(where: { $0.id == selectedID }) else { return }
+    func remove(_ id: UUID, in screens: [WindowRoomScreen]) {
+        guard let index = room.items.firstIndex(where: { $0.id == id }) else { return }
         let removed = room.items.remove(at: index)
+        guard selectedID == id else { return }
         if let screen = WindowRoomEngine.resolveScreen(for: removed.display, in: screens)?.screen {
             browse(screen, in: screens)
         } else {
@@ -106,6 +107,7 @@ final class WindowRoomCaptureForm {
         }
     }
 
+    let windowMenu = SettingsListMenu()
     let addMenu = SettingsListMenu()
 
     func openAddMenu(app: AppModel) {
@@ -118,34 +120,16 @@ final class WindowRoomCaptureForm {
                     return WindowRoomApplicationPick(bundleIdentifier: id, name: entry.name, path: entry.path)
                 }
             }
-            var windows: [WindowRoomCapturedWindow] = []
-            if ToolAccess.denial(for: .windowManagement) == nil {
-                windows = (try? await capture().filter { !$0.isFullScreen }) ?? []
-            }
-            return await insertionRows(windows: windows, apps: catalog.value)
+            return await insertionRows(apps: catalog.value)
         }
     }
 
-    func insertionRows(windows: [WindowRoomCapturedWindow], apps: [WindowRoomApplicationPick]) -> [SettingsListMenu.Item] {
-        let current = L10n.text("已打开的窗口", table: .windowManagement)
+    func insertionRows(apps: [WindowRoomApplicationPick]) -> [SettingsListMenu.Item] {
         let all = L10n.text("全部应用", table: .windowManagement)
-        var rows = [SettingsListMenu.Item(id: "capture", title: L10n.text("追加当前窗口"), icon: .windowManagement,
-                                          group: current, insert: { [weak self] in
-            guard !windows.isEmpty else {
-                Task { await self?.appendCapturedWindows() }
-                return
-            }
-            self?.append(WindowRoomEngine.buildItems(from: windows))
+        var rows = [SettingsListMenu.Item(id: "capture", title: L10n.text("添加可见窗口"), icon: .windowManagement,
+                                         insert: { [weak self] in
+            Task { await self?.appendCapturedWindows() }
         })]
-        for window in windows {
-            let detail = window.windowTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-            rows.append(.init(id: "window-" + window.id, title: window.applicationName, group: current,
-                              detail: detail.isEmpty || detail == window.applicationName ? nil : detail, artwork: {
-                AnyView(WindowRoomAppIcon(bundleID: window.bundleIdentifier, path: window.applicationPath))
-            }, insert: { [weak self] in
-                self?.append(WindowRoomEngine.buildItems(from: [window]))
-            }))
-        }
         for app in apps {
             rows.append(.init(id: "app-" + app.path, title: app.name, group: all, artwork: {
                 AnyView(WindowRoomAppIcon(bundleID: app.bundleIdentifier, path: app.path))

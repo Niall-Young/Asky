@@ -1195,7 +1195,7 @@
 "编辑窗口场景" = "Edit Window Scene";
 "图标" = "Icon";
 "窗口条目（%d）" = "Window Items (%d)";
-"追加当前窗口" = "Add Current Windows";
+"添加可见窗口" = "Add Visible Windows";
 "添加应用" = "Add App";
 "移除条目" = "Remove Item";
 "相对比例" = "Relative Ratio";

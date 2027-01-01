@@ -145,12 +145,8 @@ struct WindowRoomEditor: View {
                     }
                     divider
                     HStack(spacing: DSSpacing.sm) {
-                        windowSelector
+                        if !items.isEmpty { windowSelector }
                         addButton
-                        if form.selectedItem != nil {
-                            SettingsIconButton(systemImage: "trash") { form.removeSelected(in: connectedScreens) }
-                                .accessibilityLabel(L10n.text("移除条目")).help(L10n.text("移除条目"))
-                        }
                     }
                     if form.needsAccessibility {
                         DSLauncherPermissionRow(title: L10n.text("需要辅助功能权限"), actionTitle: L10n.text("去授权"),
@@ -178,6 +174,7 @@ struct WindowRoomEditor: View {
     }
 
     @State private var selectorHovered = false
+    @State private var selectorFocused = false
 
     private var windowSelector: some View {
         let selected = form.selectedItem
@@ -186,12 +183,25 @@ struct WindowRoomEditor: View {
             let hint = item.windowTitleHint.flatMap { $0.isEmpty || $0 == item.applicationName ? nil : $0 }
             let title = hint.map { "\(item.applicationName) — \($0)" } ?? item.applicationName
             let name = counts[item.applicationName] == 1 ? title : "\(index + 1)  \(title)"
-            return (Optional(item.id), name)
+            return SettingsListMenu.Item(id: item.id.uuidString, title: name, artwork: {
+                AnyView(WindowRoomAppIcon(bundleID: item.bundleIdentifier, path: item.applicationPath, size: 18))
+            }, remove: { [weak form, connectedScreens] in
+                form?.remove(item.id, in: connectedScreens)
+            })
         }
-        let label = choices.first { $0.0 == selected?.id }?.1 ?? L10n.text("暂无窗口")
-        return SettingsChoice(selection: $form.selectedID, options: choices, triggerSize: .compact,
-                              allowsNoSelection: true, customTrigger: { expanded, focused in
-            AnyView(HStack(spacing: DSSpacing.sm) {
+        let menu = form.windowMenu
+        let index = items.firstIndex { $0.id == selected?.id }
+        let label = index.map { choices[$0].title } ?? L10n.text("暂无窗口")
+        let open = { [weak form] in
+            menu.open(choices) { [weak form] id in
+                guard let id, let uuid = UUID(uuidString: id),
+                      form?.room.items.contains(where: { $0.id == uuid }) == true else { return }
+                form?.selectedID = uuid
+            }
+            if let index { menu.highlighted = choices[index].id }
+        }
+        return Button(action: open) {
+            HStack(spacing: DSSpacing.sm) {
                 if let selected {
                     WindowRoomAppIcon(bundleID: selected.bundleIdentifier, path: selected.applicationPath, size: 18)
                 }
@@ -199,19 +209,28 @@ struct WindowRoomEditor: View {
                     .dsTextStyle(.control, color: selected == nil ? DSColor.Text.tertiary : DSColor.Text.primary)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
-                SelectChevron(expanded: expanded, size: DSSizing.glyph, slot: DSSizing.compactIcon)
+                SelectChevron(expanded: menu.expanded, size: DSSizing.glyph, slot: DSSizing.compactIcon)
                     .foregroundStyle(DSColor.Icon.secondary)
             }
             .padding(.horizontal, DSSpacing.sm).frame(height: DSSizing.formInputHeight)
-            .contentShape(Rectangle()).fieldChrome(variant, focused: focused, hovered: selectorHovered || expanded))
-        })
+            .contentShape(Rectangle()).fieldChrome(variant, focused: selectorFocused, hovered: selectorHovered || menu.expanded)
+        }
+        .buttonStyle(SettingsChoiceTriggerButtonStyle(expanded: menu.expanded, input: true))
+        .background {
+            SettingsChoiceAnchorReader(box: menu.anchor, titles: choices.map(\.title), selectedIndex: index ?? -1,
+                isMenuOpen: menu.expanded, onOpen: open, onSelect: { index in
+                    if items.indices.contains(index) { form.selectedID = items[index].id }
+                }, onClose: menu.dismiss, canFocus: !items.isEmpty, focusChanged: { selectorFocused = $0 })
+                .allowsHitTesting(false)
+        }
+        .onDisappear { menu.dismiss() }
         .disabled(items.isEmpty)
         .onHover { selectorHovered = $0 && !items.isEmpty }
     }
 
     private var addButton: some View {
         let open = { form.openAddMenu(app: app) }
-        return DSFieldButton(title: L10n.text("添加"), icon: "plus", variant: variant, action: open)
+        return DSFieldButton(title: L10n.text("添加"), icon: "plus", variant: variant, showsTitle: items.isEmpty, action: open)
             .settingsListAnchor(form.addMenu, open: open)
             .disabled(form.capturing).dsActivityOverlay(form.capturing)
     }
@@ -235,21 +254,7 @@ struct WindowRoomEditor: View {
             option(launch) { DSSwitch(title: launch, isOn: $form.room.autoLaunchMissingApps) }
             let gap = L10n.text("使用首选间距", table: .windowManagement)
             option(gap) { DSSwitch(title: gap, isOn: $form.usesGap) }
-            option(L10n.text("快捷键")) {
-                LauncherCatalogRecorder(app: app, title: L10n.text("全局快捷键"), icon: .windowRoom(form.room.iconSymbol),
-                                        shortcut: .init(label: form.room.hotKey?.label ?? "",
-                                                        clear: { form.room.hotKey = nil }, apply: applyShortcut))
-                    .frame(width: max(DSSizing.shortcutColumn, DSKeycaps.width(for: form.room.hotKey?.label ?? "") + DSSizing.shortcutAccessory))
-            }
         }
-    }
-
-    private func applyShortcut(_ code: UInt32, _ modifiers: UInt32, _ label: String) -> HotKeyApplyResult {
-        let result = app.shortcutCoordinator.validateWindowRoomDraftHotKey(form.room.id, code: code, modifiers: modifiers)
-        if case .accepted = result {
-            form.room.hotKey = WindowShortcutSpec(code: code, modifiers: modifiers, label: label)
-        }
-        return result
     }
 
     @ViewBuilder private var footer: some View {
@@ -274,53 +279,8 @@ struct WindowRoomEditor: View {
     private func placementControls(_ item: WindowRoomItem) -> some View {
         let row = form.binding(for: item)
         return VStack(spacing: DSSpacing.sm) {
-            if connectedScreens.count > 1 || item.display != .primary {
-                DSSelect(selection: displaySelectionBinding(for: row), options: displayOptions(for: item.display),
-                         style: .field, variant: variant)
-            }
             WindowPlacementPicker(row: row, screens: connectedScreens, variant: variant)
         }
-    }
-
-    private func displayOptions(for current: WindowRoomDisplayTarget) -> [(String, String)] {
-        var options: [(String, String)] = [
-            ("primary", NSLocalizedString("主显示器", comment: "")),
-        ]
-        var seenIDs: Set<Int> = []
-        for screen in connectedScreens where !screen.isPrimary {
-            seenIDs.insert(screen.id)
-            options.append(("screen:\(screen.id)", screen.localizedName))
-        }
-        if case .display(let id, let savedName, _) = current, !seenIDs.contains(id) {
-            let labelName = (savedName?.isEmpty == false ? savedName! : String(format: NSLocalizedString("显示器 %d", comment: ""), id))
-            let disconnectedTitle = String(format: NSLocalizedString("%@（已断开）", comment: ""), labelName)
-            options.append(("saved:\(id)", disconnectedTitle))
-        }
-        return options
-    }
-
-    private func displaySelectionBinding(for row: Binding<WindowRoomItem>) -> Binding<String> {
-        Binding(
-            get: {
-                switch row.wrappedValue.display {
-                case .primary:
-                    return "primary"
-                case .display(let id, _, _):
-                    if connectedScreens.contains(where: { !$0.isPrimary && $0.id == id }) {
-                        return "screen:\(id)"
-                    }
-                    return "saved:\(id)"
-                }
-            },
-            set: { value in
-                if value == "primary" {
-                    row.wrappedValue.display = .primary
-                } else if value.hasPrefix("screen:"), let id = Int(value.dropFirst("screen:".count)),
-                          let screen = connectedScreens.first(where: { $0.id == id }) {
-                    row.wrappedValue.display = WindowRoomCaptureForm.target(for: screen, in: connectedScreens)
-                }
-            }
-        )
     }
 }
 

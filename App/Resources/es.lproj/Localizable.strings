@@ -1195,7 +1195,7 @@
 "编辑窗口场景" = "Editar escena de ventanas";
 "图标" = "Icono";
 "窗口条目（%d）" = "Ventanas (%d)";
-"追加当前窗口" = "Añadir ventanas actuales";
+"添加可见窗口" = "Añadir ventanas visibles";
 "添加应用" = "Añadir app";
 "移除条目" = "Quitar elemento";
 "相对比例" = "Proporción relativa";

@@ -12,6 +12,7 @@ final class SettingsListMenu {
         var detail: String?
         var artwork: (() -> AnyView)?
         var insert: (() -> Void)?
+        var remove: (() -> Void)?
     }
 
     let anchor = SettingsChoiceAnchorBox()
@@ -122,6 +123,12 @@ final class SettingsListMenu {
         revision &+= 1
     }
 
+    func remove(_ id: String) {
+        guard !closing, let remove = matches.first(where: { $0.id == id })?.remove else { return }
+        remove()
+        sessions.dismiss(animated: true)
+    }
+
     func choose(_ id: String) {
         guard !closing, let item = matches.first(where: { $0.id == id }) else { return }
         if searchable {
@@ -223,13 +230,22 @@ private struct SettingsListOptions: View {
                                     fill: DSColor.Surface.input, border: DSColor.Border.strong)
                 }
             }
+            .padding(.trailing, item.remove == nil ? 0 : SettingsMetrics.rowActionSize)
             .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
             .frame(height: SettingsChoiceLayout.rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: menu.highlighted == item.id, tracksHover: false))
-        .onHover { if $0 { menu.highlighted = item.id } }
         .accessibilityAddTraits(checked ? .isSelected : [])
         .accessibilityIdentifier("settings-list-option-" + item.id)
+        .overlay(alignment: .trailing) {
+            if item.remove != nil {
+                SettingsIconButton(systemImage: "trash") { menu.remove(item.id) }
+                    .accessibilityLabel(L10n.text("移除条目")).accessibilityValue(item.title)
+                    .help(L10n.text("移除条目"))
+                    .padding(.trailing, DSSpacing.sm)
+            }
+        }
+        .onHover { if $0 { menu.highlighted = item.id } }
     }
 }

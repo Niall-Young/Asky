@@ -4641,7 +4641,7 @@ extension LauncherWindowRegression {
         multi.browse(displays[1], in: displays)
         try require(multi.selectedID == nil && multi.room == room, "browsing an empty display moved a window")
         let safari = WindowRoomApplicationPick(bundleIdentifier: "com.apple.Safari", name: "Safari", path: "/Applications/Safari.app")
-        multi.insertionRows(windows: [], apps: [safari]).last?.insert?()
+        multi.insertionRows(apps: [safari]).last?.insert?()
         let added = multi.selectedID
         try require(added != nil && added != room.items.first?.id &&
                     WindowRoomEngine.resolveScreen(for: multi.previewDisplay, in: displays)?.screen.id == 2,
@@ -4650,7 +4650,8 @@ extension LauncherWindowRegression {
         try require(multi.selectedID == room.items.first?.id, "primary display selection")
         multi.browse(displays[1], in: displays)
         try require(multi.selectedID == added, "same app on second display")
-        multi.removeSelected(in: displays)
+        guard let added else { throw CocoaError(.coderValueNotFound) }
+        multi.remove(added, in: displays)
         try require(multi.room == room && multi.selectedID == room.items.first?.id, "selection after removal")
         var hidden = WindowRoom(name: "Hidden", items: room.items)
         hidden.isEnabled = false
@@ -4972,6 +4973,11 @@ extension LauncherWindowRegression {
                         abs(left.midY - right.midY) < 0.5 && abs(right.minX - left.maxX - 8) < 0.5,
                         "settings action geometry \(dialog) \(left) \(right)")
             try require((submit.action != nil) == (draft != nil), "empty room submit gating")
+            try require(!tree(host).contains { $0 is HotKeyRecorderField }, "shortcuts belong in the scene list")
+            if draft == nil {
+                try require(probe.frames[L10n.text("添加")]?.width == inspector.width,
+                            "empty room needs a full-width add button")
+            }
             if let draft {
                 let id = draft.room.items[0].id
                 let key = "sceneWindow-" + id.uuidString
@@ -5062,9 +5068,9 @@ extension LauncherWindowRegression {
                     try await settle()
                     for _ in 0..<20 where menu.isLoading { try await settle() }
                     try await settle()
-                    try require(menu.expanded && menu.items.count == 3 && menu.items[1].detail == "Atlas Notes" &&
-                                menu.items[1].group != menu.items[2].group && menu.items[1].artwork != nil &&
-                                menu.items[2].artwork != nil && measurements["listSearch"]?.last?.height ==
+                    try require(menu.expanded && menu.items.count == 2 && menu.items[0].id == "capture" &&
+                                menu.items[0].group == nil && menu.items[1].group != nil &&
+                                menu.items[1].artwork != nil && measurements["listSearch"]?.last?.height ==
                                 SettingsChoiceLayout.searchHeaderTotalHeight,
                                 "window and app groups at \(line), expanded=\(menu.expanded), rows=\(menu.items.count)")
                 }
@@ -5085,23 +5091,39 @@ extension LauncherWindowRegression {
                 try require(!menu.expanded && draft.room == original, "Esc must dismiss only the insertion menu")
                 menu.dismiss()
                 try await openMenu()
-                guard let search = panel.firstResponder as? NSTextView else {
-                    throw NSError(domain: "Window insertion search focus", code: 3)
-                }
-                search.insertText("atlas", replacementRange: NSRange(location: 0, length: 0))
-                try await settle()
-                try require(menu.matches.count == 1 && menu.matches.first?.title == "Safari", "search by window title")
+                try require(panel.firstResponder is NSTextView, "Window insertion search focus")
                 menuKey(36)
                 try await settle()
                 try require(draft.room.items.count == 3 && draft.room.items.last?.placement == .relative(.leftHalf) &&
                             draft.room.items.last?.windowTitleHint == "Atlas Notes", "capture selected window coordinates")
                 menu.dismiss()
                 try await Task.sleep(for: .milliseconds(320))
-                draft.room = original
-                draft.selectedID = id
+                let windows = draft.windowMenu
+                guard let selector = windows.anchor.view else { throw CocoaError(.coderValueNotFound) }
+                selector.openMenu()
                 try await settle()
+                try await Task.sleep(for: .milliseconds(320))
+                try require(windows.expanded && windows.items.count == 3 &&
+                            windows.items.allSatisfy { $0.remove != nil && $0.artwork != nil }, "window menu actions")
+                if let output = ProcessInfo.processInfo.environment["ASKY_WINDOW_SCENE_PREVIEWS"],
+                   let overlay = SettingsListMenu.activeOverlay(in: panel),
+                   let rendered = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds) {
+                    overlay.cacheDisplay(in: overlay.bounds, to: rendered)
+                    let file = dark ? "room-selector-dark.png" : "room-selector-light.png"
+                    try rendered.representation(using: .png, properties: [:])?.write(to: URL(filePath: output).appending(path: file))
+                }
+                guard let search = panel.firstResponder as? NSTextView else { throw CocoaError(.coderValueNotFound) }
+                search.insertText("atlas", replacementRange: NSRange(location: 0, length: 0))
+                try await settle()
+                try require(windows.matches.count == 1 && windows.matches.first?.id == draft.selectedID?.uuidString,
+                            "search by window title")
+                windows.remove(windows.matches[0].id)
+                try await settle()
+                try require(draft.room == original && draft.selectedID == id, "remove filtered selected window")
+                windows.dismiss()
+                try await Task.sleep(for: .milliseconds(320))
                 try await openMenu()
-                menu.query = menu.items[2].title
+                menu.query = menu.items[1].title
                 try require(menu.matches.count == 1, "search installed application by name")
                 menuKey(36)
                 try await settle()
@@ -5109,14 +5131,18 @@ extension LauncherWindowRegression {
                             "insert installed app")
                 menu.dismiss()
                 try await Task.sleep(for: .milliseconds(320))
-                draft.room = original
-                draft.selectedID = id
+                guard let inserted = draft.room.items.last else { throw CocoaError(.coderValueNotFound) }
+                selector.openMenu()
                 try await settle()
-                guard let selector = choices.first(where: { $0.itemTitles.count == 2 && $0.itemTitles[0].contains("Safari") }) else {
-                    throw CocoaError(.coderValueNotFound)
-                }
-                selector.selectItem(at: 1)
+                windows.choose(other.id.uuidString)
                 try await settle()
+                windows.dismiss()
+                try await Task.sleep(for: .milliseconds(320))
+                selector.openMenu()
+                try await settle()
+                windows.remove(inserted.id.uuidString)
+                try await settle()
+                windows.dismiss()
                 try require(draft.selectedID == other.id, "select second window")
                 probe.actions[key]?()
                 try await settle()
