@@ -101,6 +101,7 @@ struct ClipboardListDetail: View {
                     .padding(.horizontal, GlassWindowLayout.contentInset)
                 } else {
                     PreviewWrappedText(text: ClipboardTextPreview.bounded(item.text ?? ""), clipboardID: item.id)
+                        .padding(.bottom, -GlassWindowLayout.contentInset)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

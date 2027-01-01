@@ -122,7 +122,7 @@ struct DSStorybook: View {
             } else if exporting {
                 pages
             } else {
-                AskyScrollView(fadesBottom: false) { pages }
+                AskyScrollView { pages }
                     .background(DSColor.Background.canvas)
                     .environment(\.colorScheme, appearance == .dark ? .dark : .light)
                     .id(tab).id(settingsPage).id(scene)
