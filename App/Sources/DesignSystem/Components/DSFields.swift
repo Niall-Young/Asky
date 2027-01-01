@@ -47,6 +47,20 @@ private struct DSFieldEditor: View {
     }
 }
 
+struct DSIconInput: View {
+    @Binding var text: String
+    let placeholder: String
+    var variant: DSFieldVariant = .settings
+    let picker: DSIconPicker
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        DSIconField(variant: variant, focused: focused, picker: picker) {
+            DSFieldEditor(text: $text, placeholder: placeholder, focus: $focused)
+        }
+    }
+}
+
 struct DSInput: View {
     @Environment(\.dsInlineField) private var inline
     enum Size { case compact, regular }

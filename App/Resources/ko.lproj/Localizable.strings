@@ -1898,3 +1898,35 @@
 "请先安装 Node.js 20 或更高版本，再重试" = "Node.js 20 이상을 설치하고 다시 시도하세요";
 "无法启用 QuickBU，请检查文件夹权限后重试" = "QuickBU를 활성화할 수 없습니다. 폴더 권한을 확인하고 다시 시도하세요";
 "QuickBU 安装失败，请检查网络后重试" = "QuickBU 설치 실패. 네트워크를 확인하고 다시 시도하세요";
+
+/* Icon picker */
+"iconPicker.link" = "링크";
+"iconPicker.globe" = "지구본";
+"iconPicker.search" = "검색";
+"iconPicker.bookmark" = "북마크";
+"iconPicker.star" = "별";
+"iconPicker.bolt" = "번개";
+"iconPicker.folder" = "폴더";
+"iconPicker.document" = "문서";
+"iconPicker.book" = "책";
+"iconPicker.calendar" = "달력";
+"iconPicker.map" = "지도";
+"iconPicker.pin" = "압정";
+"iconPicker.terminal" = "터미널";
+"iconPicker.code" = "코드";
+"iconPicker.grid" = "격자";
+"iconPicker.layout" = "레이아웃";
+"iconPicker.window" = "창";
+"iconPicker.inbox" = "받은편지함";
+"iconPicker.chat" = "채팅";
+"iconPicker.video" = "동영상";
+"iconPicker.music" = "음악";
+"iconPicker.photo" = "사진";
+"iconPicker.paint" = "붓";
+"iconPicker.sparkles" = "반짝임";
+"iconPicker.note" = "메모";
+"iconPicker.mail" = "메일";
+"iconPicker.cloud" = "클라우드";
+"iconPicker.workspace" = "작업 공간";
+"iconPicker.split" = "화면 분할";
+"iconPicker.idea" = "아이디어";

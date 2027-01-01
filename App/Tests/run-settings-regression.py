@@ -272,11 +272,13 @@ elif any(flag in sys.argv for flag in ("--plugin-install-dialog", "--app-dialogs
                        env=environment, cwd=binary.parent if 'ASKY_DERIVED_DATA' in os.environ else root, check=True, timeout=timeout)
 elif "--form-polish" in sys.argv:
     environment.setdefault("ASKY_SCRIPT_IMAGES", str(root / "build"))
-    for language in ("zh-Hans", "en", "zh-Hant", "ja", "ko", "de", "fr", "es", "pt"):
+    icons = "--icon-picker" in sys.argv
+    languages = ("zh-Hans", "en", "ja") if icons else ("zh-Hans", "en", "zh-Hant", "ja", "ko", "de", "fr", "es", "pt")
+    for language in languages:
         with tempfile.TemporaryDirectory(prefix="asky-layout-") as home:
             environment.update(HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home + "/", ASKY_ISOLATED_CREDENTIALS="1",
                                ASKY_LAYOUT_LANGUAGE=language, SWIFT_BACKTRACE="enable=no")
-            subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", f"({language})", "--preview-legacy-material"],
+            subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", f"({language})", *([] if icons else ["--preview-legacy-material"])],
                            env=environment, cwd=home, check=True, timeout=90)
 elif "--script-commands" in sys.argv:
     with tempfile.TemporaryDirectory(prefix="asky-script-ui-") as home:

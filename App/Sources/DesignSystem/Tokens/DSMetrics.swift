@@ -56,6 +56,7 @@ enum DSSpacing {
 }
 
 enum DSSizing {
+    static let iconPickerWidth: CGFloat = 44
     static let alertWidth: CGFloat = 284, permissionWidth: CGFloat = 300, inputAlertWidth: CGFloat = 312
     static let alertIcon: CGFloat = 56, alertDetailLimit: CGFloat = 132
     static let cellSingleHeight: CGFloat = 46, cellCompactRowHeight: CGFloat = 34

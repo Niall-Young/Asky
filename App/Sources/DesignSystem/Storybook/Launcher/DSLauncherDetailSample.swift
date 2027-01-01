@@ -6,6 +6,7 @@ import ToolService
 struct DSLauncherDetailSample: View {
     @Bindable var samples: DSLauncherSamples
     @State private var query = ""
+    @State private var iconName = ""
     private struct Tile: PluginListRow {
         let listTitle: String
         let listIcon: PluginIcon?
@@ -76,7 +77,8 @@ struct DSLauncherDetailSample: View {
         HStack(spacing: DSSpacing.lg) {
             PluginList(selection: $samples.tile, query: "", submit: {}, rows: tiles, columns: 4) { _ in EmptyView() }
                 .frame(height: 2 * DSLauncherSizing.gridRow + DSSpacing.lg + LauncherLayout.actionBarHeight)
-            DSLauncherIconPicker(symbols: QuicklinkIconCatalog.symbols, selected: samples.symbol) { samples.symbol = $0 }
+            DSIconInput(text: $iconName, placeholder: L10n.text("名称"), variant: .launcher,
+                        picker: DSIconPicker(symbols: QuicklinkIconCatalog.symbols, selection: $samples.symbol))
         }
     }
 }

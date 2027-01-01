@@ -301,6 +301,11 @@ private enum LauncherFormRegression {
                             precondition(responder === start, "Expected multiline editor, got \(String(describing: responder))")
                         } else if prompt == "choice" {
                             precondition(responder is SettingsChoiceAnchorView, "Missing application picker")
+                        } else if prompt == "icon" {
+                            // The compact icon trigger joins the same Tab ring as the Select triggers.
+                            let anchor = responder as? SettingsChoiceAnchorView
+                            precondition(anchor?.itemTitles == QuicklinkIconCatalog.symbols.map(DSIconCatalog.name(for:)),
+                                         "Missing icon picker")
                         } else {
                             let field = (responder as? NSTextView)?.delegate as? NSTextField
                             let actual = field?.placeholderAttributedString?.string ?? field?.placeholderString
@@ -557,29 +562,30 @@ private enum LauncherFormRegression {
             let link = QuicklinkForm()
             model.activeForm = .quicklink(link)
             try await capture("quicklink")
-            var iconSelections = 0
-            let grid = QuicklinkIconGrid(form: link) { iconSelections += 1 }
             precondition(link.iconSymbol == nil)
-            grid.select("book")
-            precondition(link.iconSymbol == "book" && iconSelections == 1)
-            // The hover surface uses AppKit, so capture the grid in a hidden hosting view.
-            let gridPanel = LauncherPanel()
-            let gridView = NSHostingView(rootView: grid.background(Color(nsColor: .windowBackgroundColor)))
-            gridPanel.setContentSize(gridView.fittingSize)
-            gridPanel.contentView = gridView
-            gridView.layoutSubtreeIfNeeded()
+            link.selectIcon("book")
+            precondition(link.iconSymbol == "book")
+            // The compact trigger hosts an AppKit anchor, so capture it in a hidden hosting view.
+            let iconTrigger = DSIconInput(text: .constant("Docs"), placeholder: L10n.text("名称"), variant: .launcher,
+                picker: DSIconPicker(symbols: QuicklinkIconCatalog.symbols, selection: .constant("book")))
+                .frame(width: 308)
+            let iconPanel = LauncherPanel()
+            let iconView = NSHostingView(rootView: iconTrigger.background(Color(nsColor: .windowBackgroundColor)))
+            iconPanel.setContentSize(iconView.fittingSize)
+            iconPanel.contentView = iconView
+            iconView.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(100))
-            precondition(!gridPanel.isVisible && !NSApp.isActive)
-            guard let bitmap = gridView.bitmapImageRepForCachingDisplay(in: gridView.bounds) else {
+            precondition(!iconPanel.isVisible && !NSApp.isActive)
+            guard let bitmap = iconView.bitmapImageRepForCachingDisplay(in: iconView.bounds) else {
                 throw CocoaError(.fileWriteUnknown)
             }
-            gridView.cacheDisplay(in: gridView.bounds, to: bitmap)
+            iconView.cacheDisplay(in: iconView.bounds, to: bitmap)
             guard let png = bitmap.representation(using: .png, properties: [:]) else {
                 throw CocoaError(.fileWriteUnknown)
             }
-            try png.write(to: URL(filePath: "build/quicklink-grid-\(appearance.rawValue).png"))
-            grid.select("link")
-            precondition(link.iconSymbol == nil && iconSelections == 2)
+            try png.write(to: URL(filePath: "build/quicklink-icon-\(appearance.rawValue).png"))
+            link.selectIcon("link")
+            precondition(link.iconSymbol == nil)
             guard let linkScroll = link.editor?.enclosingScrollView else { throw CocoaError(.coderValueNotFound) }
             let bounds = linkScroll.convert(linkScroll.bounds, to: view)
             precondition(abs(bounds.minX - editor.minX) <= 1 && abs(bounds.width - editor.width) <= 1)
@@ -594,7 +600,9 @@ private enum LauncherFormRegression {
             try await capture("quicklink-errors")
             guard let linkEditor = link.editor else { throw CocoaError(.coderValueNotFound) }
             try await tour(linkEditor, prompts: [L10n.text("例如：Linear 搜索、项目目录", table: .commands),
-                "choice", L10n.text("不能包含空格，不区分大小写。", table: .commands), L10n.text("输入或选择标签", table: .snippets)])
+                "icon", "choice", L10n.text("不能包含空格，不区分大小写。", table: .commands),
+                L10n.text("输入或选择标签", table: .snippets)])
+            try await key(kVK_Tab)
             try await key(kVK_Tab)
             try await key(kVK_Tab)
             let application = panel.firstResponder as! SettingsChoiceAnchorView

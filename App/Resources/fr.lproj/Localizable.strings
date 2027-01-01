@@ -1898,3 +1898,35 @@
 "请先安装 Node.js 20 或更高版本，再重试" = "Installez Node.js 20 ou plus récent et réessayez.";
 "无法启用 QuickBU，请检查文件夹权限后重试" = "Impossible d’activer QuickBU. Vérifiez les droits du dossier et réessayez.";
 "QuickBU 安装失败，请检查网络后重试" = "Échec de l’installation de QuickBU. Vérifiez votre connexion et réessayez.";
+
+/* Icon picker */
+"iconPicker.link" = "Lien";
+"iconPicker.globe" = "Globe terrestre";
+"iconPicker.search" = "Recherche";
+"iconPicker.bookmark" = "Marque-page";
+"iconPicker.star" = "Étoile";
+"iconPicker.bolt" = "Éclair";
+"iconPicker.folder" = "Dossier";
+"iconPicker.document" = "Document texte";
+"iconPicker.book" = "Livre";
+"iconPicker.calendar" = "Calendrier";
+"iconPicker.map" = "Carte";
+"iconPicker.pin" = "Punaise";
+"iconPicker.terminal" = "Ligne de commande";
+"iconPicker.code" = "Code source";
+"iconPicker.grid" = "Grille";
+"iconPicker.layout" = "Disposition";
+"iconPicker.window" = "Fenêtre";
+"iconPicker.inbox" = "Boîte de réception";
+"iconPicker.chat" = "Discussion";
+"iconPicker.video" = "Vidéo";
+"iconPicker.music" = "Musique";
+"iconPicker.photo" = "Photographie";
+"iconPicker.paint" = "Pinceau";
+"iconPicker.sparkles" = "Étincelles";
+"iconPicker.note" = "Bloc-notes";
+"iconPicker.mail" = "Courrier";
+"iconPicker.cloud" = "Stockage en ligne";
+"iconPicker.workspace" = "Espace de travail";
+"iconPicker.split" = "Vue partagée";
+"iconPicker.idea" = "Idée";

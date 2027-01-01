@@ -19,6 +19,7 @@ struct DSComponentGallery: View {
     @State private var scope = "Global"
     @State private var folders = ["Documents", "Desktop"]
     @State private var details = false
+    @State private var icon = "link"
 
     private let themes = ["Asky Dark", "Midnight", "Graphite", "System"]
 
@@ -162,6 +163,11 @@ struct DSComponentGallery: View {
                 }.frame(width: DSSizing.addField * 2)
             }
             DSCell(title: "Hotkey") { DSHotKeyField(value: $shortcut, defaultValue: "⇧ Q", reset: { shortcut = "⇧ Q" }) }
+            DSCell(title: "Icon picker") {
+                DSIconInput(text: $name, placeholder: L10n.text("名称"),
+                            picker: DSIconPicker(symbols: QuicklinkIconCatalog.symbols, selection: $icon))
+                    .frame(width: DSSizing.addField * 2)
+            }
             DSCell(title: "Inline select") { DSSelect(selection: $theme, options: themes.map { ($0, $0) }) }
             DSCell(title: "Field select") {
                 DSSelect(selection: $theme, options: themes.map { ($0, $0) }, style: .field)

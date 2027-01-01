@@ -1898,3 +1898,35 @@
 "请先安装 Node.js 20 或更高版本，再重试" = "Node.js 20 以降をインストールして再試行してください";
 "无法启用 QuickBU，请检查文件夹权限后重试" = "QuickBU を有効にできません。フォルダの権限を確認して再試行してください";
 "QuickBU 安装失败，请检查网络后重试" = "QuickBU をインストールできません。ネットワーク接続を確認して再試行してください";
+
+/* Icon picker */
+"iconPicker.link" = "リンク";
+"iconPicker.globe" = "地球";
+"iconPicker.search" = "検索";
+"iconPicker.bookmark" = "ブックマーク";
+"iconPicker.star" = "星";
+"iconPicker.bolt" = "稲妻";
+"iconPicker.folder" = "フォルダ";
+"iconPicker.document" = "書類";
+"iconPicker.book" = "本";
+"iconPicker.calendar" = "カレンダー";
+"iconPicker.map" = "地図";
+"iconPicker.pin" = "画びょう";
+"iconPicker.terminal" = "ターミナル";
+"iconPicker.code" = "コード";
+"iconPicker.grid" = "グリッド";
+"iconPicker.layout" = "レイアウト";
+"iconPicker.window" = "ウィンドウ";
+"iconPicker.inbox" = "受信トレイ";
+"iconPicker.chat" = "チャット";
+"iconPicker.video" = "ビデオ";
+"iconPicker.music" = "音楽";
+"iconPicker.photo" = "写真";
+"iconPicker.paint" = "絵筆";
+"iconPicker.sparkles" = "きらめき";
+"iconPicker.note" = "メモ";
+"iconPicker.mail" = "メール";
+"iconPicker.cloud" = "クラウド";
+"iconPicker.workspace" = "ワークスペース";
+"iconPicker.split" = "分割表示";
+"iconPicker.idea" = "アイデア";

@@ -92,6 +92,8 @@ struct SettingsChoice<Value: Hashable>: View {
     private let destination: Destination
     private let presentation: ChoicePresentation
     private let fullWidth: Bool
+    private var isFieldAccessory = false
+    private var localizationBundle = Bundle.main
     private var allowsNoSelection = false
     @Environment(\.formPickerOverlay) private var formPicker
     private var triggerLabel: AnyView?
@@ -125,7 +127,10 @@ struct SettingsChoice<Value: Hashable>: View {
          triggerSize: SettingsChoiceTriggerSize = .regular,
          menuRows: MenuRowMetrics? = nil, presentation: ChoicePresentation = .anchoredSelect,
          fullWidth: Bool = false, allowsNoSelection: Bool = false, customTrigger: ((Bool, Bool) -> AnyView)? = nil,
-         onOpenChanged: ((Bool) -> Void)? = nil) {
+         onOpenChanged: ((Bool) -> Void)? = nil, localizationBundle: Bundle = .main,
+         isFieldAccessory: Bool = false) {
+        self.isFieldAccessory = isFieldAccessory
+        self.localizationBundle = localizationBundle
         self.allowsNoSelection = allowsNoSelection
         self.customTrigger = customTrigger
         destination = .selection(selection)
@@ -198,7 +203,8 @@ struct SettingsChoice<Value: Hashable>: View {
         }
         .buttonStyle(SettingsChoiceTriggerButtonStyle(cornerRadius: triggerSize.cornerRadius,
                                                       expanded: presentation == .anchoredSelect && isExpanded,
-                                                      input: fullWidth || customTrigger != nil))
+                                                      input: fullWidth || customTrigger != nil,
+                                                      scalesInput: isFieldAccessory))
         .overlay {
             if keyboardFocused && !fullWidth && customTrigger == nil {
                 let border = inputStyle == .translucent
@@ -284,6 +290,8 @@ struct SettingsChoice<Value: Hashable>: View {
             menuRows: menuRows ?? defaultMenuRows,
             preferUpward: preferUpward,
             searchPlaceholder: searchPlaceholder,
+            localizationBundle: localizationBundle,
+            isFieldAccessory: isFieldAccessory,
             onSelect: { index in
                 selectOption(at: index)
             },
@@ -525,6 +533,7 @@ struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = SettingsChoiceLayout.triggerCornerRadius
     var expanded = false
     var input = false
+    var scalesInput = false
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
@@ -532,7 +541,10 @@ struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        if input {
+        if input && scalesInput {
+            configuration.label.opacity(enabled ? 1 : 0.55)
+                .buttonPressScale(configuration.isPressed)
+        } else if input {
             configuration.label.opacity(enabled ? 1 : 0.55)
         } else {
             let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -719,6 +731,8 @@ final class SettingsChoiceOverlayModel {
     let hasAnyImage: Bool
     let searchable: Bool
     let searchPlaceholder: String
+    var localizationBundle = Bundle.main
+    var isFieldAccessory = false
     let originalSelectedIndex: Int
     let actionTitle: String?
     var selectedIndex: Int {
@@ -817,6 +831,18 @@ final class SettingsChoiceOverlayModel {
     }
 
     var placement: SettingsChoiceMenuPlacement {
+        if isFieldAccessory && searchable && filteredOptions.count < options.count {
+            let height = SettingsChoiceMenuPlacement.contentHeight(
+                optionCount: filteredOptions.count, searchable: true, menuRows: menuRows)
+            var rect = basePlacement.menuRect
+            if height < rect.height {
+                if basePlacement.expandsUpward { rect.origin.y += rect.height - height }
+                rect.size.height = height
+                return SettingsChoiceMenuPlacement(menuRect: rect, alignment: basePlacement.alignment,
+                    expandsUpward: basePlacement.expandsUpward, isScrollable: false,
+                    collapsedTriggerWidth: cachedCollapsedTriggerWidth)
+            }
+        }
         if cachedCollapsedTriggerWidth == basePlacement.collapsedTriggerWidth {
             return basePlacement
         }
@@ -976,6 +1002,7 @@ struct SettingsChoiceSearchHeader: View {
     let placeholder: String
     var accessibilityLabel: String? = nil
     var identifier = "settings-choice-search"
+    var localizationBundle = Bundle.main
     let canFocus: () -> Bool
     @FocusState private var searchFocused: Bool
 
@@ -983,7 +1010,7 @@ struct SettingsChoiceSearchHeader: View {
         VStack(spacing: 0) {
             SettingsSearchField(query: $query, focus: $searchFocused, placeholder: placeholder,
                                 identifier: identifier, accessibilityLabel: accessibilityLabel,
-                                surface: .menu(horizontalInset: 16))
+                                surface: .menu(horizontalInset: 16), localizationBundle: localizationBundle)
             SettingsChoiceMenuDivider()
                 .padding(.horizontal, SettingsChoiceLayout.dividerInset)
         }
@@ -1014,7 +1041,8 @@ struct SettingsChoiceMenuContent: View {
         let placement = model.placement
         if model.searchable {
             VStack(spacing: 0) {
-                SettingsChoiceSearchHeader(query: $model.searchQuery, placeholder: model.searchPlaceholder) {
+                SettingsChoiceSearchHeader(query: $model.searchQuery, placeholder: model.searchPlaceholder,
+                                           localizationBundle: model.localizationBundle) {
                     model.isExpanded && !model.isClosing
                 }
                 searchableListContent
@@ -1050,7 +1078,7 @@ struct SettingsChoiceMenuContent: View {
     @ViewBuilder
     private var searchableListContent: some View {
         if model.filteredOptions.isEmpty {
-            Text(NSLocalizedString("无匹配结果", comment: ""))
+            Text(L10n.text("无匹配结果", bundle: model.localizationBundle))
                 .font(.system(size: 13))
                 .foregroundStyle(ThemeColor.kTextSubtlest)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1170,6 +1198,8 @@ final class SettingsChoicePresenter {
         menuRows: MenuRowMetrics = .settings,
         preferUpward: Bool = false,
         searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
+        localizationBundle: Bundle = .main,
+        isFieldAccessory: Bool = false,
         onSelect: @escaping (Int) -> Void,
         onOpenChanged: @escaping (Bool) -> Void
     ) -> UUID? {
@@ -1210,6 +1240,8 @@ final class SettingsChoicePresenter {
             let minimum = SettingsChoiceMenuPlacement.contentHeight(optionCount: 1, searchable: searchable, menuRows: menuRows)
             guard model.placement.menuRect.height >= minimum else { return nil }
         }
+        model.localizationBundle = localizationBundle
+        model.isFieldAccessory = isFieldAccessory
         model.floating = form != nil && presentation == .anchoredSelect
         model.previewScheme = previewScheme
         model.glassOverride = glassOverride
@@ -1236,7 +1268,7 @@ final class SettingsChoicePresenter {
             },
             onMoveHighlight: { model.moveHighlight(delta: $0) },
             onConfirm: { [weak self] isSpace in
-                if isSpace && model.actionTitle != nil { return false }
+                if isSpace && (model.actionTitle != nil || model.isFieldAccessory) { return false }
                 if let targetID = model.activeSelectionID {
                     self?.choose(index: targetID, sessionID: sessionID, keyboard: true, apply: onSelect)
                 } else {
