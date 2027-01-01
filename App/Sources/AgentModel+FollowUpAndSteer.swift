@@ -216,6 +216,7 @@ extension AgentModel {
                     cancelled = true
                 }
                 if cancelled {
+                    lane.replyStream.flushDraft()
                     lane.replyStream.reset()
                     await previousStream?.value
                     self.restart(item, original: lane.request)
@@ -226,6 +227,7 @@ extension AgentModel {
             let accepted = await agent.steer(taskID: activeTaskID, request: steerRequest)
             if accepted, self.activeLanes[activeTaskID] === lane, !lane.isStopped {
                 do {
+                    lane.replyStream.flushDraft()
                     let message = try self.store.append(
                         conversationID: activeCID,
                         role: "user",

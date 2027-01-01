@@ -55,6 +55,7 @@ final class AgentWindow: NSWindow {
         if let id = model?.attachmentHover.id { model?.attachmentHover.update(id, inside: false) }
         ContentPreviewWindow.quick.dismiss(from: self)
         resetToolbarPointerState()
+        model?.setReplyPresentationVisible(false)
         super.orderOut(sender)
     }
 
@@ -109,12 +110,12 @@ final class AgentWindow: NSWindow {
 }
 
 @MainActor
-final class AgentWindowController {
+final class AgentWindowController: NSObject {
     static let defaultIdleTeardownDelay: Duration = .seconds(60)
 
     private(set) var window: AgentWindow?
     private var lastFrame: NSRect?
-    private var closeObserver: NSObjectProtocol?
+    private var pendingTeardown: UUID?
     private var idleTeardownTask: Task<Void, Never>?
     private let idleTeardownDelay: Duration
     private let presentation: WindowPresentation
@@ -128,6 +129,8 @@ final class AgentWindowController {
         self.model = model
         self.presentation = presentation
         self.idleTeardownDelay = idleTeardownDelay
+        super.init()
+        model.setReplyPresentationVisible(false)
     }
 
     static func makeWindow(model: any AgentWindowState) -> AgentWindow {
@@ -175,37 +178,46 @@ final class AgentWindowController {
         } else {
             w.center()
         }
-        installCloseObserver(for: w)
+        observeVisibility(of: w)
         window = w
         return w
     }
 
-    private func installCloseObserver(for window: AgentWindow) {
-        clearCloseObserver()
-        closeObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: window,
-            queue: .main
-        ) { [weak self, weak window] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if let window { self.lastFrame = window.frame }
-                self.model.voice.cancelIfInWindow()
-                self.scheduleIdleTeardown()
-            }
+    private func observeVisibility(of window: AgentWindow) {
+        let center = NotificationCenter.default
+        for name in [NSWindow.willCloseNotification, NSWindow.willMiniaturizeNotification,
+                     NSWindow.didDeminiaturizeNotification, NSWindow.didBecomeKeyNotification] {
+            center.addObserver(self, selector: #selector(visibilityChanged), name: name, object: window)
+        }
+        for name in [NSApplication.didHideNotification, NSApplication.didUnhideNotification] {
+            center.addObserver(self, selector: #selector(visibilityChanged), name: name, object: NSApp)
         }
     }
 
-    private func clearCloseObserver() {
-        if let closeObserver {
-            NotificationCenter.default.removeObserver(closeObserver)
-            self.closeObserver = nil
+    @objc private func visibilityChanged(_ notification: Notification) {
+        guard let window else { return }
+        switch notification.name {
+        case NSWindow.willCloseNotification:
+            lastFrame = window.frame
+            model.setReplyPresentationVisible(false)
+            model.voice.cancelIfInWindow()
+            scheduleIdleTeardown()
+        case NSWindow.willMiniaturizeNotification, NSApplication.didHideNotification:
+            model.setReplyPresentationVisible(false)
+        default:
+            if window.isVisible && !window.isMiniaturized && !NSApp.isHidden { windowDidPresent() }
         }
+    }
+
+    func windowDidPresent() {
+        cancelIdleTeardown()
+        model.setReplyPresentationVisible(true)
     }
 
     private func cancelIdleTeardown() {
         idleTeardownTask?.cancel()
         idleTeardownTask = nil
+        pendingTeardown = nil
     }
 
     private func scheduleIdleTeardown() {
@@ -213,27 +225,48 @@ final class AgentWindowController {
         let delay = idleTeardownDelay
         idleTeardownTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: delay) } catch { return }
+            guard !Task.isCancelled else { return }
             self?.releaseIfIdle()
         }
+    }
+
+    private var isTeardownProtected: Bool {
+        model.isRunning || !model.draft.isEmpty || !model.pendingTextInsertions.isEmpty
     }
 
     /// Releases the hidden AI window and its rendering caches so SwiftUI/MarkdownUI trees
     /// and decoded media bitmaps do not stay resident while the chat window is closed.
     func releaseIfIdle() {
+        // A memory pressure event can arrive while an earlier check is already armed.
+        guard pendingTeardown == nil || !isTeardownProtected else { return }
         cancelIdleTeardown()
-        // The editor owns the live text and selection. Keep it mounted while an
-        // unsent draft or delayed insertion is waiting (e.g. screenshot OCR).
-        guard !model.isRunning,
-              model.draft.isEmpty,
-              model.pendingTextInsertions.isEmpty,
-              window?.isVisible != true,
-              window?.isMiniaturized != true else { return }
+        let token = UUID()
+        pendingTeardown = token
+        releaseWhenIdle(token)
+    }
+
+    private func releaseWhenIdle(_ token: UUID) {
+        guard pendingTeardown == token else { return }
+        guard window?.isVisible != true, window?.isMiniaturized != true else {
+            cancelIdleTeardown()
+            return
+        }
+        // Register only while blocked. A successful purge must leave no observer behind.
+        if isTeardownProtected {
+            // Observation fires before the mutation. Recheck after queued follow-ups
+            // and delayed composer insertions have settled on the main actor.
+            _ = withObservationTracking { isTeardownProtected } onChange: { [weak self] in
+                Task { @MainActor [weak self] in self?.releaseWhenIdle(token) }
+            }
+            return
+        }
+        pendingTeardown = nil
         model.cancelIdleLinkPrefetch()
         if let existing = window {
             lastFrame = existing.frame
             existing.contentView = nil
         }
-        clearCloseObserver()
+        NotificationCenter.default.removeObserver(self)
         window = nil
         ChatMarkdownCaches.purge()
         ChatLinkCard.purgeImageCache()
@@ -343,5 +376,6 @@ final class AgentWindowController {
     private func bringToFront() {
         guard let window else { return }
         presentation.show(window, level: window.level)
+        if window.isVisible && !window.isMiniaturized && !NSApp.isHidden { windowDidPresent() }
     }
 }

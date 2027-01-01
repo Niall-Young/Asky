@@ -65,39 +65,44 @@ enum AgentWorkflowActions {
                 return
             }
 
-            let copied = MessageClipboard.copy(brief)
-            let detectedTool = await detectLocalCodingAssistant()
-            let terminalApp = app?.settings.terminalApplicationID
-                .flatMap(LauncherTerminalApplication.init(rawValue:)) ?? .system
+            await deliverCodingBrief(brief, workspace: workspaceURL, in: model,
+                copy: MessageClipboard.copy, detect: detectLocalCodingAssistant,
+                terminal: {
+                    app?.settings.terminalApplicationID.flatMap(LauncherTerminalApplication.init(rawValue:)) ?? .system
+                },
+                launch: ToolService.openLauncherTerminal, openDirectory: openDirectoryInTerminal)
+        }
+    }
 
-            let handoffFile = FileManager.default.temporaryDirectory
-                .appendingPathComponent("asky-handoff-\(UUID().uuidString.prefix(8)).md")
-            try? await writeUTF8Atomically(brief, to: handoffFile)
-
-            if let tool = detectedTool {
-                do {
-                    try await ToolService.openLauncherTerminal(
-                        command: tool.name,
-                        workingDirectory: workspaceURL,
-                        application: terminalApp
-                    )
-                    model.showToast(
-                        String(format: NSLocalizedString("简报已复制并在 %@ 打开工作目录", comment: ""), tool.displayName),
-                        kind: .success
-                    )
-                    return
-                } catch {
-                    // Fall back to opening the workspace folder in the terminal app without AppleScript automation.
-                }
+    static func deliverCodingBrief(
+        _ brief: String, workspace: URL, in model: AgentModel,
+        copy: (String) -> Bool, detect: @MainActor () async -> CodingAssistantCLI?,
+        terminal: () -> LauncherTerminalApplication,
+        launch: @MainActor (String, URL, LauncherTerminalApplication) async throws -> Void,
+        openDirectory: (URL, LauncherTerminalApplication) -> Bool
+    ) async {
+        let copied = copy(brief)
+        let tool = await detect()
+        let terminalApp = terminal()
+        if let tool {
+            do {
+                try await launch(tool.name, workspace, terminalApp)
+                model.showToast(
+                    String(format: NSLocalizedString("简报已复制并在 %@ 打开工作目录", comment: ""), tool.displayName),
+                    kind: .success
+                )
+                return
+            } catch {
+                // Fall back to opening the workspace folder without AppleScript automation.
             }
+        }
 
-            if openDirectoryInTerminal(workspaceURL, application: terminalApp) {
-                model.showToast(NSLocalizedString("简报已复制并在终端打开工作目录", comment: ""), kind: .success)
-            } else if copied {
-                model.showToast(NSLocalizedString("简报已复制到剪贴板", comment: ""), kind: .success)
-            } else {
-                model.showToast(NSLocalizedString("移交失败", comment: ""), kind: .error)
-            }
+        if openDirectory(workspace, terminalApp) {
+            model.showToast(NSLocalizedString("简报已复制并在终端打开工作目录", comment: ""), kind: .success)
+        } else if copied {
+            model.showToast(NSLocalizedString("简报已复制到剪贴板", comment: ""), kind: .success)
+        } else {
+            model.showToast(NSLocalizedString("移交失败", comment: ""), kind: .error)
         }
     }
 
@@ -427,7 +432,7 @@ enum AgentWorkflowActions {
 
     // MARK: - Coding Assistant Detection & Terminal Launch
 
-    private struct CodingAssistantCLI: Sendable {
+    struct CodingAssistantCLI: Sendable {
         let name: String
         let displayName: String
         let executable: URL

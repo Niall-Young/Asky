@@ -40,6 +40,21 @@ final class ActiveTaskLane {
         startedAt = now
         lastBackendActivityAt = now
         ledger.beginTask(taskID, conversationID: conversationID)
+        replyStream.setPresentationVisible(model.replyPresentationVisible)
+    }
+
+    #if DEBUG
+    @ObservationIgnored private(set) var previewCount = 0
+    #endif
+
+    func requestDraft() {
+        replyStream.requestDraft(responseID: taskID) { [weak self] in
+            guard let self else { return [] }
+            #if DEBUG
+            previewCount += 1
+            #endif
+            return ledger.applyStreamingSnapshot(taskID: taskID, fullText: streaming).map(\.text)
+        }
     }
 }
 
@@ -75,6 +90,13 @@ extension AgentModel {
             streams[id] = lane.replyStream
         }
         return streams
+    }
+
+    func setReplyPresentationVisible(_ visible: Bool) {
+        guard replyPresentationVisible != visible else { return }
+        replyPresentationVisible = visible
+        if !visible { resetFinishingStreams() }
+        for lane in activeLanes.values { lane.replyStream.setPresentationVisible(visible) }
     }
 
     func resetFinishingStreams() {
@@ -214,6 +236,7 @@ extension AgentModel {
 
     func stop(taskID: String? = nil) {
         guard let id = taskID ?? runningLaneIDs.last, let lane = activeLanes[id], !lane.isStopped else { return }
+        lane.replyStream.flushDraft()
         lane.isStopped = true
         lane.state = .cancelled
         _ = lane.ledger.stop(taskID: id, currentComposerDraft: draft)

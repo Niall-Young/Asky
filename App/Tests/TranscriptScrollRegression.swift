@@ -18,6 +18,7 @@ enum TranscriptScrollRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated)
         let model = AgentModel(app: app)
         let store = ConversationStore(app.store)
         let id = try store.create(title: "Transcript")
@@ -195,6 +196,7 @@ enum TranscriptScrollRegression {
         precondition(selected.window === window && selected.string == original && selected.localSelectedContent == "Reading")
         precondition(abs(before - after) <= 0.5, "Prepend moved selection from \(before) to \(after)")
         precondition(!window.isVisible && !NSApp.isActive)
+        precondition(Keychain.systemOperationCount == 0)
         print("Transcript scroll passed (\(appearance.rawValue))")
     }
 }

@@ -25,7 +25,10 @@ final class ReplyBubbleStream {
 
     @ObservationIgnored var onSettled: (@MainActor () -> Void)?
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var pendingDraft: (source: String, responseID: String)?
+    @ObservationIgnored private var pendingDraft: (responseID: String, parts: @MainActor () -> [String])?
+    @ObservationIgnored private var presentationVisible = true
+    @ObservationIgnored var sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    @ObservationIgnored var makeID: () -> String = { UUID().uuidString }
     @ObservationIgnored private var entries: [Entry] = []
     @ObservationIgnored private var finished = false
 
@@ -65,24 +68,59 @@ final class ReplyBubbleStream {
         }
     }
 
-    func receive(_ source: String, responseID: String) {
-        // Coalesce provider callbacks while preserving any committed narration ahead of the draft.
-        pendingDraft = (source, responseID)
-        if task == nil {
+    /// Read the latest raw buffer only on demand. Retaining a String snapshot here would
+    /// also force the next provider append to copy the entire buffer.
+    func requestDraft(responseID: String, parts: @escaping @MainActor () -> [String]) {
+        pendingDraft = (responseID, parts)
+        if presentationVisible && task == nil {
             schedule(after: visible.isEmpty && entries.isEmpty ? Self.initialDraftDelayMS : Self.textIntervalMS)
+        }
+    }
+
+    func receive(_ source: String, responseID: String) {
+        requestDraft(responseID: responseID) { Self.previewParts(source) }
+    }
+
+    /// Reconcile without advancing the typewriter, including immediately before a terminal
+    /// ledger transition (after that transition the ledger rejects further snapshots).
+    func flushDraft() {
+        guard let draft = pendingDraft else { return }
+        pendingDraft = nil
+        applyDraft(parts: draft.parts(), responseID: draft.responseID)
+    }
+
+    func setPresentationVisible(_ visible: Bool) {
+        guard presentationVisible != visible else { return }
+        presentationVisible = visible
+        task?.cancel()
+        task = nil
+        if finished {
+            reset()
+            return
+        }
+        flushDraft()
+        // Saved narrations are already in the transcript. Keep live draft identities and
+        // resume at the latest safe Markdown prefix without replaying hidden frames.
+        entries.removeAll { !$0.isDraft }
+        if visible {
+            for index in entries.indices { entries[index].revealed = entries[index].plan.count }
+            syncPublishedState()
+        } else {
+            self.visible = []
+            hiddenItemIDs = []
         }
     }
 
     func bubbleID(at index: Int) -> String {
         let assistantEntries = entries.filter { $0.isDraft || $0.item.kind == .assistant }
-        return assistantEntries.indices.contains(index) ? assistantEntries[index].item.id : UUID().uuidString
+        return assistantEntries.indices.contains(index) ? assistantEntries[index].item.id : makeID()
     }
 
     func narrationBubbleID() -> String {
         if let activeDraft = entries.first(where: { $0.isDraft && $0.revealed > 0 }) {
             return activeDraft.item.id
         }
-        return UUID().uuidString
+        return makeID()
     }
 
     /// Commits a pre-tool narration bubble so it reveals smoothly in-place instead of popping
@@ -92,7 +130,7 @@ final class ReplyBubbleStream {
             discardDraft()
             return
         }
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if !presentationVisible || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             discardDraft()
             return
         }
@@ -123,7 +161,7 @@ final class ReplyBubbleStream {
     func finish(_ bubbles: [ChatItem]) {
         pendingDraft = nil
         // Form JSON is never a displayable prefix. Publish the complete interactive card.
-        if bubbles.contains(where: { ChatReplyContent.resolve($0.text).form != nil }) {
+        if !presentationVisible || bubbles.contains(where: { ChatReplyContent.resolve($0.text).form != nil }) {
             reset()
             return
         }
@@ -159,8 +197,8 @@ final class ReplyBubbleStream {
     }
 
     private func schedule(after milliseconds: Int) {
-        task = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(milliseconds)) } catch { return }
+        task = Task { [weak self, sleep] in
+            do { try await sleep(.milliseconds(milliseconds)) } catch { return }
             guard !Task.isCancelled else { return }
             self?.advance()
         }
@@ -174,11 +212,10 @@ final class ReplyBubbleStream {
         return revealedText.count
     }
 
-    private func applyDraft(source: String, responseID: String) {
+    private func applyDraft(parts: [String], responseID: String) {
         let committed = entries.filter { !$0.isDraft }
         let existingDrafts = entries.filter(\.isDraft)
         var priorDraftRevealed = existingDrafts.reduce(0) { $0 + $1.revealed }
-        let parts = Self.previewParts(source)
         var newDrafts: [Entry] = []
         newDrafts.reserveCapacity(parts.count)
         for (index, text) in parts.enumerated() {
@@ -186,7 +223,7 @@ final class ReplyBubbleStream {
             let previous = existingDrafts.indices.contains(index) ? existingDrafts[index] : nil
             let plan = ReplyStreamMarkdown(text, streaming: !finished && isLast, continuing: previous?.plan)
             guard plan.count > 0 else { continue }
-            let id = previous?.item.id ?? UUID().uuidString
+            let id = previous?.item.id ?? makeID()
             var item = ChatItem(id: id, kind: .assistant, text: text, responseID: responseID)
             if plan.count < text.count { item.text = String(text.prefix(plan.count)) }
             let carried = min(priorDraftRevealed, plan.count)
@@ -212,11 +249,9 @@ final class ReplyBubbleStream {
     }
 
     private func advance() {
+        guard presentationVisible else { return }
         task = nil
-        if let draft = pendingDraft {
-            pendingDraft = nil
-            applyDraft(source: draft.source, responseID: draft.responseID)
-        }
+        flushDraft()
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             if finished {
                 reset()

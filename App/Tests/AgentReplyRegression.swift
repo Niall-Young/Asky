@@ -7262,6 +7262,12 @@ enum AgentReplyRegression {
     static func main() async throws {
         let application = NSApplication.shared
         let offscreen = CommandLine.arguments.contains("--offscreen")
+        defer {
+            if offscreen {
+                precondition(!application.isActive && !application.windows.contains(where: \.isVisible))
+                precondition(Keychain.systemOperationCount == 0)
+            }
+        }
         if offscreen && CommandLine.arguments.contains("--text-selection") {
             application.setActivationPolicy(.prohibited)
             let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

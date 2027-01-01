@@ -12,6 +12,7 @@ enum CalendarStreamRegression {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        precondition(app.keychain.isIsolated)
         let model = AgentModel(app: app)
         let store = ConversationStore(app.store)
         let cid = try store.create(title: "Calendar")
@@ -104,6 +105,7 @@ enum CalendarStreamRegression {
         }
         await app.shutdown()
         precondition(!application.isActive && !application.windows.contains(where: \.isVisible))
+        precondition(Keychain.systemOperationCount == 0)
         print("Calendar streaming, cancellation, late readback, history and light/dark status bubbles passed")
     }
 }
