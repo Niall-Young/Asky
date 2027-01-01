@@ -115,8 +115,8 @@ struct WindowRoomEditor: View {
             SettingsScrollView {
                 VStack(alignment: .leading, spacing: DSSpacing.sm) {
                     HStack(spacing: DSSpacing.sm) {
-                        DSAnchoredMenu(title: L10n.text("图标"), symbols: WindowRoomIconCatalog.curatedSymbols,
-                                       selection: $form.room.iconSymbol, variant: variant)
+                        DSIconPicker(title: L10n.text("图标"), symbols: WindowRoomIconCatalog.curatedSymbols,
+                                     selection: $form.room.iconSymbol, variant: variant)
                         DSInput(text: $form.room.name, placeholder: L10n.text("场景名称"), variant: variant)
                     }
                     HStack {

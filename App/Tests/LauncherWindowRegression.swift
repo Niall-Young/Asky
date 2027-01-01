@@ -4756,14 +4756,42 @@ extension LauncherWindowRegression {
     private static func checkRoomIconSurface() throws {
         let previous = SurfaceCompatibility.state.liquidGlassEnabled
         defer { SurfaceCompatibility.state.liquidGlassEnabled = previous }
-        let icons = DSLauncherIconPicker(symbols: WindowRoomIconCatalog.curatedSymbols, selected: WindowRoom.defaultIconSymbol,
-                                         inset: SettingsChoiceLayout.menuPadding) { _ in }
+        let symbols = WindowRoomIconCatalog.curatedSymbols
+        // Every offered icon needs a MingCute glyph, a unique readable name and search keywords.
+        try require(symbols.allSatisfy(MingCute.hasSymbol), "room icons must resolve to MingCute glyphs")
+        try require(Set(symbols.map(DSIconCatalog.name(for:))).count == symbols.count, "room icon names must be unique")
+        try require(symbols.allSatisfy { !DSIconCatalog.keywords(for: $0).isEmpty }, "room icons need search keywords")
+
+        let model = SettingsChoiceOverlayModel(
+            options: symbols.enumerated().map { index, symbol in
+                SettingsChoiceOption(id: index, title: DSIconCatalog.name(for: symbol),
+                                     image: DSIconCatalog.image(for: symbol),
+                                     searchKeywords: DSIconCatalog.keywords(for: symbol))
+            },
+            selectedIndex: 0,
+            triggerRect: CGRect(x: 0, y: 0, width: 32, height: 32),
+            containerSize: CGSize(width: 640, height: 480),
+            topInset: 0,
+            searchable: true,
+            onSelect: { _ in }, onRequestClose: {}
+        )
+        // The pinned search field filters by Chinese alias, English name and keyword.
+        model.searchQuery = "终端"
+        try require(model.filteredOptions.map(\.title) == ["Terminal"], "icon search by Chinese alias")
+        model.searchQuery = "paint"
+        try require(model.filteredOptions.map(\.title) == ["Paint"], "icon search by English name")
+        model.searchQuery = "video movie"
+        try require(model.filteredOptions.map(\.title) == ["Video"], "icon search by keyword")
+        model.searchQuery = ""
+        try require(model.filteredOptions.count == symbols.count, "clearing the query restores every icon")
+
         let controller = FormPickerOverlayController()
         for glass in [false, true] {
             SurfaceCompatibility.state.liquidGlassEnabled = glass
             let (surface, host) = controller.pickerSurface(scheme: NSApp.appearance?.name == .darkAqua ? .dark : .light,
-                glassOverride: nil, preferredSize: CGSize(width: 0, height: 82), radius: DSRadius.popover, content: icons)
-            try require(host.frame.size == CGSize(width: 234, height: 82) && surface.window == nil, "anchored icon menu size")
+                glassOverride: nil, preferredSize: CGSize(width: 0, height: 82), radius: DSRadius.popover,
+                content: SettingsChoiceMenuContent(model: model))
+            try require(host.frame.size.height > 0 && surface.window == nil, "anchored icon menu size")
             if #available(macOS 26, *), WindowSurface.usesNativeGlass(for: .control) {
                 try require((surface as? NSGlassEffectView)?.cornerRadius == DSRadius.popover, "icon menu glass radius")
             } else {

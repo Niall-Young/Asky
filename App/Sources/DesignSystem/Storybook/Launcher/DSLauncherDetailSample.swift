@@ -76,7 +76,7 @@ struct DSLauncherDetailSample: View {
         HStack(spacing: DSSpacing.lg) {
             PluginList(selection: $samples.tile, query: "", submit: {}, rows: tiles, columns: 4) { _ in EmptyView() }
                 .frame(height: 2 * DSLauncherSizing.gridRow + DSSpacing.lg + LauncherLayout.actionBarHeight)
-            DSLauncherIconPicker(symbols: QuicklinkIconCatalog.symbols, selected: samples.symbol) { samples.symbol = $0 }
+            DSIconPicker(title: "Icon", symbols: QuicklinkIconCatalog.symbols, selection: $samples.symbol)
         }
     }
 }

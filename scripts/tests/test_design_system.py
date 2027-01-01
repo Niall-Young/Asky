@@ -296,7 +296,7 @@ class DesignSystemTokenTests(unittest.TestCase):
         # Fixtures may provide data and closures, but never recreate the visual controls.
         for view in ("DSLauncherShell", "DSLauncherCommandBar", "LauncherSearchField", "ResultRow",
                      "MenuItemResultRow", "DSLauncherFooter", "DSLauncherActionPanel", "DSLauncherListDetail",
-                     "ContactPreview", "PluginList", "DSLauncherIconPicker", "DSLauncherAnswerPair",
+                     "ContactPreview", "PluginList", "DSIconPicker", "DSLauncherAnswerPair",
                      "LauncherFormLayout", "PluginFields", "SearchEmptyState", "DSLauncherPermissionRow",
                      "ClipboardStatusToast"):
             with self.subTest(view=view):

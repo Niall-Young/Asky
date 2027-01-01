@@ -72,6 +72,11 @@ final class QuicklinkForm {
                   applicationPath: applicationPath, iconSymbol: iconSymbol, tag: tag)
     }
 
+    /// `link` is the catalog default, so it stays stored as "no custom icon".
+    func selectIcon(_ symbol: String) {
+        iconSymbol = symbol == "link" ? nil : symbol
+    }
+
     func pasteClipboard(_ text: String) {
         insert(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
@@ -114,49 +119,15 @@ final class QuicklinkForm {
 
 private struct QuicklinkIconPicker: View {
     let form: QuicklinkForm
-    @Environment(\.formPickerOverlay) private var overlay
-    @State private var anchor = ChatBubbleAnchorBox()
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dsGlassOverride) private var glassOverride
-
-    private var symbol: String { QuicklinkIconCatalog.resolve(form.iconSymbol) }
 
     var body: some View {
-        Button {
-            guard let overlay, let view = anchor.view else { return }
-            overlay.togglePicker(id: "quicklink-icon", anchor: view, scheme: scheme, glassOverride: glassOverride,
-                                 preferredSize: CGSize(width: 246, height: 170),
-                                 content: QuicklinkIconGrid(form: form) { [weak overlay] in overlay?.dismiss() })
-        } label: {
-            LauncherEditorAccessoryLabel {
-                HStack(spacing: 8) {
-                    Image(mingCute: symbol, size: 16)
-                    Image(mingCute: "chevron.down", size: 12)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                        .rotationEffect(.degrees(overlay?.isOpen("quicklink-icon") == true ? 180 : 0))
-                }
-            }
+        LauncherEditorAccessoryLabel {
+            DSIconPicker(title: L10n.text("图标"), symbols: QuicklinkIconCatalog.symbols,
+                         selection: Binding(get: { QuicklinkIconCatalog.resolve(form.iconSymbol) },
+                                            set: { form.selectIcon($0) }),
+                         style: .plain)
         }
-        .buttonStyle(.pressScale)
-        .background(ChatBubbleAnchorReader(box: anchor).allowsHitTesting(false))
         .accessibilityIdentifier("quicklink-icon-picker")
-        .help(L10n.text("图标"))
-        .accessibilityLabel(L10n.text("图标"))
-    }
-}
-
-struct QuicklinkIconGrid: View {
-    let form: QuicklinkForm
-    let dismiss: () -> Void
-
-    func select(_ choice: String) {
-        form.iconSymbol = choice == "link" ? nil : choice
-        dismiss()
-    }
-
-    var body: some View {
-        let symbol = QuicklinkIconCatalog.resolve(form.iconSymbol)
-        DSLauncherIconPicker(symbols: QuicklinkIconCatalog.symbols, selected: symbol, select: select)
     }
 }
 
