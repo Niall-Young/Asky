@@ -1942,7 +1942,6 @@
 "iconPicker.workspace" = "Workspace";
 "iconPicker.split" = "Split view";
 "iconPicker.idea" = "Idea";
-"索引保护" = "Index Protection";
 "索引网络盘与外置磁盘" = "Index Network & Removable Drives";
 "包括搜索范围内挂载的网络共享卷、外置磁盘和虚拟文件系统" = "Include network shares, external drives and virtual file systems mounted within search scopes.";
 "保留已推出卷的索引文件" = "Keep Files from Removed Volumes";

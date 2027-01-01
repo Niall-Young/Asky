@@ -23,22 +23,6 @@ struct SearchExtensionSettingsView: View {
                 FeaturePermissionCell(permission: .fullDiskAccess, toast: app.settingsToast)
                     .help(L10n.text("授权完全磁盘访问以索引桌面、文稿与下载"))
             }
-            DSFormCardBlock(heading: L10n.text("本地索引")) {
-                FileIndexStatusRow(status: app.fileIndexStatus, rebuild: {
-                    app.rebuildFileIndex()
-                    requestedRebuild = app.fileIndexStatus.isIndexing
-                }, cancel: {
-                    requestedRebuild = false
-                    app.onCancelFileIndex?()
-                })
-                .settingsHighlightTarget("search-rebuild-index", router: app.settingsRouter)
-                .onChange(of: app.fileIndexStatus) { _, status in
-                    guard !status.isIndexing else { return }
-                    guard requestedRebuild || status == .failed(message: "磁盘空间不足，索引已停止") else { return }
-                    requestedRebuild = false
-                    if case .failed(let message) = status { app.settingsToast.showError(L10n.text(message)) }
-                }
-            }
             DSFormCardBlock(heading: NSLocalizedString("搜索范围", comment: "")) {
                 FeatureSwitchRow(title: NSLocalizedString("遵循 .gitignore 与 .ignore", comment: ""), isOn: $app.settings.respectsGitignore)
                     .settingsHighlightTarget("search-respect-gitignore", router: app.settingsRouter)
@@ -65,7 +49,21 @@ struct SearchExtensionSettingsView: View {
                     ]).fixedSize()
                 }
             }
-            DSFormCardBlock(heading: L10n.text("索引保护")) {
+            DSFormCardBlock(heading: L10n.text("本地索引")) {
+                FileIndexStatusRow(status: app.fileIndexStatus, rebuild: {
+                    app.rebuildFileIndex()
+                    requestedRebuild = app.fileIndexStatus.isIndexing
+                }, cancel: {
+                    requestedRebuild = false
+                    app.onCancelFileIndex?()
+                })
+                .settingsHighlightTarget("search-rebuild-index", router: app.settingsRouter)
+                .onChange(of: app.fileIndexStatus) { _, status in
+                    guard !status.isIndexing else { return }
+                    guard requestedRebuild || status == .failed(message: "磁盘空间不足，索引已停止") else { return }
+                    requestedRebuild = false
+                    if case .failed(let message) = status { app.settingsToast.showError(L10n.text(message)) }
+                }
                 protectionSwitch(L10n.text("索引网络盘与外置磁盘"), L10n.text("包括搜索范围内挂载的网络共享卷、外置磁盘和虚拟文件系统"),
                                  "search-volumes", $app.settings.indexProtection.indexNetworkAndRemovableDrives)
                 protectionSwitch(L10n.text("保留已推出卷的索引文件"), L10n.text("磁盘或网络共享断开后保留已索引的条目"),

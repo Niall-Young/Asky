@@ -1942,7 +1942,6 @@
 "iconPicker.workspace" = "Espace de travail";
 "iconPicker.split" = "Vue partagée";
 "iconPicker.idea" = "Idée";
-"索引保护" = "Protection de l’index";
 "索引网络盘与外置磁盘" = "Indexer les volumes réseau et externes";
 "包括搜索范围内挂载的网络共享卷、外置磁盘和虚拟文件系统" = "Inclut les partages réseau, les disques externes et les systèmes de fichiers virtuels montés dans les dossiers de recherche.";
 "保留已推出卷的索引文件" = "Conserver les fichiers des volumes éjectés";
