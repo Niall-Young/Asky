@@ -469,6 +469,20 @@ struct AlmaHarnessUpgradeTests {
             model: "small-window-model"
         ) == true)
 
+        let endpoint = "https://api.example.test/v1"
+        #expect(NativeContextCompactor.effectivePromptTokenThreshold(baseURL: endpoint, model: "other") ==
+                NativeContextCompactor.promptTokenThreshold)
+        let lookups = OSAllocatedUnfairLock(initialState: 0)
+        let threshold = NativeContextCompactor.effectivePromptTokenThreshold(baseURL: endpoint, model: "small-window-model") { _, _, _ in
+            lookups.withLock { $0 += 1 }
+            return 1
+        }
+        #expect(lookups.withLock { $0 } == 1)
+        #expect(threshold == NativeContextCompactor.minimumAdaptiveTokenThreshold)
+        NativeContextCompactor.resetAdaptiveWatermarks()
+        #expect(NativeContextCompactor.effectivePromptTokenThreshold(baseURL: endpoint, model: "small-window-model") ==
+                NativeContextCompactor.promptTokenThreshold)
+
         let xhsURL = "https://www.xiaohongshu.com/discovery/item/6b17c737000000002503a9ea?xsec_token=ABi9dfPslnpZN3NIE9Gzv5PRVoJ50ef3H4conGKopsvC8=&xsec_source=pc_share"
         let wxURL = "https://mp.weixin.qq.com/s?__biz=MzA1OTAw&mid=265001&idx=1&sn=deadbeef99"
         let oldMessages: [JSONValue] = [

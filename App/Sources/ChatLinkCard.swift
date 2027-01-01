@@ -1,4 +1,5 @@
 import AppKit
+@_spi(Asky) import Contracts
 import ImageIO
 import os
 import SwiftUI
@@ -18,7 +19,6 @@ enum ChatLinkCardCandidate {
     /// ASCII RFC-3986 URL characters so immediately-following CJK prose/punctuation (without a space)
     /// is never swallowed into the URL.
     private static let bareURLRegex = try! NSRegularExpression(pattern: #"https?://[A-Za-z0-9\-._~:/?#@!$&'()*+,;=%]+"#)
-    private static let trailingPunctuation = CharacterSet(charactersIn: ".,;:!?]}»\"'")
     private static let imageExtensions: Set<String> = [
         "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "svg", "ico", "avif", "tif", "tiff"
     ]
@@ -72,7 +72,7 @@ enum ChatLinkCardCandidate {
         working = blanking(linkSyntaxRegex, in: working)
         for match in bareURLRegex.matches(in: working, range: NSRange(location: 0, length: (working as NSString).length)) {
             guard let range = Range(match.range, in: working) else { continue }
-            let raw = trimTrailingPunctuation(String(working[range]))
+            let raw = URLText.trimTrailingPunctuation(String(working[range]))
             guard let url = eligible(raw) else { continue }
             candidates.append((match.range.location, url, false))
         }
@@ -150,29 +150,6 @@ enum ChatLinkCardCandidate {
             break
         }
         return String(rest)
-    }
-
-    /// Strips sentence-ending punctuation and unmatched closing parentheses while keeping balanced
-    /// parentheses such as Wikipedia article URLs intact.
-    private static func trimTrailingPunctuation(_ candidate: String) -> String {
-        var raw = candidate
-        while let last = raw.last {
-            if last == ")" {
-                let opens = raw.filter { $0 == "(" }.count
-                let closes = raw.filter { $0 == ")" }.count
-                if closes > opens {
-                    raw.removeLast()
-                    continue
-                }
-                break
-            }
-            if let scalar = last.unicodeScalars.first, trailingPunctuation.contains(scalar) {
-                raw.removeLast()
-                continue
-            }
-            break
-        }
-        return raw
     }
 
     private static func eligible(_ raw: String) -> URL? {
@@ -626,11 +603,6 @@ struct ChatLinkCard: View {
     @MainActor
     static func cachedCoverImage(for imageURL: URL) -> NSImage? {
         ChatLinkCoverCache.shared.image(for: imageURL)
-    }
-
-    @MainActor
-    static func loadCoverImage(for imageURL: URL) async -> NSImage? {
-        await resolveCover(from: imageURL)
     }
 
     /// Installs a controllable in-flight cover resolution gate (used by scroll-anchor concurrency regressions).

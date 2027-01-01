@@ -27,7 +27,6 @@ struct AppSettings: Codable, Equatable, Sendable {
     var mcpEnabled: Bool?
     var mcpCapabilities: Set<DataSourceID>?
 
-    var isMCPEnabled: Bool { mcpEnabled ?? false }
     var resolvedMCPCapabilities: Set<DataSourceID> { mcpCapabilities ?? Self.defaultSafeMCPCapabilities }
 
     var enabledSources: Set<DataSourceID> = [
@@ -156,12 +155,6 @@ struct AppSettings: Codable, Equatable, Sendable {
             return FileCreateTool.defaultOutputDirectory
         }
         return URL(filePath: (raw as NSString).expandingTildeInPath, directoryHint: .isDirectory).standardizedFileURL
-    }
-
-    var hasCustomGeneratedFilesDirectory: Bool {
-        guard let raw = generatedFilesDirectory?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !raw.isEmpty else { return false }
-        return resolvedGeneratedFilesDirectory.path != FileCreateTool.defaultOutputDirectory.standardizedFileURL.path
     }
 }
 

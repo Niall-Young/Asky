@@ -174,8 +174,6 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     private let hasLeading: Bool
     private let hasInterlude: Bool
     private let slideIndex: Int?
-    private var commandRouter: SettingsRouter?
-    private var lazyRows = false
     /// Set by `SettingsPageScaffold` so content starts below a header it scrolls beneath.
     @Environment(\.settingsScrollTopInset) private var topInset
     @Environment(\.settingsModuleHeader) private var moduleHeader
@@ -190,14 +188,6 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
         self.hasLeading = true
         self.hasInterlude = true
         self.slideIndex = slideIndex
-    }
-
-    /// Long catalogs load by row. Grouped commands keep each card together for focus and sizing.
-    func lazyCommandSections(router: SettingsRouter?, lazyRows: Bool = false) -> Self {
-        var form = self
-        form.commandRouter = router
-        form.lazyRows = lazyRows
-        return form
     }
 
     var body: some View {
@@ -279,13 +269,13 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                 interlude
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            sectionCards(content, router: commandRouter)
+            sectionCards(content)
         }
     }
 
     @available(macOS 15, *)
-    private func sectionCards<Sections: View>(_ sections: Sections, router: SettingsRouter? = nil) -> some View {
-        SettingsSectionStack(content: sections, router: router, lazyRows: lazyRows) { section in
+    private func sectionCards<Sections: View>(_ sections: Sections) -> some View {
+        ForEach(sections: sections) { section in
             VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
                 if !section.header.isEmpty {
                     section.header
@@ -293,19 +283,14 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 let firstRowID = section.content.first?.id
-                let rows = ForEach(subviews: section.content) { row in
-                    VStack(spacing: 0) {
-                        if row.id != firstRowID {
-                            SettingsCardDivider()
+                VStack(spacing: 0) {
+                    ForEach(subviews: section.content) { row in
+                        VStack(spacing: 0) {
+                            if row.id != firstRowID {
+                                SettingsCardDivider()
+                            }
+                            row.settingsCardRow()
                         }
-                        row.settingsCardRow()
-                    }
-                }
-                Group {
-                    if lazyRows {
-                        LazyVStack(spacing: 0) { rows }
-                    } else {
-                        VStack(spacing: 0) { rows }
                     }
                 }
                 .settingsCardSurface()
@@ -316,67 +301,6 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                         .foregroundStyle(SettingsTextStyle.helper)
                 }
             }
-        }
-    }
-}
-
-@available(macOS 15, *)
-private struct SettingsSectionStack<Content: View, Card: View>: View {
-    let content: Content
-    let router: SettingsRouter?
-    let lazyRows: Bool
-    @ViewBuilder var card: (SectionConfiguration) -> Card
-    @Environment(\.settingsScrollProxy) private var proxy
-    @State private var ready = false
-
-    private struct HighlightRequest: Equatable {
-        let nonce: UInt64
-        let rowCount: Int
-    }
-
-    var body: some View {
-        if let router {
-            let highlightNonce = router.highlightNonce
-            let showCommands = ready || router.highlightTargetID != nil
-            Group(sections: content) { sections in
-                // Cached search results can arrive after a jump clears the filter.
-                // Retry the offscreen scroll when the matching rows become available.
-                let rowCount = lazyRows && router.highlightTargetID != nil
-                    ? sections.reduce(0) { $0 + $1.content.count } : 0
-                Group {
-                    if lazyRows {
-                        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
-                            if showCommands { ForEach(sections, content: card) }
-                        }
-                    } else {
-                        LazyVStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
-                            if showCommands { ForEach(sections, content: card) }
-                        }
-                    }
-                }
-                .task(id: HighlightRequest(nonce: highlightNonce, rowCount: rowCount)) {
-                    // Let the sidebar, page header and search field update before mounting editors.
-                    // A search jump needs the list immediately, even on the first layout.
-                    if !ready {
-                        if !showCommands { await Task.yield() }
-                        guard !Task.isCancelled else { return }
-                        ready = true
-                    }
-                    guard let target = router.highlightTargetID else { return }
-                    await Task.yield()
-                    guard !Task.isCancelled, router.highlightTargetID == target else { return }
-                    // An offscreen row cannot run its own scroll task until its lazy parent mounts it.
-                    for section in sections {
-                        if let row = section.content.first(where: { $0.containerValues.settingsHighlightID == target }) {
-                            if lazyRows { proxy?.scrollTo(row.id, anchor: .center) }
-                            else { proxy?.scrollTo(section.id, anchor: .center) }
-                            break
-                        }
-                    }
-                }
-            }
-        } else {
-            ForEach(sections: content, content: card)
         }
     }
 }

@@ -210,31 +210,8 @@ extension LocalAIClient {
         onActivity: (@Sendable () -> Void)?
     ) throws -> NativeCompletion {
         try cli.start(args)
-        try cli.write(Data((prompt.instructions + "\n\n" + prompt.text + "\n").utf8))
-        cli.finishInput()
-        var text = ""
-        while let event = try cli.next() {
-            onActivity?()
-            switch event["type"] {
-            case "error": throw Self.failure(event["error"])
-            case "tool_call":
-                if !tools.isEmpty, let call = decodeBridgeToolCall(event, tools: tools) {
-                    return NativeCompletion(text: text, calls: [call], rawFinishReason: "tool_calls")
-                }
-            case "text":
-                if let part = event["part"]?["text"]?.stringValue { text += part; delta(part) }
-            case "assistant":
-                for block in event["message"]?["content"]?.arrayValue ?? [] {
-                    if let part = block["text"]?.stringValue { text += part; delta(part) }
-                }
-            case "result":
-                guard event["is_error"] != true else { throw Self.failure(event["result"]) }
-                return NativeCompletion(text: event["result"]?.stringValue ?? text, rawFinishReason: "stop")
-            default: continue
-            }
-        }
-        try cli.requireSuccess()
-        throw LocalAIError.disconnected
+        return try readBridgeStream(cli, prompt: prompt, tools: tools, delta: delta, onActivity: onActivity,
+                                    requiresResult: true)
     }
 
     /// OpenCode CLI execution with `asky-mcp` bridge injection when tools are requested,
@@ -291,6 +268,18 @@ extension LocalAIClient {
         onActivity: (@Sendable () -> Void)?
     ) throws -> NativeCompletion {
         try cli.start(args, environment: environment)
+        return try readBridgeStream(cli, prompt: prompt, tools: tools, delta: delta, onActivity: onActivity,
+                                    requiresResult: false)
+    }
+
+    private static func readBridgeStream(
+        _ cli: LocalAIProcess,
+        prompt: LocalAIPrompt,
+        tools: [JSONValue],
+        delta: (String) -> Void,
+        onActivity: (@Sendable () -> Void)?,
+        requiresResult: Bool
+    ) throws -> NativeCompletion {
         try cli.write(Data((prompt.instructions + "\n\n" + prompt.text + "\n").utf8))
         cli.finishInput()
         var text = ""
@@ -315,7 +304,7 @@ extension LocalAIClient {
             }
         }
         try cli.requireSuccess()
-        guard !text.isEmpty else { throw LocalAIError.disconnected }
+        guard !requiresResult, !text.isEmpty else { throw LocalAIError.disconnected }
         return NativeCompletion(text: text, rawFinishReason: "stop")
     }
 

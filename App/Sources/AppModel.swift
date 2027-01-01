@@ -26,7 +26,6 @@ final class AppModel {
     let tools: ToolService
     var traceStore: AgentTraceStore { AgentTraceStore(store) }
     var memoryHealthStore: MemoryMaintenanceHealthStore { MemoryMaintenanceHealthStore(store) }
-    var watermarkStore: ModelContextWatermarkStore { ModelContextWatermarkStore(store) }
     private(set) var memoryMaintenanceHealth: MemoryMaintenanceHealth
     private(set) var isRunningMemoryMaintenance = false
 

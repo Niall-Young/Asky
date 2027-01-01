@@ -39,11 +39,6 @@ extension SettingsPreferences {
 }
 
 extension AppModel {
-    /// Returns a localized problem for a Settings page alias, or `nil` when it can be saved.
-    func settingsPageAliasProblem(_ value: String, excluding tab: SettingsTab) -> String? {
-        commandCoordinator.validateKeyword(value, for: .settingsPage(tab.rawValue))
-    }
-
     @discardableResult
     func setSettingsPageAlias(_ raw: String, for tab: SettingsTab) -> String? {
         if case .failure(let error) = commandCoordinator.saveAlias(raw, for: .settingsPage(tab.rawValue)) {

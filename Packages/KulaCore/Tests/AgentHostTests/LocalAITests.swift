@@ -136,6 +136,51 @@ struct LocalAITests {
         }
     }
 
+    @Test func bridgeStreamRequiresResultOnlyForCursor() async throws {
+        let url = try fixture("""
+        assert 'private-input' in sys.stdin.read()
+        emit({'type':'text','part':{'text':'a'}})
+        emit({'type':'assistant','message':{'content':[{'text':'b'}]}})
+        """)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let cursor = LocalAIClient(.cursor, executable: url)
+        await #expect(throws: LocalAIError.disconnected) {
+            _ = try await cursor.complete(config: config, messages: messages, tools: []) { _ in }
+        }
+        let openCode = LocalAIClient(.opencode, executable: url)
+        let reply = try await openCode.complete(config: config, messages: messages, tools: []) { _ in }
+        #expect(reply.text == "ab" && reply.rawFinishReason == "stop")
+    }
+
+    @Test func bridgeStreamSkipsUnlistedToolsAndStopsAtFirstAllowedCall() async throws {
+        let url = try fixture("""
+        sys.stdin.read()
+        emit({'type':'tool_call','name':'unlisted'})
+        emit({'type':'text','part':{'text':'before'}})
+        emit({'type':'tool_call','name':'lookup','id':'first'})
+        emit({'type':'tool_call','name':'lookup','id':'second'})
+        """)
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer {
+            try? FileManager.default.removeItem(at: home)
+            try? FileManager.default.removeItem(at: url)
+        }
+        for (kind, path, key) in [(LocalAIProvider.cursor, ".cursor/mcp.json", "mcpServers"),
+                                  (.opencode, ".config/opencode/opencode.json", "mcp")] {
+            let file = home.appending(path: path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let settings: JSONValue = .object([key: ["asky": ["command": "asky-mcp"]]])
+            try settings.canonicalData().write(to: file)
+            let client = LocalAIClient(kind, executable: url, homeDirectory: home)
+            let events = OSAllocatedUnfairLock(initialState: 0)
+            let reply = try await client.complete(config: config, messages: messages, tools: tools, delta: { _ in },
+                                                  onActivity: { events.withLock { $0 += 1 } })
+            #expect(events.withLock { $0 } == 3)
+            #expect(reply.text == "before" && reply.calls.count == 1)
+            #expect(reply.calls.first?["id"] == "first")
+        }
+    }
+
     @Test func failureAndStop() async throws {
         let url = try fixture(#"""
         import time

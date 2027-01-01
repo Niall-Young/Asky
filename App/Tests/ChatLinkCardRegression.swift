@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import LocalStore
 import SwiftUI
 import ToolService
 
@@ -57,6 +58,15 @@ struct ChatLinkCardRegression {
         precondition(ChatLinkCardCandidate.firstLink(
             in: "看 (https://en.wikipedia.org/wiki/Swift_(programming_language))",
             skippingCitations: false)?.absoluteString == "https://en.wikipedia.org/wiki/Swift_(programming_language)")
+
+        let full = "https://example.com/item?id=1&v=(a)"
+        for suffix in ["", "))", ".,;:!?", "。；！？", ").，"] {
+            precondition(ChatLinkCardCandidate.firstLink(in: full + suffix, skippingCitations: false)?.absoluteString == full)
+        }
+        let url = "https://example.com/item?id=1"
+        precondition(ChatLinkCardCandidate.firstLink(in: "~~~\n\(url)\n~~~", skippingCitations: false) == nil)
+        precondition(ChatLinkCardCandidate.firstLink(in: "[来源](\(url))", skippingCitations: true) == nil)
+        precondition(ChatLinkCardCandidate.firstLink(in: "[来源](\(url))", skippingCitations: false)?.absoluteString == url)
 
         // Code, inline code, Markdown images and image files never qualify.
         for text in ["```\nhttps://example.com/a\n```",
@@ -165,6 +175,7 @@ struct ChatLinkCardRegression {
         unparseableFallbackRenderTest()
         coverBitmapPurgeAndEvictionStabilityTest()
         layoutStabilizerAndItemExtractionTest()
+        precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
         print("ChatLinkCardRegression passed")
     }
 

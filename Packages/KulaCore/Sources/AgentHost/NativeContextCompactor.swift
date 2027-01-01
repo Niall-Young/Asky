@@ -1,5 +1,5 @@
 import Foundation
-import Contracts
+@_spi(Asky) import Contracts
 import os
 
 /// Persistence hook event emitted whenever a `(baseURL, model)` adaptive context watermark adjusts.
@@ -82,7 +82,7 @@ public enum CompactionFactGuard {
     private static let bareURLRegex = try! NSRegularExpression(
         pattern: #"https?://[A-Za-z0-9\-._~:/?#@!$&'()*+,;=%]+"#
     )
-    private static let trailingPunctuation = CharacterSet(charactersIn: ".,;:!?]}»\"'。，；：！？）】》")
+    private static let trailingPunctuation = URLText.trailingPunctuation.union(CharacterSet(charactersIn: "。，；：！？）】》"))
     private static let identifierKeys: Set<String> = [
         "id", "identifier", "eventidentifier", "calendaridentifier", "reminderid", "noteid",
         "recordid", "messageid", "conversationid", "requestid", "taskid", "callid",
@@ -122,7 +122,7 @@ public enum CompactionFactGuard {
             guard length > 0 else { return }
             for match in bareURLRegex.matches(in: text, range: NSRange(location: 0, length: length)) {
                 guard let range = Range(match.range, in: text) else { continue }
-                addURL(trimTrailingPunctuation(String(text[range])))
+                addURL(URLText.trimTrailingPunctuation(String(text[range]), punctuation: trailingPunctuation))
             }
         }
 
@@ -374,24 +374,6 @@ public enum CompactionFactGuard {
         let range = NSRange(location: 0, length: clause.utf16.count)
         return englishConstraintRegex.firstMatch(in: clause, range: range) != nil
     }
-
-    private static func trimTrailingPunctuation(_ candidate: String) -> String {
-        var raw = candidate
-        while let last = raw.last {
-            if last == ")" {
-                let opens = raw.filter { $0 == "(" }.count
-                let closes = raw.filter { $0 == ")" }.count
-                if closes > opens { raw.removeLast(); continue }
-                break
-            }
-            if let scalar = last.unicodeScalars.first, trailingPunctuation.contains(scalar) {
-                raw.removeLast()
-                continue
-            }
-            break
-        }
-        return raw
-    }
 }
 
 /// Tiered context budget & compaction engine for `NativeRuntime`.
@@ -424,8 +406,6 @@ package enum NativeContextCompactor {
 
     private struct WatermarkState {
         var thresholds: [String: Int] = [:]
-        var persistHook: (@Sendable (ContextWatermarkAdjustment) -> Void)?
-        var lookupHook: (@Sendable (String, String, Int) -> Int)?
     }
     private static let watermarks = OSAllocatedUnfairLock(initialState: WatermarkState())
 
@@ -434,17 +414,6 @@ package enum NativeContextCompactor {
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let normalizedModel = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return "\(normalizedURL)|\(normalizedModel)"
-    }
-
-    /// Configures optional host persistence and lookup closures for adaptive `(baseURL, model)` watermarks.
-    static func configureWatermarkHooks(
-        lookup: (@Sendable (String, String, Int) -> Int)? = nil,
-        onPersist: (@Sendable (ContextWatermarkAdjustment) -> Void)? = nil
-    ) {
-        watermarks.withLock { state in
-            state.lookupHook = lookup
-            state.persistHook = onPersist
-        }
     }
 
     /// Resets in-memory adaptive watermarks (for test isolation).
@@ -465,10 +434,10 @@ package enum NativeContextCompactor {
     ) -> Int {
         let scaled = max(minimumAdaptiveTokenThreshold, Int((Double(max(1, rejectedTokens)) * 0.85).rounded(.down)))
         let key = watermarkKey(baseURL: baseURL, model: model)
-        let (effective, globalPersist) = watermarks.withLock { state -> (Int, (@Sendable (ContextWatermarkAdjustment) -> Void)?) in
+        let effective = watermarks.withLock { state in
             let next = min(state.thresholds[key] ?? promptTokenThreshold, scaled)
             state.thresholds[key] = next
-            return (next, state.persistHook)
+            return next
         }
         let adjustment = ContextWatermarkAdjustment(
             baseURL: baseURL,
@@ -477,7 +446,6 @@ package enum NativeContextCompactor {
             effectiveThreshold: effective
         )
         onPersist?(adjustment)
-        globalPersist?(adjustment)
         return effective
     }
 
@@ -489,9 +457,9 @@ package enum NativeContextCompactor {
     ) -> Int {
         guard let baseURL, let model, !model.isEmpty else { return promptTokenThreshold }
         let key = watermarkKey(baseURL: baseURL, model: model)
-        let (cached, globalLookup) = watermarks.withLock { ($0.thresholds[key], $0.lookupHook) }
+        let cached = watermarks.withLock { $0.thresholds[key] }
         var effective = cached ?? promptTokenThreshold
-        if let lookup = customLookup ?? globalLookup {
+        if let lookup = customLookup {
             effective = min(effective, max(minimumAdaptiveTokenThreshold, lookup(baseURL, model, promptTokenThreshold)))
         }
         return effective

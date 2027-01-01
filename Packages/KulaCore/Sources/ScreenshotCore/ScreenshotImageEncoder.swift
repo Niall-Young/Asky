@@ -129,27 +129,7 @@ public enum ScreenshotImageEncoder {
     public static func trimmingTransparentPadding(_ image: CGImage, alphaThreshold: UInt8 = 24) -> CGImage {
         let width = image.width
         let height = image.height
-        guard width > 2, height > 2 else { return image }
-
-        let alphaInfo = image.alphaInfo
-        let hasAlpha = alphaInfo != .none && alphaInfo != .noneSkipFirst && alphaInfo != .noneSkipLast
-        guard hasAlpha else { return image }
-
-        let bytesPerRow = width * 4
-        var buffer = [UInt8](repeating: 0, count: height * bytesPerRow)
-        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(
-                data: &buffer,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: bytesPerRow,
-                space: colorSpace,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              ) else {
-            return image
-        }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let (buffer, bytesPerRow) = cropBuffer(for: image) else { return image }
 
         var minX = width
         var minY = height
@@ -187,27 +167,7 @@ public enum ScreenshotImageEncoder {
     public static func croppingPaddedShadowCapture(_ image: CGImage) -> CGImage {
         let width = image.width
         let height = image.height
-        guard width > 2, height > 2 else { return image }
-
-        let alphaInfo = image.alphaInfo
-        let hasAlpha = alphaInfo != .none && alphaInfo != .noneSkipFirst && alphaInfo != .noneSkipLast
-        guard hasAlpha else { return image }
-
-        let bytesPerRow = width * 4
-        var buffer = [UInt8](repeating: 0, count: height * bytesPerRow)
-        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(
-                data: &buffer,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: bytesPerRow,
-                space: colorSpace,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-              ) else {
-            return image
-        }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let (buffer, bytesPerRow) = cropBuffer(for: image) else { return image }
 
         var anyMinX = width
         var anyMinY = height
@@ -446,11 +406,23 @@ public enum ScreenshotImageEncoder {
         return result ?? fallback
     }
 
+    private static func cropBuffer(for image: CGImage) -> (bytes: [UInt8], bytesPerRow: Int)? {
+        let width = image.width
+        let height = image.height
+        let alpha = image.alphaInfo
+        guard width > 2, height > 2, alpha != .none, alpha != .noneSkipFirst, alpha != .noneSkipLast,
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let bytes = renderPremultipliedRGBA(image, width: width, height: height, space: space,
+                                                  interpolationQuality: .default) else { return nil }
+        return (bytes, width * 4)
+    }
+
     private static func renderPremultipliedRGBA(
         _ image: CGImage,
         width: Int,
         height: Int,
-        space: CGColorSpace
+        space: CGColorSpace,
+        interpolationQuality: CGInterpolationQuality = .high
     ) -> [UInt8]? {
         let bytesPerRow = width * 4
         var buffer = [UInt8](repeating: 0, count: height * bytesPerRow)
@@ -467,7 +439,7 @@ public enum ScreenshotImageEncoder {
                   ) else {
                 return false
             }
-            ctx.interpolationQuality = .high
+            ctx.interpolationQuality = interpolationQuality
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }
