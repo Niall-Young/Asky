@@ -313,7 +313,7 @@ public struct ClipboardPasteTarget {
         throw SelectionError.unavailable
     }
 
-    static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    nonisolated static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var value: CFTypeRef?
         AXUIElementSetMessagingTimeout(element, 0.12)
         guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
@@ -356,12 +356,12 @@ public struct ClipboardPasteTarget {
         return nil
     }
 
-    static func isAttributeSettable(_ element: AXUIElement, _ name: String) -> Bool {
+    nonisolated static func isAttributeSettable(_ element: AXUIElement, _ name: String) -> Bool {
         var editable = DarwinBoolean(false)
         return AXUIElementIsAttributeSettable(element, name as CFString, &editable) == .success && editable.boolValue
     }
 
-    static func hasEditableAncestor(_ element: AXUIElement) -> Bool {
+    nonisolated static func hasEditableAncestor(_ element: AXUIElement) -> Bool {
         for key in ["AXEditableAncestor", "AXHighestEditableAncestor"] {
             if let ancestor = attribute(element, key), CFGetTypeID(ancestor) == AXUIElementGetTypeID() {
                 return true
@@ -851,7 +851,7 @@ public struct ClipboardPasteTarget {
 
     /// `.posted` means the shortcut was delivered, not that the receiving app accepted its content.
     public func paste(expectedChangeCount: Int) async -> Result {
-        await paste(expectedChangeCount: expectedChangeCount, validateFocus: { true })
+        await paste(expectedChangeCount: expectedChangeCount, validateFocus: nil)
     }
 
     /// Pastes and optionally moves the caret left to satisfy a `{cursor}` snippet placeholder.
@@ -897,14 +897,14 @@ public struct ClipboardPasteTarget {
         }
     }
 
-    func paste(expectedChangeCount: Int, validateFocus: @MainActor () -> Bool) async -> Result {
+    func paste(expectedChangeCount: Int, validateFocus: (@MainActor () async -> Bool)?) async -> Result {
         if isLocal {
             guard !Task.isCancelled, localInputIsAvailable,
                   let localWindow, let localEditor,
                   NSPasteboard.general.changeCount == expectedChangeCount else { return .unavailable }
             localWindow.makeKeyAndOrderFront(nil)
             guard localWindow.makeFirstResponder(localEditor),
-                  localWindow.firstResponder === localEditor, validateFocus() else { return .noInputFocus }
+                  localWindow.firstResponder === localEditor, validateFocus == nil else { return .noInputFocus }
             // Dispatch through the editor so composer attachment handling and bindings still run.
             localEditor.paste(nil)
             return .posted
@@ -918,7 +918,9 @@ public struct ClipboardPasteTarget {
             guard !Task.isCancelled, !application.isTerminated,
                   NSPasteboard.general.changeCount == expectedChangeCount else { return .unavailable }
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier {
-                guard Self.focusedInput(in: application) != .nonInput, validateFocus() else { return .noInputFocus }
+                if let validateFocus {
+                    guard await validateFocus(), !Task.isCancelled else { return .noInputFocus }
+                } else if Self.focusedInput(in: application) == .nonInput { return .noInputFocus }
                 guard let source = CGEventSource(stateID: .privateState),
                       let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
                       let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false) else { return .unavailable }
@@ -939,7 +941,7 @@ public struct ClipboardPasteTarget {
         return .unavailable
     }
 
-    private static let nonInputRoles: Set<String> = [
+    nonisolated private static let nonInputRoles: Set<String> = [
         kAXButtonRole,
         kAXRadioButtonRole,
         kAXCheckBoxRole,
@@ -968,7 +970,7 @@ public struct ClipboardPasteTarget {
     /// but marks selected text/value as non-settable. Container, web, canvas, terminal, and
     /// Finder views also accept Cmd-V without exposing a text selection range; only explicit
     /// non-input controls without a selection range can prove there is no paste target.
-    static func classify(role: String?, enabled: Bool?, selectedTextSettable: Bool,
+    nonisolated static func classify(role: String?, enabled: Bool?, selectedTextSettable: Bool,
                          hasSelectionRange: Bool, hasEditableAncestor: Bool = false) -> FocusState {
         if enabled == false { return .nonInput }
         if selectedTextSettable || hasEditableAncestor { return .input }
@@ -978,7 +980,7 @@ public struct ClipboardPasteTarget {
         return nonInputRoles.contains(role) ? .nonInput : .unknown
     }
 
-    private static func focusedInput(in application: NSRunningApplication) -> FocusState {
+    nonisolated static func focusedInput(in application: NSRunningApplication) -> FocusState {
         guard AXIsProcessTrusted() else { return .unknown }
         let app = AXUIElementCreateApplication(application.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.12)
@@ -998,7 +1000,7 @@ public struct ClipboardPasteTarget {
                         hasEditableAncestor: hasEditableAncestor(element))
     }
 
-    static func selectionRange(_ element: AXUIElement) -> NSRange? {
+    nonisolated static func selectionRange(_ element: AXUIElement) -> NSRange? {
         var selection: CFTypeRef?
         var range = CFRange()
         guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &selection) == .success,

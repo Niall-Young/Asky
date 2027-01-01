@@ -3,71 +3,92 @@ import ApplicationServices
 
 /// Converts a rejected drop over an identifiable editor into a normal paste.
 /// Never clicks the target: a synthetic click could press Send or another unrelated control.
-@MainActor
-public struct ClipboardDropTarget {
+/// The handle is immutable. All AX messages run on the dedicated queue.
+public struct ClipboardDropTarget: @unchecked Sendable {
+    static let queue = DispatchQueue(label: "app.asky.clipboard-drop", qos: .userInitiated)
+    private static let feishu = "com.bytedance.macos.feishu"
+
+    static func run<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: body()) }
+        }
+    }
+
     private let application: NSRunningApplication
     private let element: AXUIElement
     private let point: CGPoint
-    private let capturedText: String?
 
-    /// These custom editors can report an accepted native text drop without inserting it.
-    public var canVerifyNativeTextDrop: Bool {
-        application.bundleIdentifier == "com.bytedance.macos.feishu"
-            && (Self.value(element, kAXRoleAttribute) as? String) == kAXTextAreaRole && capturedText != nil
+    struct NativeText: Sendable, Equatable {
+        let pid: pid_t
+        let text: String
+
+        func allowsFallback(after drop: Self?, sameEditor: Bool) -> Bool {
+            sameEditor && self == drop
+        }
     }
+
+    private let nativeText: NativeText?
+    public var canVerifyNativeTextDrop: Bool { nativeText != nil }
 
     public func hasUnchangedText(since previous: Self) -> Bool {
-        canVerifyNativeTextDrop && previous.canVerifyNativeTextDrop
-            && application.processIdentifier == previous.application.processIdentifier
-            && CFEqual(element, previous.element) && capturedText == previous.capturedText
+        previous.nativeText?.allowsFallback(after: nativeText, sameEditor: CFEqual(element, previous.element)) == true
     }
 
-    /// AppKit screen coordinates (bottom-left origin), as used by a dragging session.
-    public static func capture(at screenPoint: CGPoint) -> Self? {
-        capture(at: screenPoint, nativeTextOnly: false)
-    }
-
-    /// Fast, per-move observation for Feishu's narrow editor; skip our own windows and other apps early.
-    public static func captureNativeTextDrop(at screenPoint: CGPoint) -> Self? {
-        capture(at: screenPoint, nativeTextOnly: true)
-    }
-
-    private static func capture(at screenPoint: CGPoint, nativeTextOnly: Bool) -> Self? {
-        guard AXIsProcessTrusted(), let screen = NSScreen.screens.first else { return nil }
+    @MainActor public static func capture(at screenPoint: CGPoint) async -> Self? {
+        guard let screen = NSScreen.screens.first else { return nil }
         let point = CGPoint(x: screenPoint.x, y: screen.frame.maxY - screenPoint.y)
-        var hit: AXUIElement?
-        let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.12)
-        guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success,
-              let hit else { return nil }
-        AXUIElementSetMessagingTimeout(hit, 0.12)
-        #if DEBUG
-        if CommandLine.arguments.contains("--test-clipboard") {
-            var hitPID: pid_t = 0
-            AXUIElementGetPid(hit, &hitPID)
-            NSLog("Clipboard drop hit: %.0f,%.0f pid=%d role=%@", point.x, point.y, hitPID, (value(hit, kAXRoleAttribute) as? String) ?? "unknown")
-        }
-        #endif
-        var pid: pid_t = 0
-        guard AXUIElementGetPid(hit, &pid) == .success,
-              pid != ProcessInfo.processInfo.processIdentifier,
-              let application = NSRunningApplication(processIdentifier: pid), !application.isTerminated,
-              application.bundleIdentifier != Bundle.main.bundleIdentifier,
-              !nativeTextOnly || application.bundleIdentifier == "com.bytedance.macos.feishu" else { return nil }
-        guard let input = inputAncestor(of: hit) ?? customInput(near: hit, point: point),
-              contains(input, point: point) else { return nil }
-        #if DEBUG
-        if CommandLine.arguments.contains("--test-clipboard") {
-            NSLog("Clipboard drop target: %@", application.bundleIdentifier ?? "unknown")
-        }
-        #endif
-        return Self(application: application, element: input, point: point,
-                    capturedText: value(input, kAXValueAttribute) as? String)
+        return await run { capture(point, nativeTextOnly: false) }
     }
 
+    static func captureNativeTextDrop(at point: CGPoint) -> Self? {
+        guard let target = capture(point, nativeTextOnly: true), target.canVerifyNativeTextDrop else { return nil }
+        return target
+    }
+
+    static func candidate(at point: CGPoint, nativeTextOnly: Bool, listing: [[String: Any]]?,
+                          bundle: (pid_t) -> String?) -> pid_t? {
+        guard let listing,
+              let pid = AXWindowHelper.topmostWindowOwnerPID(at: point, listing: listing),
+              pid > 0, pid != getpid() else { return nil }
+        let identifier = bundle(pid)
+        guard identifier != Bundle.main.bundleIdentifier,
+              !nativeTextOnly || identifier == feishu else { return nil }
+        return pid
+    }
+
+    private static func capture(_ point: CGPoint, nativeTextOnly: Bool) -> Self? {
+        // AppKit's drag image floats above the actual destination and ignores mouse events.
+        let dragLayer = Int(CGWindowLevelForKey(.draggingWindow))
+        let listing = AXWindowHelper.onScreenWindowListing()?.filter {
+            ($0[kCGWindowLayer as String] as? Int) != dragLayer
+        }
+        guard let pid = candidate(at: point, nativeTextOnly: nativeTextOnly, listing: listing,
+                                  bundle: { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }),
+              let application = NSRunningApplication(processIdentifier: pid), !application.isTerminated,
+              AXIsProcessTrusted() else { return nil }
+        // Scope hit testing to the proven external PID. A window changing z-order
+        // between the CG listing and the AX call must never re-enter our own views.
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.12)
+        var hit: AXUIElement?
+        var owner: pid_t = 0
+        guard AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit) == .success,
+              let hit, AXUIElementGetPid(hit, &owner) == .success, owner == pid,
+              let input = inputAncestor(of: hit) ?? customInput(near: hit, point: point),
+              contains(input, point: point) else { return nil }
+        var nativeText: NativeText?
+        if application.bundleIdentifier == feishu, (value(input, kAXRoleAttribute) as? String) == kAXTextAreaRole,
+           let text = value(input, kAXValueAttribute) as? String {
+            nativeText = NativeText(pid: pid, text: text)
+        }
+        return Self(application: application, element: input, point: point, nativeText: nativeText)
+    }
+
+    @MainActor
     public func paste(expectedChangeCount: Int) async -> ClipboardPasteTarget.Result {
         guard AXIsProcessTrusted() else { return .accessibilityRequired }
-        guard !application.isTerminated, Self.contains(element, point: point) else { return .unavailable }
+        guard !application.isTerminated, await Self.run({ Self.contains(element, point: point) }),
+              !Task.isCancelled, ClipboardAccess.changeCount == expectedChangeCount else { return .unavailable }
         application.activate()
         for _ in 0..<12 {
             guard !Task.isCancelled, ClipboardAccess.changeCount == expectedChangeCount else { return .unavailable }
@@ -76,12 +97,21 @@ public struct ClipboardDropTarget {
         }
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier else { return .unavailable }
         // Request editor focus semantically; never dispatch a mouse click at an untrusted drop point.
-        _ = AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        await Self.run { _ = AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue) }
         try? await Task.sleep(for: .milliseconds(60))
-        guard focusedInputContainsPoint() else { return .noInputFocus }
-        placeCaretIfSupported()
-        let target = ClipboardPasteTarget.capture()
-        return await target.paste(expectedChangeCount: expectedChangeCount, validateFocus: focusedInputContainsPoint)
+        guard !Task.isCancelled, let focus = await Self.run({ () -> ClipboardPasteTarget.FocusState? in
+            guard focusedInputContainsPoint() else { return nil }
+            placeCaretIfSupported()
+            return ClipboardPasteTarget.focusedInput(in: application)
+        }), !Task.isCancelled, NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier,
+              NSApp.keyWindow?.isVisible != true else { return .noInputFocus }
+        let target = ClipboardPasteTarget(application: application, focusState: focus)
+        return await target.paste(expectedChangeCount: expectedChangeCount) {
+            await Self.run {
+                ClipboardPasteTarget.focusedInput(in: application) != .nonInput && focusedInputContainsPoint()
+                    && (nativeText == nil || (Self.value(element, kAXValueAttribute) as? String) == nativeText?.text)
+            }
+        }
     }
 
     private func focusedInputContainsPoint() -> Bool {

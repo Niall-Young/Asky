@@ -6,6 +6,7 @@ import EventKit
 import UserNotifications
 import UniformTypeIdentifiers
 import Contracts
+import os
 
 public enum SystemPermission: String, CaseIterable, Identifiable, Sendable {
     case calendar, reminders, contacts, microphone, speechRecognition, screenRecording, accessibility, automation, notifications, fullDiskAccess
@@ -318,50 +319,76 @@ public final class PermissionSettingsSession {
         }
     }
 
-    private var visibleWindows: [[String: Any]] {
-        guard let application = resolveApplication(),
-              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+    private static let queue = DispatchQueue(label: "app.asky.permission-settings", qos: .userInitiated)
+
+    /// Cancelling a follower also retires reads still queued behind a slow Settings reply.
+    private static func run<T: Sendable>(_ operation: @escaping @Sendable (OSAllocatedUnfairLock<Bool>) -> T?) async -> T? {
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                queue.async {
+                    continuation.resume(returning: cancelled.withLock { $0 } ? nil : operation(cancelled))
+                }
+            }
+        } onCancel: { cancelled.withLock { $0 = true } }
+    }
+
+    private nonisolated static func visibleWindows(pid: pid_t) -> [[String: Any]] {
+        guard let windows = AXWindowHelper.onScreenWindowListing() else { return [] }
         return windows.filter {
-            ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == application.processIdentifier &&
+            ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid &&
             ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
         }
     }
 
-    /// A prompt can appear in front of the settings pane during authorization.
-    /// Follow the largest window and convert its Quartz bounds to AppKit coordinates.
-    public var windowFrame: CGRect? {
-        guard let primary = NSScreen.screens.first else { return nil }
-        let frames = visibleWindows.compactMap { window -> CGRect? in
-            guard let bounds = window[kCGWindowBounds as String] as? [String: Any],
-                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), !rect.isEmpty else { return nil }
-            return CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+    /// A prompt can appear in front of the pane. Select the largest window off-main.
+    public func windowFrame() async -> CGRect? {
+        guard let app = resolveApplication(), !Task.isCancelled else { return nil }
+        let pid = app.processIdentifier
+        let rect: CGRect? = await Self.run { _ in
+            let frames = Self.visibleWindows(pid: pid).compactMap { window -> CGRect? in
+                guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                      let rect = CGRect(dictionaryRepresentation: bounds), !rect.isEmpty else { return nil }
+                return rect
+            }
+            return frames.max { $0.width * $0.height < $1.width * $1.height }
         }
-        return frames.max { $0.width * $0.height < $1.width * $1.height }
+        guard !Task.isCancelled, !app.isTerminated, let rect, let primary = NSScreen.screens.first else { return nil }
+        return CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
     }
 
-    /// Close a matching pane when Accessibility permits it. Otherwise hide that pane's app.
     /// Never quit System Settings or dismiss a different pane the user has navigated to.
-    public func dismiss() {
-        guard let application = resolveApplication() else { return }
-        if AXIsProcessTrusted() {
-            let element = AXUIElementCreateApplication(application.processIdentifier)
-            var windows: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &windows) == .success,
-                  let windows = windows as? [AXUIElement] else { return }
-            for window in windows {
-                var title: CFTypeRef?
-                guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title) == .success,
-                      let title = title as? String, paneTitles.contains(title) else { continue }
-                var closeButton: CFTypeRef?
-                if AXUIElementCopyAttributeValue(window, kAXCloseButtonAttribute as CFString, &closeButton) == .success,
-                   let closeButton, CFGetTypeID(closeButton) == AXUIElementGetTypeID(),
-                   AXUIElementPerformAction(unsafeDowncast(closeButton, to: AXUIElement.self), kAXPressAction as CFString) == .success { return }
-                _ = application.hide()
-                return
-            }
-        } else if visibleWindows.contains(where: { paneTitles.contains($0[kCGWindowName as String] as? String ?? "") }) {
-            _ = application.hide()
+    public func dismiss() async {
+        guard let app = resolveApplication(), app.processIdentifier != getpid(), !Task.isCancelled else { return }
+        let pid = app.processIdentifier, titles = paneTitles
+        let hide = await Self.run { cancelled in
+            Self.shouldHide(pid: pid, titles: titles, cancelled: cancelled)
         }
+        if hide == true, !Task.isCancelled, !app.isTerminated { _ = app.hide() }
+    }
+
+    private nonisolated static func shouldHide(pid: pid_t, titles: Set<String>, cancelled: OSAllocatedUnfairLock<Bool>) -> Bool {
+        guard AXIsProcessTrusted() else {
+            return visibleWindows(pid: pid).contains { titles.contains($0[kCGWindowName as String] as? String ?? "") }
+        }
+        let element = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(element, 0.2)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return false }
+        for window in windows {
+            guard !cancelled.withLock({ $0 }) else { return false }
+            AXUIElementSetMessagingTimeout(window, 0.2)
+            var title: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title) == .success,
+                  let title = title as? String, titles.contains(title) else { continue }
+            var button: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(window, kAXCloseButtonAttribute as CFString, &button) == .success,
+                  let button, CFGetTypeID(button) == AXUIElementGetTypeID() else { return true }
+            guard !cancelled.withLock({ $0 }) else { return false }
+            return AXUIElementPerformAction(unsafeDowncast(button, to: AXUIElement.self), kAXPressAction as CFString) != .success
+        }
+        return false
     }
 }
 

@@ -20,8 +20,47 @@ final class PermissionAuthorizationModel {
 
 @MainActor
 struct PermissionAuthorizationSettingsHandle {
-    let windowFrame: () -> CGRect?
-    let dismiss: () -> Void
+    let windowFrame: @MainActor () async -> CGRect?
+    let dismiss: @MainActor () async -> Void
+}
+
+/// Position reads are independent of the 500 ms grant check. Each restart
+/// invalidates any in-flight read, including one that ignores cancellation.
+@MainActor
+final class PermissionWindowFollower {
+    private var task: Task<Void, Never>?
+    private var generation = 0
+
+    struct Cadence {
+        private var previous: CGRect?
+        private var stationary = 0
+
+        mutating func delay(after frame: CGRect?) -> Duration {
+            stationary = frame == previous ? min(7, stationary + 1) : 0
+            previous = frame
+            return .milliseconds(100 + max(0, stationary - 3) * 100)
+        }
+    }
+
+    func start(read: @escaping @MainActor () async -> CGRect?, apply: @escaping @MainActor (CGRect?) -> Void) {
+        stop()
+        let request = generation
+        task = Task { [weak self] in
+            var cadence = Cadence()
+            while !Task.isCancelled, self?.generation == request {
+                let frame = await read()
+                guard !Task.isCancelled, self?.generation == request else { return }
+                apply(frame)
+                do { try await Task.sleep(for: cadence.delay(after: frame)) } catch { return }
+            }
+        }
+    }
+
+    func stop() {
+        generation &+= 1
+        task?.cancel()
+        task = nil
+    }
 }
 
 /// A standalone, nonmodal panel follows the top edge of System Settings without activating Asky.
@@ -32,6 +71,7 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
     private weak var hostingView: NSView?
     private var model: PermissionAuthorizationModel?
     private var settingsSession: PermissionAuthorizationSettingsHandle?
+    private let follower = PermissionWindowFollower()
     private var observation: Task<Void, Never>?
     private var diskAccessRequest: CheckedContinuation<Bool, Never>?
     private var generation = UUID()
@@ -44,13 +84,20 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
     init(readState: @escaping (SystemPermission) async -> PermissionState = { await SystemPermissions.state($0) },
          openSettings: @escaping (SystemPermission) throws -> PermissionAuthorizationSettingsHandle = {
              let session = try SystemPermissions.openAuthorizationSettings($0)
-             return PermissionAuthorizationSettingsHandle(windowFrame: { session.windowFrame }, dismiss: { session.dismiss() })
+             return PermissionAuthorizationSettingsHandle(windowFrame: { await session.windowFrame() }, dismiss: { await session.dismiss() })
          },
          resetAuthorization: @escaping (SystemPermission) async -> Void = { await SystemPermissions.resetAuthorization($0) }) {
         self.readState = readState
         self.openPermissionSettings = openSettings
         self.resetAuthorization = resetAuthorization
         super.init()
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            center.addObserver(self, selector: #selector(restartFollowing), name: name, object: nil)
+        }
+        for name in [NSApplication.didChangeScreenParametersNotification, NSWindow.didBecomeKeyNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(restartFollowing), name: name, object: nil)
+        }
     }
 
     func requestFullDiskAccess(colorScheme: ColorScheme) async -> Bool {
@@ -133,7 +180,11 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
                 guard self.generation == generation, !Task.isCancelled else { return }
                 self.resizeToContent()
                 if progress.observe(state) {
-                    self.settingsSession?.dismiss()
+                    self.follower.stop()
+                    let session = self.settingsSession
+                    self.settingsSession = nil
+                    await session?.dismiss()
+                    guard self.generation == generation, !Task.isCancelled else { return }
                     // The switch is on, but capture keeps failing until Asky restarts.
                     if permission.requiresRelaunchAfterGrant {
                         model.needsRelaunch = true
@@ -146,12 +197,7 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
                     }
                     return
                 }
-                // Follow late launches, moves and pane resizes without increasing permission reads.
-                for _ in 0..<5 {
-                    do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-                    guard self.generation == generation, !Task.isCancelled else { return }
-                    self.followSettings()
-                }
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
             }
         }
     }
@@ -176,11 +222,13 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
     }
 
     private func openSettings(for model: PermissionAuthorizationModel) {
+        follower.stop()
+        settingsSession = nil
         do {
             settingsSession = try openPermissionSettings(model.permission)
             model.message = nil
             resizeToContent()
-            followSettings()
+            restartFollowing()
         } catch {
             model.message = error.localizedDescription
             undock()
@@ -201,6 +249,7 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         generation = UUID()
         observation?.cancel()
         observation = nil
+        follower.stop()
         settingsSession = nil
         let oldPanel = panel
         panel = nil
@@ -236,9 +285,16 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         resizeToContent()
     }
 
-    private func followSettings() {
+    @objc private func restartFollowing() {
+        guard let settingsSession else { return }
+        follower.start(read: settingsSession.windowFrame) { [weak self] frame in
+            self?.followSettings(frame)
+        }
+    }
+
+    private func followSettings(_ frame: CGRect?) {
         guard let panel, let model else { return }
-        guard model.message == nil, let frame = settingsSession?.windowFrame(),
+        guard model.message == nil, let frame,
               let screen = NSScreen.screens.filter({ $0.frame.intersects(frame) }).max(by: {
                   let a = $0.frame.intersection(frame)
                   let b = $1.frame.intersection(frame)

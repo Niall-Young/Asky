@@ -40,6 +40,10 @@ package final class LocalAIProcess {
     private var output: FileHandle?
     private var buffer = Data()
     private var readOffset = 0
+    private var scanOffset = 0
+    #if DEBUG
+    private(set) var scannedBytes = 0
+    #endif
     private var received = 0
     private var responseLimit = 32 * 1024 * 1024
 
@@ -73,8 +77,13 @@ package final class LocalAIProcess {
         output = nil
         process = nil
         launched = nil
+        clearBuffer()
+    }
+
+    private func clearBuffer() {
         buffer.removeAll()
         readOffset = 0
+        scanOffset = 0
     }
 
     package func start(_ arguments: [String], environment: [String: String] = [:],
@@ -165,7 +174,10 @@ package final class LocalAIProcess {
             self.output = nil
             return
         }
-        let data = Data(chunk[0..<bytesRead])
+        try appendOutput(Data(chunk[0..<bytesRead]))
+    }
+
+    func appendOutput(_ data: Data) throws {
         received += data.count
         guard received <= responseLimit else { throw LocalAIError.tooLarge }
         if self.timeout > 30 { deadline = uptime() + self.timeout }
@@ -202,30 +214,35 @@ package final class LocalAIProcess {
 
     package func next(bufferedOnly: Bool = false) throws -> JSONValue? {
         while true {
-            try check()
-            if readOffset < buffer.count, let index = buffer[readOffset...].firstIndex(of: 10) {
-                let data = Data(buffer[readOffset..<index])
-                readOffset = index + 1
-                if readOffset >= 64 * 1024 || readOffset == buffer.count {
-                    buffer.removeSubrange(0..<readOffset)
-                    readOffset = 0
-                }
-                if data.isEmpty { continue }
-                return try JSONDecoder().decode(JSONValue.self, from: data)
-            }
-            guard output != nil else {
-                if readOffset >= buffer.count {
-                    buffer.removeAll()
-                    readOffset = 0
-                    return nil
-                }
-                let remaining = Data(buffer[readOffset...])
-                buffer.removeAll()
-                readOffset = 0
-                return try JSONDecoder().decode(JSONValue.self, from: remaining)
-            }
-            if bufferedOnly { return nil }
+            if let frame = try nextFrame(atEOF: output == nil) { return frame }
+            if bufferedOnly || output == nil { return nil }
             try read()
+        }
+    }
+
+    /// The unconsumed prefix before scanOffset has already been checked for LF.
+    func nextFrame(atEOF: Bool) throws -> JSONValue? {
+        while true {
+            try check()
+            let newline = buffer[scanOffset...].firstIndex(of: 10)
+            #if DEBUG
+            scannedBytes += (newline.map { $0 + 1 } ?? buffer.endIndex) - scanOffset
+            #endif
+            guard let newline else {
+                scanOffset = buffer.endIndex
+                guard atEOF, readOffset < scanOffset else { return nil }
+                let tail = Data(buffer[readOffset...])
+                clearBuffer()
+                return try JSONDecoder().decode(JSONValue.self, from: tail)
+            }
+            let data = Data(buffer[readOffset..<newline])
+            readOffset = newline + 1
+            if readOffset >= 64 * 1024 || readOffset == buffer.endIndex {
+                buffer.removeSubrange(0..<readOffset)
+                readOffset = 0
+            }
+            scanOffset = readOffset
+            if !data.isEmpty { return try JSONDecoder().decode(JSONValue.self, from: data) }
         }
     }
 

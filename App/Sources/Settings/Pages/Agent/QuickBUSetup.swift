@@ -66,15 +66,27 @@ final class QuickBUSetup {
         if !found { clearHealth() }
     }
 
+    func invalidateHealthRequest() { revision &+= 1 }
+
+    func pollHealth(active: Bool, interval: Duration = .seconds(4)) async {
+        guard active else { return }
+        while enabled && !installing && !Task.isCancelled {
+            await checkHealth()
+            do { try await Task.sleep(for: interval) } catch { return }
+        }
+    }
+
     func checkHealth() async {
-        guard let executor, enabled, !installing else { return }
+        guard let executor, enabled, !installing, !Task.isCancelled else { return }
         let now = ContinuousClock.now
         if let lastCheck, now - lastCheck < .seconds(3) { return }
         let allowStart = lastStart.map { now - $0 >= .seconds(60) } ?? true
+        // A cancelled probe may already have started the CLI.
+        if allowStart { lastStart = now }
+        revision &+= 1
         let request = revision
         let result = await executor.connected(allowStart: allowStart)
         guard request == revision, enabled, !Task.isCancelled else { return }
-        if allowStart { lastStart = now }
         lastCheck = .now
         connected = result
     }

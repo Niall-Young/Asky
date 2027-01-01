@@ -11,6 +11,15 @@ private actor MockQuickBU: QuickBUExecuting {
     var installs = 0
     var mounts = 0
     var probes = 0
+    var starts = [Bool]()
+    var delayed: CheckedContinuation<Bool, Never>?
+    private var delayNext = false
+
+    func delayProbe() { delayNext = true }
+    func resumeProbe() {
+        delayed?.resume(returning: false)
+        delayed = nil
+    }
     var pending: CheckedContinuation<Void, Never>?
     let root: URL
 
@@ -21,8 +30,13 @@ private actor MockQuickBU: QuickBUExecuting {
         self.failure = failure
     }
     func installed() -> Bool { present }
-    func connected(allowStart: Bool) -> Bool {
+    func connected(allowStart: Bool) async -> Bool {
         probes += 1
+        starts.append(allowStart)
+        if delayNext {
+            delayNext = false
+            return await withCheckedContinuation { delayed = $0 }
+        }
         return extensionInstalled
     }
     func installCLI() async throws {
@@ -118,6 +132,48 @@ enum QuickBURegression {
         print("PASS GUI PATH, Node, CLI symlink, JSON, file check median=\(median)")
     }
 
+    private static func activityTests(_ app: AppModel, skills: [AISkill]) async throws {
+        let mock = MockQuickBU(app.store.root)
+        let setup = QuickBUSetup(app: app, executor: mock)
+        await mock.configure(connected: true, installed: true)
+        await setup.detectCLI()
+        setup.sync(skills)
+        precondition(setup.enabled)
+        await mock.delayProbe()
+        let previous = Task { await setup.checkHealth() }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while await mock.delayed == nil {
+            precondition(ContinuousClock.now < deadline)
+            await Task.yield()
+        }
+        setup.invalidateHealthRequest()
+        await setup.pollHealth(active: false, interval: .milliseconds(5))
+        let inactive = await mock.probes
+        precondition(inactive == 1 && setup.connected == nil)
+        let polling = Task { await setup.pollHealth(active: true, interval: .milliseconds(5)) }
+        while setup.connected == nil {
+            precondition(ContinuousClock.now < deadline)
+            await Task.yield()
+        }
+        await mock.resumeProbe()
+        await previous.value
+        try await Task.sleep(for: .milliseconds(40))
+        let starts = await mock.starts
+        precondition(setup.connected == true && starts == [true, false])
+        polling.cancel()
+        await polling.value
+        await mock.configure(installed: false)
+        await setup.detectCLI()
+        await setup.pollHealth(active: true)
+        precondition(!setup.enabled && setup.connected == nil)
+        await mock.configure(installed: true)
+        await setup.detectCLI()
+        await setup.pollHealth(active: false)
+        let after = await mock.probes
+        precondition(after == inactive + 1)
+        print("PASS QuickBU inactive, immediate resume, stale response, CLI removal and reinstall, start protection")
+    }
+
     private static func skillTests(_ app: AppModel) async throws {
         let manager = app.tools.capabilities
         let mock = MockQuickBU(app.store.root)
@@ -135,6 +191,7 @@ enum QuickBURegression {
         await setup.detectCLI()
         setup.sync(await manager.skills())
         precondition(setup.enabled)
+        try await activityTests(app, skills: await manager.skills())
         await setup.checkHealth()
         await setup.checkHealth()
         let probes = await mock.probes
@@ -264,6 +321,11 @@ enum QuickBURegression {
         try capture("installing")
         await mock.finish()
         try await AISettingsRegression.settle(host, 750)
+        let offscreenProbes = await mock.probes
+        precondition(offscreenProbes == 0 && setup.connected == nil)
+        // Seed display states explicitly. The real offscreen window must never poll.
+        await setup.checkHealth()
+        try await AISettingsRegression.settle(host)
         let mounts = await mock.mounts
         precondition(mounts == 1 && setup.enabled && setup.connected == false)
         let toggle = "switch:" + L10n.text("QuickBU 浏览器操控")
@@ -280,6 +342,8 @@ enum QuickBURegression {
         await mock.configure(connected: true, installed: true)
         probe.actions[toggle]!()
         try await AISettingsRegression.settle(host, 500)
+        await setup.checkHealth()
+        try await AISettingsRegression.settle(host)
         let enabled = await manager.settings()
         precondition(enabled.disabledSkills.isEmpty && setup.enabled && setup.connected == true)
         precondition(probe.actions["quickbu-learn"] == nil && probe.actions["quickbu-fault"] == nil)
