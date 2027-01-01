@@ -91,7 +91,7 @@ brew install --cask niall-young/asky/asky
 
 在设置中，使用文本片段、快速链接或快速操作的「更多」菜单即可停用或重新启用条目，保留原有内容和快捷键。点系统动作或插件命令名称旁的箭头，可在原位展开配置。
 
-在「设置 › 文件搜索 › 本地索引」点「重建索引」可查看进度。点「取消重建」可继续使用原索引。重建完成后会显示更新时间。
+在「设置 › 文件搜索 › 本地索引」点「重建索引」可查看进度。点「取消重建」可继续使用原索引。重建完成后会显示更新时间。页面底部可查看索引统计，设置是否索引网络盘与外置磁盘、保留断卷条目或在空间不足时停止索引。
 
 **应用快捷键**可在「设置 › 快捷键」按应用名搜索。在「启动器 › 应用」可添加其他位置的应用，设置别名和快捷键，选择「切换显隐」或「始终唤出窗口」。有辅助功能权限时可恢复最小化窗口，无窗口或无权限时会请求应用重新打开。
 
@@ -255,7 +255,7 @@ Or download the notarized DMG from [GitHub Releases](https://github.com/Niall-Yo
 
 In Settings, use **More** to disable or re-enable a snippet, quicklink, or quick action while keeping its content and shortcuts. Click the arrow beside a system action or plugin command to edit its options inline.
 
-In **Settings › File Search › Local Index**, click **Rebuild Index** to track progress. Click **Cancel Rebuild** to keep using the previous index. The row shows the last successful rebuild time.
+In **Settings › File Search › Local Index**, click **Rebuild Index** to track progress. Click **Cancel Rebuild** to keep using the previous index. The row shows the last successful rebuild time. Scroll down to see index statistics and choose whether to index network and external drives, retain entries for disconnected volumes, or stop indexing when disk space runs low.
 
 **App shortcuts** are searchable by app name in **Settings › Shortcuts**. In **Launcher › Application**, add an app from another location, assign an alias or shortcut, and choose **Toggle Visibility** or **Always Show**. Asky can restore minimized windows with Accessibility access and requests a reopen when there are no windows or no access.
 

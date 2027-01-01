@@ -52,6 +52,20 @@ struct AppSettings: Codable, Equatable, Sendable {
     var excludedDirectories: [String] = Self.defaultExcludedDirectories
     /// Excludes files and folders matched by `.gitignore`, `.ignore`, and `.git/info/exclude`; nil (settings saved before this option) means true.
     var respectGitignore: Bool?
+    var fileIndexProtection: FileIndexProtection?
+    var indexProtection: FileIndexProtection {
+        get { fileIndexProtection ?? .init() }
+        set { fileIndexProtection = newValue }
+    }
+
+    mutating func resetFileSearch() {
+        let defaults = AppSettings()
+        fileScopes = defaults.fileScopes
+        excludedDirectories = defaults.excludedDirectories
+        respectGitignore = defaults.respectGitignore
+        fileIndexProtection = nil
+    }
+
     var respectsGitignore: Bool {
         get { respectGitignore ?? true }
         set { respectGitignore = newValue }

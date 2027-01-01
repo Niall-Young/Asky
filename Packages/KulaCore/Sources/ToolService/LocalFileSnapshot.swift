@@ -134,6 +134,15 @@ package struct LocalFileCrawlPolicy: Sendable, Equatable {
         "Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures", "Library"
     ]
 
+    let configuredScopes: [URL]
+    let configuredExclusions: [String]
+    let protection: FileIndexProtection
+    let volumes: IndexVolumes
+
+    func blocked(_ path: String) -> Bool {
+        volumes.isOffline(path) || (!protection.indexNetworkAndRemovableDrives && volumes.isExternal(path))
+    }
+
     package let roots: [String]
     let exclusions: LauncherFileExclusions
     let allowProtectedFolders: Bool
@@ -146,8 +155,14 @@ package struct LocalFileCrawlPolicy: Sendable, Equatable {
 
     package init(scopes: [URL], excluded: [String], allowProtectedFolders: Bool,
          respectGitignore: Bool = true,
+         protection: FileIndexProtection = .init(),
+         mounted: Set<String> = [], offline: Set<String> = [],
          homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
         let resolvedHome = Self.canonicalPath(homeDirectory.path) ?? homeDirectory.standardizedFileURL.path
+        configuredScopes = scopes
+        configuredExclusions = excluded
+        self.protection = protection
+        volumes = IndexVolumes(mounted: mounted, offline: offline)
         self.homePath = resolvedHome
         self.allowProtectedFolders = allowProtectedFolders
         self.respectGitignore = respectGitignore
@@ -175,7 +190,10 @@ package struct LocalFileCrawlPolicy: Sendable, Equatable {
         var candidateRoots: [String] = []
         var seenRoots = Set<String>()
         for url in scopes {
-            guard let real = Self.canonicalPath(url.path) else { continue }
+            let path = url.standardizedFileURL.path
+            let detached = offline.contains { Self.isAncestor($0, of: path) }
+            let restricted = mounted.contains { Self.isAncestor($0, of: path) }
+            guard let real = detached || restricted ? path : Self.canonicalPath(path) else { continue }
             guard !Self.isPathExcluded(real, exclusions: compiledExclusions, protectedPaths: protected, isDirectory: true) else {
                 continue
             }
@@ -196,7 +214,9 @@ package struct LocalFileCrawlPolicy: Sendable, Equatable {
 
         self.configFingerprint = Self.computeFingerprint(
             roots: self.roots,
-            patterns: compiledExclusions.normalizedPatterns,
+            patterns: compiledExclusions.normalizedPatterns + mounted.sorted().map { "mounted:" + $0 }
+                + offline.sorted().map { "offline:" + $0 }
+                + ["external:\(protection.indexNetworkAndRemovableDrives)", "keep:\(protection.keepFilesFromRemovedVolumes)"],
             allowProtectedFolders: allowProtectedFolders,
             respectGitignore: respectGitignore
         )
@@ -234,6 +254,7 @@ package struct LocalFileCrawlPolicy: Sendable, Equatable {
                   !result.contains(where: { Self.isAncestor($0, of: path) }) else { return }
             result.append(path)
         }
+        for path in volumes.mounted.sorted() where blocked(path) { add(path) }
         for name in ["Library", ".Trash"] { add(LocalFileCrawler.joinPath(homePath, name)) }
         for entry in exclusions.absolutePrefixes { add(entry.prefix) }
         // Prefer frequent writers over alphabetically early names. Only add
@@ -251,6 +272,7 @@ package struct LocalFileCrawlPolicy: Sendable, Equatable {
 
     /// Purely lexical. Do not stat or resolve a noisy event before rejecting it.
     func excludesEventPath(_ path: String) -> Bool {
+        if blocked(path) { return true }
         // One pass, constant-time set lookup per component. Reject these
         // before any split, wildcard evaluation, realpath or parent fallback.
         var rest = path[...]
@@ -273,7 +295,7 @@ package struct LocalFileCrawlPolicy: Sendable, Equatable {
 
     func allowedParentStack(for fullPath: String, isDirectory: Bool? = nil,
                             batch: GitignoreStack.Batch? = nil) -> GitignoreStack? {
-        guard let root = roots.first(where: { Self.isAncestor($0, of: fullPath) }),
+        guard !blocked(fullPath), let root = roots.first(where: { Self.isAncestor($0, of: fullPath) }),
               !Self.isPathExcluded(fullPath, exclusions: exclusions, protectedPaths: protectedPaths,
                                    isDirectory: isDirectory) else { return nil }
         guard respectGitignore else { return .empty }
@@ -338,6 +360,7 @@ enum LocalFileCrawler {
         let isDirectory: Bool
         let isTraverseableDirectory: Bool
         let mtime: UInt32
+        var isSymlink = false
     }
 
     private static let bulkBufferSize = 128 * 1024
@@ -391,6 +414,7 @@ enum LocalFileCrawler {
         scratchBuffer: UnsafeMutableRawBufferPointer? = nil,
         sorted: Bool = true
     ) -> (children: [DiskChild], ignoreStack: GitignoreStack)? {
+        guard !policy.blocked(directoryPath) else { return nil }
         let owned = scratchBuffer == nil
         let buffer = scratchBuffer ?? UnsafeMutableRawBufferPointer.allocate(byteCount: 64 * 1024, alignment: 8)
         defer { if owned { buffer.deallocate() } }
@@ -411,6 +435,41 @@ enum LocalFileCrawler {
                 guard !Task.isCancelled else { return nil }
                 let count = getattrlistbulk(fd, &req, buffer.baseAddress!, buffer.count, 0)
                 if count < 0, errno == EINTR { continue }
+                // Some FUSE and network servers lack bulk attributes. Keep O_NOFOLLOW
+                // and read names relative to this same directory descriptor.
+                if count < 0 && (errno == ENOTSUP || errno == EINVAL) && policy.protection.indexNetworkAndRemovableDrives {
+                    let copy = dup(fd)
+                    guard copy >= 0 else { return nil }
+                    guard let stream = fdopendir(copy) else { close(copy); return nil }
+                    defer { closedir(stream) }
+                    children.removeAll()
+                    rewinddir(stream)
+                    while true {
+                        errno = 0
+                        guard let entry = readdir(stream) else {
+                            if errno != 0 { return nil }
+                            break
+                        }
+                        guard !Task.isCancelled else { return nil }
+                        let name = withUnsafeBytes(of: entry.pointee.d_name) {
+                            String(decoding: $0.prefix(Int(entry.pointee.d_namlen)), as: UTF8.self)
+                        }
+                        var info = stat()
+                        guard fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
+                        let kind = info.st_mode & S_IFMT
+                        let dir = kind == S_IFDIR
+                        guard dir || kind == S_IFREG || kind == S_IFLNK else { continue }
+                        if name == ".git" { hasGitDir = dir; hasGitFile = !dir }
+                        if name == ".gitignore" { hasGitignore = true }
+                        if name == ".ignore" { hasIgnore = true }
+                        let path = joinPath(directoryPath, name)
+                        guard !policy.blocked(path), !policy.shouldExclude(name: name, fullPath: path, isDirectory: dir) else { continue }
+                        children.append(DiskChild(name: name, isDirectory: dir,
+                            isTraverseableDirectory: dir && !LocalFileCrawlPolicy.isPackageName(name),
+                            mtime: UInt32(clamping: info.st_mtimespec.tv_sec), isSymlink: kind == S_IFLNK))
+                    }
+                    break
+                }
                 guard count >= 0 else { return nil }
                 if count == 0 { break }
 
@@ -469,16 +528,15 @@ enum LocalFileCrawler {
                         mountStatus = field.loadUnaligned(as: UInt32.self)
                     }
 
-                    // Skip symlinks (VLNK == 5) and special devices; index regular files (VREG == 1) and directories (VDIR == 2).
+                    // Links are searchable leaves. Never follow them during traversal.
                     let isDir = objType == 2
-                    let isReg = objType == 1
-                    guard isDir || isReg else { continue }
-                    // Never cross mounted sub-volumes (e.g. network mounts or /System/Volumes/Data).
-                    if isDir && (mountStatus & UInt32(DIR_MNTSTATUS_MNTPOINT)) != 0 { continue }
-
+                    guard isDir || objType == 1 || objType == 5 else { continue }
+                    let mount = isDir && (mountStatus & UInt32(DIR_MNTSTATUS_MNTPOINT)) != 0
+                    if mount && !policy.protection.indexNetworkAndRemovableDrives { continue }
                     let rawSlice = UnsafeRawBufferPointer(start: namePtr, count: nameByteLen)
                     let name = String(decoding: rawSlice, as: UTF8.self)
                     let fullPath = joinPath(directoryPath, name)
+                    if isDir && (policy.blocked(fullPath) || (mount && fullPath.hasPrefix("/System/Volumes/"))) { continue }
                     if policy.shouldExclude(name: name, fullPath: fullPath, isDirectory: isDir) {
                         continue
                     }
@@ -488,7 +546,7 @@ enum LocalFileCrawler {
                         name: name,
                         isDirectory: isDir,
                         isTraverseableDirectory: isDir && !isPackage,
-                        mtime: clampedMtime
+                        mtime: clampedMtime, isSymlink: objType == 5
                     ))
                 }
             }
@@ -522,6 +580,8 @@ enum LocalFileCrawler {
 
     /// Crawls `policy.roots` in breadth-first order and writes an atomic `LocalFileSnapshot` binary file.
     static func buildSnapshotFile(policy: LocalFileCrawlPolicy, outputURL: URL,
+                                  budget: IndexWriteBudget? = nil,
+                                  retained: (String) -> [DiskChild] = { _ in [] },
                                   scanned: (Int) -> Void = { _ in }) -> Bool {
         guard !Task.isCancelled else { return false }
         let startEventID = FSEventsGetCurrentEventId()
@@ -571,7 +631,8 @@ enum LocalFileCrawler {
                 childCount: 0,
                 tier: policy.priorityTier(for: root, depth: 0)
             ))
-            let parentStack = policy.respectGitignore ? GitignoreStack.ancestorStack(above: root) : .empty
+            if policy.blocked(root) && !policy.volumes.isOffline(root) { continue }
+            let parentStack = policy.respectGitignore && !policy.blocked(root) ? GitignoreStack.ancestorStack(above: root) : .empty
             queue.append((idx, root, 0, parentStack))
         }
 
@@ -584,15 +645,18 @@ enum LocalFileCrawler {
             let current = queue[head]
             head += 1
 
-            guard let listed = listImmediateChildrenWithIgnoreStack(
-                of: current.path,
-                policy: policy,
-                parentIgnoreStack: current.ignoreStack,
-                scratchBuffer: buffer
-            ), !listed.children.isEmpty else {
-                continue
+            let listed = listImmediateChildrenWithIgnoreStack(
+                of: current.path, policy: policy, parentIgnoreStack: current.ignoreStack, scratchBuffer: buffer
+            )
+            var children = listed?.children ?? []
+            if policy.protection.keepFilesFromRemovedVolumes && !policy.volumes.offline.isEmpty {
+                let saved = retained(current.path)
+                if !saved.isEmpty {
+                    children += saved
+                    children.sort { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+                }
             }
-            let children = listed.children
+            guard !children.isEmpty else { continue }
             // Cap to 30-bit nameID / 32-bit entry count safety bounds.
             guard entries.count + children.count < 50_000_000, uniqueMasks.count + children.count < (1 << 29) else {
                 break
@@ -607,11 +671,13 @@ enum LocalFileCrawler {
                 let childPath = joinPath(current.path, child.name)
                 let nid = internName(child.name)
                 var flags = nid
+                if child.isSymlink { flags |= (1 << 29) }
                 if child.isDirectory { flags |= (1 << 30) }
                 if child.isTraverseableDirectory { flags |= (1 << 31) }
                 let entryIndex = startIdx + offset
                 let count = entryIndex - policy.roots.count
                 if count > 0 && count.isMultiple(of: 256) {
+                    if count.isMultiple(of: 4096), budget?.permits(entries.count * 40 + nameBytes.count) == false { return false }
                     scanned(count)
                     guard !Task.isCancelled else { return false }
                 }
@@ -624,7 +690,7 @@ enum LocalFileCrawler {
                     tier: policy.priorityTier(for: childPath, depth: childDepth)
                 ))
                 if child.isTraverseableDirectory {
-                    queue.append((entryIndex, childPath, childDepth, listed.ignoreStack))
+                    queue.append((entryIndex, childPath, childDepth, listed?.ignoreStack ?? .empty))
                 }
             }
         }
@@ -632,7 +698,7 @@ enum LocalFileCrawler {
         guard !Task.isCancelled else { return false }
         scanned(entries.count - policy.roots.count)
         return LocalFileSnapshot.write(
-            to: outputURL,
+            to: outputURL, budget: budget,
             configFingerprint: policy.configFingerprint,
             allowProtectedFolders: policy.coversAllConfiguredScopes,
             eventID: startEventID,
@@ -762,7 +828,7 @@ final class LocalFileSnapshot: @unchecked Sendable {
         }
         for row in 0..<entryCount {
             let parent = parents[row]
-            guard Int(flagsBuf[row] & 0x3FFF_FFFF) < uniqueNameCount,
+            guard Int(flagsBuf[row] & 0x1FFF_FFFF) < uniqueNameCount,
                   row < rootCount ? parent == UInt32.max : parent < UInt32(row),
                   counts[row] == 0 || (starts[row] >= UInt32(max(rootCount, row + 1))
                                        && Int(starts[row]) + Int(counts[row]) <= entryCount)
@@ -800,10 +866,14 @@ final class LocalFileSnapshot: @unchecked Sendable {
     @inline(__always)
     func nameID(at index: Int) -> Int {
         guard nameAndFlags.indices.contains(index) else { return -1 }
-        return Int(nameAndFlags[index] & 0x3FFF_FFFF)
+        return Int(nameAndFlags[index] & 0x1FFF_FFFF)
     }
 
     @inline(__always)
+    func isSymlink(at index: Int) -> Bool {
+        (nameAndFlags[index] & (1 << 29)) != 0
+    }
+
     func isDirectory(at index: Int) -> Bool {
         guard nameAndFlags.indices.contains(index) else { return false }
         return (nameAndFlags[index] & (1 << 30)) != 0
@@ -901,7 +971,7 @@ final class LocalFileSnapshot: @unchecked Sendable {
     }
 
     static func write(
-        to outputURL: URL,
+        to outputURL: URL, budget: IndexWriteBudget? = nil,
         configFingerprint: UInt64,
         allowProtectedFolders: Bool,
         eventID: FSEventStreamEventId,
@@ -963,9 +1033,29 @@ final class LocalFileSnapshot: @unchecked Sendable {
         let dir = outputURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         do {
-            try data.write(to: outputURL, options: .atomic)
+            guard budget?.permits(data.count) != false else { return false }
+            let temp = dir.appendingPathComponent(".index-" + UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: temp) }
+            try Data().write(to: temp)
+            let handle = try FileHandle(forWritingTo: temp)
+            do {
+                for start in stride(from: 0, to: data.count, by: 1024 * 1024) {
+                    guard !Task.isCancelled, budget?.permits(data.count - start) != false else {
+                        try handle.close()
+                        return false
+                    }
+                    try handle.write(contentsOf: data[start..<min(start + 1024 * 1024, data.count)])
+                }
+                try handle.synchronize()
+                try handle.close()
+            } catch {
+                try? handle.close()
+                throw error
+            }
+            guard rename(temp.path, outputURL.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             return true
         } catch {
+            budget?.failed(error)
             return false
         }
     }

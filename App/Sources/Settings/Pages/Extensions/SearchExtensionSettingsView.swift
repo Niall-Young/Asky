@@ -6,6 +6,8 @@ import ToolService
 struct SearchExtensionSettingsView: View {
     @Bindable var app: AppModel
     @State private var requestedRebuild = false
+    @State private var confirmingReset = false
+    @State private var stats: FileIndexStats?
 
     var body: some View {
         LauncherCatalogPage(app: app, tab: .search, commands: ["files"]) {
@@ -20,21 +22,6 @@ struct SearchExtensionSettingsView: View {
             DSFormCardBlock(heading: L10n.text("系统权限")) {
                 FeaturePermissionCell(permission: .fullDiskAccess, toast: app.settingsToast)
                     .help(L10n.text("授权完全磁盘访问以索引桌面、文稿与下载"))
-            }
-            DSFormCardBlock(heading: L10n.text("本地索引")) {
-                FileIndexStatusRow(status: app.fileIndexStatus, rebuild: {
-                    app.rebuildFileIndex()
-                    requestedRebuild = app.fileIndexStatus.isIndexing
-                }, cancel: {
-                    requestedRebuild = false
-                    app.onCancelFileIndex?()
-                })
-                .settingsHighlightTarget("search-rebuild-index", router: app.settingsRouter)
-                .onChange(of: app.fileIndexStatus) { _, status in
-                    guard requestedRebuild, !status.isIndexing else { return }
-                    requestedRebuild = false
-                    if case .failed(let message) = status { app.settingsToast.showError(L10n.text(message)) }
-                }
             }
             DSFormCardBlock(heading: NSLocalizedString("搜索范围", comment: "")) {
                 FeatureSwitchRow(title: NSLocalizedString("遵循 .gitignore 与 .ignore", comment: ""), isOn: $app.settings.respectsGitignore)
@@ -62,6 +49,100 @@ struct SearchExtensionSettingsView: View {
                     ]).fixedSize()
                 }
             }
+            DSFormCardBlock(heading: L10n.text("本地索引")) {
+                FileIndexStatusRow(status: app.fileIndexStatus, rebuild: {
+                    app.rebuildFileIndex()
+                    requestedRebuild = app.fileIndexStatus.isIndexing
+                }, cancel: {
+                    requestedRebuild = false
+                    app.onCancelFileIndex?()
+                })
+                .settingsHighlightTarget("search-rebuild-index", router: app.settingsRouter)
+                .onChange(of: app.fileIndexStatus) { _, status in
+                    guard !status.isIndexing else { return }
+                    guard requestedRebuild || status == .failed(message: "磁盘空间不足，索引已停止") else { return }
+                    requestedRebuild = false
+                    if case .failed(let message) = status { app.settingsToast.showError(L10n.text(message)) }
+                }
+                protectionSwitch(L10n.text("索引网络盘与外置磁盘"), L10n.text("包括搜索范围内挂载的网络共享卷、外置磁盘和虚拟文件系统"),
+                                 "search-volumes", $app.settings.indexProtection.indexNetworkAndRemovableDrives)
+                protectionSwitch(L10n.text("保留已推出卷的索引文件"), L10n.text("磁盘或网络共享断开后保留已索引的条目"),
+                                 "search-keep-volumes", $app.settings.indexProtection.keepFilesFromRemovedVolumes)
+                protectionSwitch(L10n.text("低磁盘空间时阻止构建索引"), L10n.text("可用空间不足以容纳预计的索引时停止构建"),
+                                 "search-space", $app.settings.indexProtection.enforceLowDiskSpaceBlock)
+                DSCell(title: L10n.text("重置为默认设置"), subtitle: L10n.text("恢复所有文件搜索设置，包括搜索范围和忽略规则")) {
+                    DSButton(title: L10n.text("重置")) { confirmingReset = true }
+                        .fixedSize()
+                        .overlay(DSRadius.shape(DSRadius.sm).strokeBorder(DSColor.Border.subtle, lineWidth: DSBorderWidth.hairline))
+                }
+            }
+            FileIndexStatsCard(stats: stats)
+                .settingsHighlightTarget("search-stats", router: app.settingsRouter)
+        }
+        .task(id: app.fileIndexRevision) {
+            guard let index = app.fileIndex else { return }
+            let result = await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async { continuation.resume(returning: index.statistics()) }
+            }
+            if !Task.isCancelled { stats = result }
+        }
+        .appDialog(L10n.text("重置文件搜索设置？"), isPresented: $confirmingReset,
+                   details: [L10n.text("恢复所有文件搜索设置，包括搜索范围和忽略规则")], risk: .destructive,
+                   buttons: [L10n.text("重置"), L10n.text("取消")]) { response in
+            guard response == 0 else { return }
+            let defaults = SettingsPreferences()
+            app.preferences.fileSearchEnabled = defaults.fileSearchEnabled
+            app.preferences.showFilesInRootSearch = defaults.showFilesInRootSearch
+            app.preferences.folderBackspaceBehavior = defaults.folderBackspaceBehavior
+            app.settings.resetFileSearch()
+            app.fileIndexRevision &+= 1
+        }
+    }
+
+    private func protectionSwitch(_ title: String, _ detail: String, _ id: String, _ value: Binding<Bool>) -> some View {
+        DSCell(title: title, subtitle: detail) { DSSwitch(title: title, isOn: value) }
+            .settingsHighlightTarget(id, router: app.settingsRouter)
+    }
+}
+
+private struct FileIndexStatsCard: View {
+    let stats: FileIndexStats?
+
+    private var duration: String {
+        guard let ms = stats?.durationMS else { return "—" }
+        let duration = Duration.milliseconds(ms)
+        if ms < 1000 { return duration.formatted(.units(allowed: [.milliseconds], width: .narrow)) }
+        return duration.formatted(.units(allowed: [.seconds], width: .narrow, fractionalPart: .show(length: 1)))
+    }
+
+    private var rows: [(String, String)] {
+        [
+            (L10n.text("磁盘占用"), stats.map { ByteCountFormatter.string(fromByteCount: $0.diskBytes, countStyle: .file) } ?? "—"),
+            (L10n.text("总条目数"), stats?.total.formatted() ?? "—"),
+            (L10n.text("索引文件数"), stats?.files.formatted() ?? "—"),
+            (L10n.text("目录"), stats?.directories.formatted() ?? "—"),
+            (L10n.text("符号链接"), stats?.symlinks.formatted() ?? "—"),
+            (L10n.text("无效条目"), stats?.invalid.formatted() ?? "—"),
+            (L10n.text("上次耗时"), duration)
+        ]
+    }
+
+    var body: some View {
+        DSFormCardBlock(heading: L10n.text("索引统计")) {
+            VStack(spacing: DSSpacing.none) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                    HStack {
+                        DSLabel(row.0).dsTextStyle(.cellTitle, color: DSColor.Text.secondary)
+                        Spacer()
+                        DSLabel(row.1).dsTextStyle(.cellTitle, color: DSColor.Text.primary).monospacedDigit()
+                    }
+                    .padding(.horizontal, DSSpacing.sm)
+                    .frame(height: DSSizing.cellCompactRowHeight)
+                    .background {
+                        if index.isMultiple(of: 2) { DSRadius.shape(DSRadius.sm).fill(DSColor.Surface.settingsField) }
+                    }
+                }
+            }.padding(DSSpacing.sm)
         }
     }
 }
@@ -269,6 +350,26 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
                 iconAsset: iconAsset,
                 keywords: ["gitignore", ".ignore", "忽略", "仓库", "git"],
                 destination: .extensionModule(.search, highlightID: "search-respect-gitignore")
+            ),
+            SettingsSearchItem(
+                id: "search-volumes", title: L10n.text("索引网络盘与外置磁盘"), breadcrumb: crumb,
+                iconAsset: iconAsset, keywords: ["network"],
+                destination: .extensionModule(.search, highlightID: "search-volumes")
+            ),
+            SettingsSearchItem(
+                id: "search-keep-volumes", title: L10n.text("保留已推出卷的索引文件"), breadcrumb: crumb,
+                iconAsset: iconAsset, keywords: ["removable"],
+                destination: .extensionModule(.search, highlightID: "search-keep-volumes")
+            ),
+            SettingsSearchItem(
+                id: "search-space", title: L10n.text("低磁盘空间时阻止构建索引"), breadcrumb: crumb,
+                iconAsset: iconAsset, keywords: ["disk"],
+                destination: .extensionModule(.search, highlightID: "search-space")
+            ),
+            SettingsSearchItem(
+                id: "search-stats", title: L10n.text("索引统计"), breadcrumb: crumb,
+                iconAsset: iconAsset, keywords: ["stats"],
+                destination: .extensionModule(.search, highlightID: "search-stats")
             ),
             SettingsSearchItem(
                 id: "search-timezone",
