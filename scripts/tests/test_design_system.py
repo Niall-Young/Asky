@@ -21,7 +21,6 @@ class DesignSystemTokenTests(unittest.TestCase):
             ("Settings/Components/SettingsInputFields.swift", ["configuration.label", "DSLabel(title)"]),
             ("Settings/Components/SettingsMetrics.swift", ["DSLabel(title)"]),
             ("Settings/Pages/Extensions/WindowManagementSettingsView.swift", ["DSLabel(title)"]),
-            ("Settings/Pages/Extensions/WindowRoomEditorDialog.swift", ["DSLabel(label)"]),
         ):
             code = rules._swift_code((source / path).read_text())
             for label in labels:
@@ -375,6 +374,7 @@ class DesignSystemTokenTests(unittest.TestCase):
                 self.assertIn(label + ".foregroundStyle(DSColor.Text.formLabel)", (source / (file + ".swift")).read_text())
         scene = (source / "Settings/Pages/Extensions/WindowRoomEditorDialog.swift").read_text()
         self.assertIn("DSFormLabel(axis)", scene)
+        self.assertIn("DSFormLabel(label)", scene)
         controls = (source / "DesignSystem/Components/DSControls.swift").read_text()
         self.assertIn('DSFormLabel(L10n.text("位置"))', controls)
         inspector = (source / "Screenshot/ScreenshotBeautifyInspector.swift").read_text()
@@ -394,8 +394,13 @@ class DesignSystemTokenTests(unittest.TestCase):
                 'func fieldLabel() -> some View { Text(name).foregroundStyle(DSColor.Text.%s) }',
                 'LauncherFormLabel(title).fixedSize().foregroundColor(DSColor.Text.%s)',
                 'DSLabel(name).dsTextStyle(.body, color: DSColor.Text.%s)\nSpacer()\nDSInput(text: $name)',
+                'Text(title).foregroundStyle(DSColor.Text.%s)\nSpacer(minLength: 0)\nDSSwitch(title: title, isOn: $enabled)',
             ):
                 self.assertTrue(any("[E46] Use DSColor.Text.formLabel" in e for e in self.check(sample % color, "Launcher")))
+        switch_row = 'HStack { DSLabel(title).dsTextStyle(.cellTitle)\nSpacer()\nDSSwitch(title: title, isOn: $on) }'
+        self.assertTrue(list(rules._form_label_violations(switch_row)))
+        self.assertFalse(list(rules._form_label_violations(
+            switch_row + '.frame(height: DSSizing.cellSingleHeight).dsRowBoundary()')))
         self.assertFalse(self.check('DSCell(title: name) { DSLabel(value).dsTextStyle(.control, color: DSColor.Text.primary) }'))
         self.assertFalse(self.check('struct FormLabel: View { var body: some View { DSLabel(title).dsTextStyle(.body, color: DSColor.Text.formLabel) } }'))
 

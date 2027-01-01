@@ -417,6 +417,7 @@ struct DSPositionGrid: View {
     let title: (Int) -> String
     var probe: ((Int) -> String)?
     var overlayTooltips = false
+    var verticalSpacing = DSSpacing.sm
     let choose: (Int) -> Void
     @State private var hovered: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -428,11 +429,10 @@ struct DSPositionGrid: View {
     ]
 
     var body: some View {
-        let gap = DSSpacing.sm
-        let columns = Array(repeating: GridItem(.flexible(), spacing: gap), count: 3)
-        VStack(alignment: .leading, spacing: gap) {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: DSSpacing.sm), count: 3)
+        VStack(alignment: .leading, spacing: verticalSpacing) {
             DSFormLabel(L10n.text("位置"))
-            LazyVGrid(columns: columns, spacing: gap) {
+            LazyVGrid(columns: columns, spacing: verticalSpacing) {
                 ForEach(Self.icons.indices, id: \.self) { position in
                     let selected = selectedIndex == position
                     let select = { choose(position) }

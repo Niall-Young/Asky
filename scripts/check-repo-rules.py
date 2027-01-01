@@ -3634,8 +3634,8 @@ _FORM_LABEL_DECLARATION = re.compile(
     r'\b(?:struct|extension|func|var)\s+\w*(?:[Ff]ormLabel|[Ff]ieldLabel)\b[^{]*\{'
 )
 _FORM_INPUT = re.compile(
-    r'\b(?:DS(?:Input|AddressField|SecureField|PathField|IconInput|MultilineField|Select|Slider)|'
-    r'SettingsMultilineTextEditor|LauncherFieldInput|TextField|SecureField|TextEditor)\s*\('
+    r'\b(?:DS(?:Input|AddressField|SecureField|PathField|IconInput|MultilineField|Select|Slider|Switch|Stepper|SegmentedControl|Checkbox)|'
+    r'SettingsMultilineTextEditor|LauncherFieldInput|TextField|SecureField|TextEditor|Toggle|control)\s*\('
 )
 
 
@@ -3657,6 +3657,15 @@ def _form_label_violations(code: str):
         label = code[call.start():end]
         gap = _FORM_LABEL_GAP.match(code, end)
         if _FORM_INPUT.match(code, gap.end()) and '.sectionHeader' not in label and not _FORM_LABEL_INK.search(label):
+            # Some settings cards build their own single-height switch rows.
+            if '.cellTitle' in label:
+                stack = code.rfind('HStack', 0, call.start())
+                opening = code.find('{', stack, call.start()) if stack >= 0 else -1
+                if opening >= 0:
+                    row_end = _skip_balanced(code, opening, '{', '}')
+                    modifiers = _extract_modifier_chain(code, row_end)
+                    if row_end > gap.end() and '.dsRowBoundary(' in modifiers and 'DSSizing.cellSingleHeight' in modifiers:
+                        continue
             yield call.start(), issue
     for call in re.finditer(r'\b\w*(?:FormLabel|FieldLabel)\s*\(', code):
         end = _skip_balanced(code, call.end() - 1, '(', ')')

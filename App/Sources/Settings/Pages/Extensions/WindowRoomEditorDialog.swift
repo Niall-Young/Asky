@@ -146,6 +146,7 @@ struct WindowRoomEditor: View {
                         if !items.isEmpty { windowSelector }
                         addButton
                     }
+                    .dsGeometrySample("roomAppRow")
                     if form.needsAccessibility {
                         DSLauncherPermissionRow(title: L10n.text("需要辅助功能权限"), actionTitle: L10n.text("去授权"),
                                                 prominent: true) {
@@ -235,7 +236,7 @@ struct WindowRoomEditor: View {
 
     private func option<Control: View>(_ label: String, @ViewBuilder control: () -> Control) -> some View {
         HStack(spacing: DSSpacing.sm) {
-            DSLabel(label).dsTextStyle(.cellTitle).dsGeometrySample("roomLabel-" + label)
+            DSFormLabel(label).dsGeometrySample("roomLabel-" + label)
             Spacer(minLength: 0)
             control().dsGeometrySample("roomControl-" + label)
         }.frame(minHeight: DSSizing.formInputHeight)
@@ -276,9 +277,11 @@ struct WindowRoomEditor: View {
 
     private func placementControls(_ item: WindowRoomItem) -> some View {
         let row = form.binding(for: item)
-        return VStack(spacing: DSSpacing.sm) {
-            WindowPlacementPicker(row: row, screens: connectedScreens, variant: variant)
+        let spacing = launcher ? DSSpacing.md : DSSpacing.lg
+        return VStack(spacing: spacing) {
+            WindowPlacementPicker(row: row, screens: connectedScreens, variant: variant, spacing: spacing)
         }
+        .padding(.top, spacing)
     }
 }
 
@@ -286,6 +289,7 @@ private struct WindowPlacementPicker: View {
     @Binding var row: WindowRoomItem
     let screens: [WindowRoomScreen]
     let variant: DSFieldVariant
+    let spacing: CGFloat
     @State private var editingCoordinates = false
 
     private enum Choice: Hashable {
@@ -331,6 +335,7 @@ private struct WindowPlacementPicker: View {
 
     var body: some View {
         positionGrid
+            .dsGeometrySample("roomPosition")
             .contextMenu {
                 ForEach(options, id: \.0) { option, title in
                     Button(title) { choose(option) }
@@ -353,13 +358,14 @@ private struct WindowPlacementPicker: View {
     @ViewBuilder private var positionGrid: some View {
         if choice == .grid {
             DSPositionGrid(selectedIndex: coordinates.flatMap { Self.ninths.firstIndex(of: $0) },
-                           title: { Self.ninths[$0].percentSummary }, probe: { "room-ninth-\($0)" }) {
+                           title: { Self.ninths[$0].percentSummary }, probe: { "room-ninth-\($0)" },
+                           verticalSpacing: spacing) {
                 row.placement = .relative(Self.ninths[$0])
             }
         } else {
             DSPositionGrid(selectedIndex: Self.quickTiles.firstIndex { row.placement == .preset($0) },
                            title: { L10n.text(WindowTilingCatalog.command(Self.quickTiles[$0]).titleKey, table: .windowManagement) },
-                           probe: { "room-tile-" + Self.quickTiles[$0].rawValue }) {
+                           probe: { "room-tile-" + Self.quickTiles[$0].rawValue }, verticalSpacing: spacing) {
                 choose(.preset(Self.quickTiles[$0]))
             }
         }

@@ -4973,9 +4973,9 @@ extension LauncherWindowRegression {
             print("PASS window presets: default, apply, Custom retains keys, clear, edit and add")
         }
         if name == "launcher-editor" || name.hasPrefix("settings-") {
-            let title = DSTypography.Token.cellTitle
+            let title = DSTypography.Token.body
             try require(title.font == NSFont.systemFont(ofSize: 14, weight: .regular) && title.lineHeight == 22,
-                        "room labels must use the regular 14/22 cell title")
+                        "room labels must use regular 14/22 text")
             let axes = name == "settings-empty" ? [] : ["W", "H", "X", "Y"]
             for label in axes + ["其他窗口", "自动启动应用", "使用首选间距"].map({ L10n.text($0, table: .windowManagement) }) {
                 guard let text = measurements["roomLabel-" + label]?.last,
@@ -4984,6 +4984,19 @@ extension LauncherWindowRegression {
                 }
                 try require(abs(text.height - title.lineHeight) <= 0.5 && abs(text.midY - control.midY) <= 0.5,
                             "room label geometry \(label) \(text) vs \(control)")
+            }
+            if !axes.isEmpty {
+                guard let appRow = measurements["roomAppRow"]?.last,
+                      let position = measurements["roomPosition"]?.last,
+                      let grid = measurements["positionGrid"]?.last,
+                      let widthField = measurements["roomControl-W"]?.last,
+                      let origin = measurements["roomControl-X"]?.last else { throw CocoaError(.coderValueNotFound) }
+                let gaps = [position.minY - appRow.maxY, grid.minY - position.minY - title.lineHeight,
+                            widthField.minY - grid.maxY, origin.minY - widthField.maxY]
+                let compact = name == "launcher-editor"
+                let expected: [CGFloat] = compact ? [20, 12, 12, 12] : [24, 16, 16, 16]
+                try require(grid.width > 200 && grid.width <= 300 && grid.height == (compact ? 120 : 128) &&
+                            gaps == expected, "room placement grid \(grid), vertical gaps \(gaps)")
             }
         }
         if name == "launcher-editor" {
@@ -5031,8 +5044,6 @@ extension LauncherWindowRegression {
                     try require(draft.room.items[1] == other, "changing one tile changed its neighbor")
                     return frame
                 }
-                try require(measurements["positionGrid"]?.last.map { $0.width > 200 && $0.width <= inspector.width && $0.height == 112 } == true,
-                            "shared screenshot position picker geometry")
                 let commands: [WindowTilingCommandID] = [.topLeftQuarter, .topHalf, .topRightQuarter,
                     .leftHalf, .maximize, .rightHalf, .bottomLeftQuarter, .bottomHalf, .bottomRightQuarter]
                 var previews: [CGRect] = []
