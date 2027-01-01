@@ -1,5 +1,4 @@
 import SwiftUI
-import Theme
 
 /// Reduce the current view tree on every layout, including removals and localized label changes.
 private struct FormLabelWidth: PreferenceKey {
@@ -91,9 +90,10 @@ private struct AlignedLabeledContentStyle: LabeledContentStyle {
 
     @ViewBuilder private func label(_ configuration: Configuration) -> some View {
         if singleColumn {
-            configuration.label.font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtle)
-        } else {
+            // LauncherFormLabel already applies its own 14/22 baseline.
             configuration.label
+        } else {
+            configuration.label.dsTextStyle(.cellTitle)
         }
     }
 }

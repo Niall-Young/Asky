@@ -5,7 +5,7 @@ import Theme
 struct SettingsLabelStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .settingsInput, spacing: 24) {
-            configuration.label
+            configuration.label.dsTextStyle(.cellTitle)
             Spacer(minLength: 24)
             configuration.content.modifier(FormInputAlignment())
         }
@@ -42,7 +42,7 @@ private struct SettingsFieldRow<Control: View>: View {
             LabeledContent(title) { control }
         } else {
             HStack(alignment: .settingsInput, spacing: 24) {
-                Text(title)
+                DSLabel(title).dsTextStyle(.cellTitle)
                 Spacer(minLength: 24)
                 control.frame(width: SettingsMetrics.standardInputWidth)
             }
