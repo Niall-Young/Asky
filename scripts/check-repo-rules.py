@@ -3630,6 +3630,42 @@ _DS_BANS = {
 }
 
 
+_FORM_LABEL_DECLARATION = re.compile(
+    r'\b(?:struct|extension|func|var)\s+\w*(?:[Ff]ormLabel|[Ff]ieldLabel)\b[^{]*\{'
+)
+_FORM_INPUT = re.compile(
+    r'\b(?:DS(?:Input|AddressField|SecureField|PathField|IconInput|MultilineField|Select|Slider)|'
+    r'SettingsMultilineTextEditor|LauncherFieldInput|TextField|SecureField|TextEditor)\s*\('
+)
+
+
+_FORM_LABEL_GAP = re.compile(r'\s*(?:Spacer\([^()]*\)\s*)?')
+_FORM_LABEL_INK = re.compile(r'\bDSColor\.Text\.(?:formLabel|tertiary)\b')
+
+
+def _form_label_violations(code: str):
+    """Check label declarations and per-use overrides without recoloring a control's value or a DSCell."""
+    issue = 'Use DSColor.Text.formLabel (tertiary) for standalone form labels.'
+    for _, body, start in _find_type_body(code, _FORM_LABEL_DECLARATION):
+        if re.search(r'\b(?:Text|DSLabel)\s*\(', body) and not _FORM_LABEL_INK.search(body):
+            yield start, issue
+    # Catch a hand-written field label immediately preceding its editor, even in a new file.
+    for call in re.finditer(r'\b(?:Text|DSLabel)\s*\(', code):
+        end = _skip_balanced(code, call.end() - 1, '(', ')')
+        for modifier, args in _modifier_calls(code, end):
+            end = code.index(modifier, end) + len(modifier) + len(args)
+        label = code[call.start():end]
+        gap = _FORM_LABEL_GAP.match(code, end)
+        if _FORM_INPUT.match(code, gap.end()) and '.sectionHeader' not in label and not _FORM_LABEL_INK.search(label):
+            yield call.start(), issue
+    for call in re.finditer(r'\b\w*(?:FormLabel|FieldLabel)\s*\(', code):
+        end = _skip_balanced(code, call.end() - 1, '(', ')')
+        for modifier, args in _modifier_calls(code, end):
+            if modifier in ('.foregroundStyle', '.foregroundColor', '.dsTextStyle') and not _FORM_LABEL_INK.search(args):
+                yield call.start(), issue
+                break
+
+
 def _form_dialog_violations(code: str):
     forms = r'(?:DSFormDialog|DSSettingsDialogTemplate|DSDialogShell)'
     artwork = r'(?:\w*(?:icon|artwork|image|glyph|symbol)\w*)'
@@ -3786,6 +3822,10 @@ def check_design_system_tokens(root: Path) -> list[str]:
     )
     for path in sorted((root / 'App/Sources').rglob('*.swift')):
         source = path.read_text(encoding='utf-8')
+        if ('FormLabel' in source or 'FieldLabel' in source or _FORM_LABEL_DECLARATION.search(source)
+                or _FORM_INPUT.search(source)):
+            for offset, issue in _form_label_violations(_swift_code(source)):
+                errors.append(_runtime_error(path.relative_to(root), source, offset, '[E46] ' + issue))
         if _FEEDBACK_TYPE.search(source):
             for offset, issue in _feedback_violations(source):
                 errors.append(_runtime_error(path.relative_to(root), source, offset, '[E46] ' + issue))

@@ -18,11 +18,10 @@ class DesignSystemTokenTests(unittest.TestCase):
         source = scripts.parent / "App/Sources"
         for path, labels in (
             ("DesignSystem/Components/DSCells.swift", ["DSLabel(title)"]),
-            ("Settings/Components/HorizontalForm.swift", ["configuration.label"]),
             ("Settings/Components/SettingsInputFields.swift", ["configuration.label", "DSLabel(title)"]),
             ("Settings/Components/SettingsMetrics.swift", ["DSLabel(title)"]),
             ("Settings/Pages/Extensions/WindowManagementSettingsView.swift", ["DSLabel(title)"]),
-            ("Settings/Pages/Extensions/WindowRoomEditorDialog.swift", ["DSLabel(label)", "DSLabel(axis)"]),
+            ("Settings/Pages/Extensions/WindowRoomEditorDialog.swift", ["DSLabel(label)"]),
         ):
             code = rules._swift_code((source / path).read_text())
             for label in labels:
@@ -359,11 +358,52 @@ class DesignSystemTokenTests(unittest.TestCase):
         self.assertNotRegex(samples, r"\b(?:TextField|SecureField|TextEditor|Image|RoundedRectangle|Button)\s*[({]")
         self.assertNotRegex(samples, r"\.(?:shadow|blur|glassEffect|scaleEffect|rotationEffect|strokeBorder)\s*\(")
 
+    def test_form_label_color_and_cell_boundary(self):
+        source = scripts.parent / "App/Sources"
+        tokens = (source / "DesignSystem/Tokens/DSColor.swift").read_text()
+        self.assertIn("static let formLabel = tertiary", tokens)
+        self.assertNotIn("launcherLabel", tokens)
+        cells = (source / "DesignSystem/Components/DSCells.swift").read_text()
+        self.assertIn("DSLabel(title).dsTextStyle(.cellTitle).lineLimit(1)", cells)
+        self.assertNotIn("Text.formLabel", cells)
+        self.assertIn("color: Color = DSColor.Text.primary", (source / "DesignSystem/Tokens/DSTypography.swift").read_text())
+        for file, label in (
+            ("Launcher/LauncherSingleColumn", "configuration.label.launcherText(.form)"),
+            ("Agent/CardTemplates/ChatCardSurfaces", "Text(label).font(.system(size: 13, weight: .medium))"),
+        ):
+            with self.subTest(file=file):
+                self.assertIn(label + ".foregroundStyle(DSColor.Text.formLabel)", (source / (file + ".swift")).read_text())
+        scene = (source / "Settings/Pages/Extensions/WindowRoomEditorDialog.swift").read_text()
+        self.assertIn("DSFormLabel(axis)", scene)
+        controls = (source / "DesignSystem/Components/DSControls.swift").read_text()
+        self.assertIn('DSFormLabel(L10n.text("位置"))', controls)
+        inspector = (source / "Screenshot/ScreenshotBeautifyInspector.swift").read_text()
+        self.assertIn("DSFormLabel(title)", inspector)
+        self.assertIn('DSFormLabel(L10n.text("自定义颜色"))', inspector)
+        fields = (source / "DesignSystem/Components/DSFields.swift").read_text()
+        self.assertIn("DSLabel(title).dsTextStyle(.body, color: DSColor.Text.formLabel)", fields)
+        self.assertIn("configuration.label.dsTextStyle(.cellTitle, color: DSColor.Text.formLabel)",
+                      (source / "Settings/Components/HorizontalForm.swift").read_text())
+        self.assertNotIn("Text(field.label)", (source / "Launcher/PluginFields.swift").read_text())
+        self.assertIn("DSFormLabel(", (source / "DesignSystem/Storybook/DSComponentGallery.swift").read_text())
+
+    def test_form_label_gate(self):
+        for color in ("primary", "secondary"):
+            for sample in (
+                'struct CustomFormLabel: View { var body: some View { DSLabel(title).dsTextStyle(.body, color: DSColor.Text.%s) } }',
+                'func fieldLabel() -> some View { Text(name).foregroundStyle(DSColor.Text.%s) }',
+                'LauncherFormLabel(title).fixedSize().foregroundColor(DSColor.Text.%s)',
+                'DSLabel(name).dsTextStyle(.body, color: DSColor.Text.%s)\nSpacer()\nDSInput(text: $name)',
+            ):
+                self.assertTrue(any("[E46] Use DSColor.Text.formLabel" in e for e in self.check(sample % color, "Launcher")))
+        self.assertFalse(self.check('DSCell(title: name) { DSLabel(value).dsTextStyle(.control, color: DSColor.Text.primary) }'))
+        self.assertFalse(self.check('struct FormLabel: View { var body: some View { DSLabel(title).dsTextStyle(.body, color: DSColor.Text.formLabel) } }'))
+
     def test_launcher_form_surface_and_label_ownership(self):
         source = scripts.parent / "App/Sources"
         forms = (source / "DesignSystem/Launcher/DSLauncherForms.swift").read_text()
         self.assertIn("DSLabel(title).launcherText(.form)", forms)
-        self.assertIn(".foregroundStyle(DSColor.Text.launcherLabel)", forms)
+        self.assertIn(".foregroundStyle(DSColor.Text.formLabel)", forms)
         self.assertIn("spacing: DSLauncherSizing.labelGap", forms)
         self.assertIn("LabeledContent { value } label: { LauncherFormLabel(title) }", forms)
         self.assertIn(".fieldChrome(.launcher, focused: focused, hovered: false)", forms)

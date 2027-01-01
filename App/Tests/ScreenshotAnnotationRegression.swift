@@ -1056,12 +1056,14 @@ private enum ScreenshotAnnotationRegression {
                 let positions = ScreenshotBeautifyPosition.allCases
                 let cells = positions.compactMap { probe.frames[$0.title] }
                 precondition(cells.count == 9)
+                // DSPositionGrid fills the inspector below its standalone label.
+                let width = (rect.width - 2 * DSSpacing.lg - 2 * DSSpacing.sm) / 3
                 for (index, cell) in cells.enumerated() {
-                    precondition(cell.size == CGSize(width: 24, height: 24))
-                    precondition(cell.midX == cells[0].midX + CGFloat(index % 3) * 26)
-                    precondition(cell.midY == cells[0].midY + CGFloat(index / 3) * 26)
+                    precondition(cell.size == CGSize(width: width, height: DSSizing.formInputHeight), "Grid cell \(cell)")
+                    precondition(cell.minX == DSSpacing.lg + CGFloat(index % 3) * (width + DSSpacing.sm))
+                    precondition(cell.minY == cells[0].minY + CGFloat(index / 3) * (cell.height + DSSpacing.sm))
                 }
-                // Sample the tile clear of its text or center dot, compositing translucent
+                // Sample the tile clear of its text or position glyph, compositing translucent
                 // pixels over a representative desktop when native glass is unavailable offscreen.
                 let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
                 host.cacheDisplay(in: host.bounds, to: bitmap)
@@ -1078,11 +1080,13 @@ private enum ScreenshotAnnotationRegression {
                     let tile = brightness(selected.minX + 6, selected.minY + 5)
                     let track = brightness(idle.minX + 6, idle.minY + 5)
                     let background = brightness(8, selected.minY + 5)
-                    precondition(tile > track && tile - track < 0.18 && abs(tile - background) < 0.17,
+                    let brighter = selected != cells[4] || scheme == .dark
+                    precondition((brighter ? tile > track : tile < track) && abs(tile - track) < 0.18 && abs(tile - background) < 0.17,
                                  "Selection contrast: \(scheme), glass \(enabled), tile \(tile), track \(track), panel \(background)")
                     precondition(abs(track - background) < 0.09)
                     if selected == cells[4] {
-                        precondition(abs(brightness(selected.midX, selected.midY) - tile) > 0.4)
+                        let glyph = (-9...9).map { brightness(selected.midX + CGFloat($0), selected.midY) }
+                        precondition(glyph.contains { abs($0 - tile) > 0.4 })
                     }
                 }
                 for position in positions {

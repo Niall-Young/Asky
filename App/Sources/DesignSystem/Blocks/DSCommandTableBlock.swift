@@ -206,7 +206,7 @@ private struct DSCommandRow: View {
 
     private func drawer(_ instructions: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: DSSpacing.cellTextGap) {
-            DSLabel("Custom Instructions").dsTextStyle(.cellTitle)
+            DSFormLabel("Custom Instructions")
             DSLabel("How should Asky use this command?").dsTextStyle(.cellSubtitle, color: DSColor.Text.tertiary)
             DSMultilineField(text: instructions, placeholder: "Add custom instructions…")
                 .padding(.top, DSSpacing.sm)

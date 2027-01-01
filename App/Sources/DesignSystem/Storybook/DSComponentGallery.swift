@@ -185,7 +185,7 @@ struct DSComponentGallery: View {
                 }
             }
             HStack(alignment: .top, spacing: DSSpacing.md) {
-                DSLabel("Multiline").dsTextStyle(.cellTitle).padding(.top, DSSpacing.sm)
+                DSFormLabel("Multiline").padding(.top, DSSpacing.sm)
                 Spacer()
                 DSMultilineField(text: $instructions, placeholder: "Add custom instructions…")
                     .frame(width: DSSizing.addField * 2)

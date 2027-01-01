@@ -19,6 +19,28 @@ enum DesignSystemRegression {
         return NSBitmapImageRep(cgImage: renderer.cgImage!)
     }
 
+    // Compare opaque glyph interiors on clear surfaces, independent of the window backdrop.
+    private static func formLabelInk(_ scheme: ColorScheme) {
+        func peak(_ view: some View) -> CGFloat {
+            let image = bitmap(view, scheme)
+            var alpha: CGFloat = 0
+            for y in 0..<image.pixelsHigh {
+                for x in 0..<image.pixelsWide {
+                    alpha = max(alpha, image.colorAt(x: x, y: y)?.alphaComponent ?? 0)
+                }
+            }
+            return alpha
+        }
+        let title = "田田"
+        let tertiary = peak(DSColor.Text.tertiary.frame(width: 2, height: 2))
+        let primary = peak(DSColor.Text.primary.frame(width: 2, height: 2))
+        let field = peak(DSFormLabel(title).fixedSize())
+        let launcher = peak(LauncherFormLabel(title).fixedSize())
+        let cell = peak(DSCell(title: title) { EmptyView() }.frame(width: 120))
+        check(abs(field - tertiary) < 0.01 && abs(launcher - tertiary) < 0.01 && abs(cell - primary) < 0.01 && cell > field,
+              "Form label and cell ink \(scheme): \(field), \(launcher), \(cell)")
+    }
+
     // Read the ink, excluding antialiasing fringes. Compare two identical lines so the
     // distance between like glyphs measures the baseline pitch independently of padding.
     private static func typography(_ scheme: ColorScheme) {
@@ -1362,7 +1384,11 @@ enum DesignSystemRegression {
                     let channel = fills.map { $0[c] }
                     check((channel.max() ?? 0) - (channel.min() ?? 0) <= 1, "Field RGB \(fills)")
                 }
-                check(Set(colors).count == 1, "Label colors \(colors)")
+                // Translucent ink can round one RGB step differently on the fixed and scrolling backdrops.
+                for c in 0..<3 {
+                    let channel = colors.map { $0[c] }
+                    check((channel.max() ?? 0) - (channel.min() ?? 0) <= 1, "Label colors \(colors)")
+                }
                 check(Set(strokes).count == 1, "Field border RGB \(strokes)")
                 print("Forms dark=\(dark) stacked=\(stacked) fills=\(fills) borders=\(strokes) labels=\(colors)")
                 let boxes = column("launcher-check"), labels = column("launcher-check-title")
@@ -1370,7 +1396,9 @@ enum DesignSystemRegression {
                 let box = boxes[index], label = labels[index]
                 check(box.width == 16 && label.height == 22 && label.minX - box.maxX == 8 &&
                       box.midY == label.midY && box.minX == controlX, "Checkbox \(box) \(label)")
-                let delta = textInk(label, dark: dark).center - box.midY
+                let checkbox = textInk(label, dark: dark)
+                check(checkbox.color == colors.first, "Checkbox and field labels must match in \(dark ? "dark" : "light") mode")
+                let delta = checkbox.center - box.midY
                 check(abs(delta) <= 0.75, "Checkbox optical center \(delta)")
                 check(abs(rgb(box.minX, box.midY)[1] - rgb(box.minX - 2, box.midY)[1]) > 35, "Checkbox stroke")
                 print("Checkbox optical center \(delta) pt")
@@ -3006,6 +3034,7 @@ enum DesignSystemRegression {
         try await aiGallery(output: output)
         var paths = [NSBitmapImageRep]()
         for scheme in [ColorScheme.light, .dark] {
+            formLabelInk(scheme)
             typography(scheme)
             tagBaselines(scheme)
             controls(scheme)

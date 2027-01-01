@@ -420,7 +420,7 @@ private struct WindowPercentInput: View {
 
     var body: some View {
         HStack(spacing: DSSpacing.sm) {
-            DSLabel(axis).dsTextStyle(.cellTitle)
+            DSFormLabel(axis)
                 .frame(width: prefixWidth, alignment: .leading).dsGeometrySample("roomLabel-" + axis)
             DSInput(text: Binding(get: { draft ?? String(Int((value * 100).rounded())) }, set: { text in
                 if text.isEmpty { draft = ""; return }

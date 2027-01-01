@@ -95,7 +95,10 @@ struct PluginFields: View {
                         ForEach(sections) { section in
                             if section.id != sections.first?.id { Divider().padding(.horizontal, 16) }
                             if !section.title.isEmpty {
-                                LauncherField { Text(section.title).font(.system(size: 13, weight: .medium)) }
+                                LauncherField {
+                                    Text(section.title).font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(DSColor.Text.formLabel)
+                                }
                             }
                             VStack(spacing: 0) {
                                 ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, field in
@@ -154,7 +157,7 @@ struct PluginFields: View {
             Text(field.text ?? field.label).foregroundStyle(ThemeColor.kTextSubtle)
         case "preview":
             if let text = field.text, !text.isEmpty {
-                if !field.label.isEmpty { Text(field.label).foregroundStyle(ThemeColor.kTextSubtle) }
+                if !field.label.isEmpty { LauncherFormLabel(field.label) }
                 SettingsScrollView {
                     Text(text).font(.system(size: 13)).textSelection(.enabled)
                         .foregroundStyle(ThemeColor.kTextSubtle).frame(maxWidth: .infinity, alignment: .topLeading)

@@ -32,7 +32,7 @@ struct LauncherFormLabel: View {
 
     var body: some View {
         DSLabel(title).launcherText(.form)
-            .foregroundStyle(DSColor.Text.launcherLabel)
+            .foregroundStyle(DSColor.Text.formLabel)
             .launcherFormProbe("label-" + title)
             .accessibilityIdentifier("launcher-editor-label-\(title)")
     }
