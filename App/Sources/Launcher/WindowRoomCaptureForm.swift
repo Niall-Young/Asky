@@ -10,6 +10,36 @@ final class WindowRoomCaptureForm {
     let initial: WindowRoom?
     var room: WindowRoom
     var selectedID: UUID?
+    private var emptyDisplay: WindowRoomDisplayTarget = .primary
+
+    var selectedItem: WindowRoomItem? { room.items.first { $0.id == selectedID } }
+    var previewDisplay: WindowRoomDisplayTarget { selectedItem?.display ?? emptyDisplay }
+
+    func browse(_ screen: WindowRoomScreen, in screens: [WindowRoomScreen]) {
+        emptyDisplay = Self.target(for: screen, in: screens)
+        selectedID = room.items.first {
+            WindowRoomEngine.resolveScreen(for: $0.display, in: screens)?.screen.id == screen.id
+        }?.id
+    }
+
+    static func target(for screen: WindowRoomScreen, in screens: [WindowRoomScreen]) -> WindowRoomDisplayTarget {
+        guard !screen.isPrimary else { return .primary }
+        let ordered = WindowTilingEngine.orderedScreens(screens.map(\.tilingScreen))
+        return .display(id: screen.id, localizedName: screen.localizedName,
+                        orderedIndex: ordered.firstIndex { $0.id == screen.id } ?? 0)
+    }
+
+    func removeSelected(in screens: [WindowRoomScreen]) {
+        guard let index = room.items.firstIndex(where: { $0.id == selectedID }) else { return }
+        let removed = room.items.remove(at: index)
+        if let screen = WindowRoomEngine.resolveScreen(for: removed.display, in: screens)?.screen {
+            browse(screen, in: screens)
+        } else {
+            selectedID = nil
+        }
+        if selectedID == nil { selectedID = room.items.first?.id }
+    }
+
     var capturing = false
     var needsAccessibility = false
     var captureError: String?
@@ -123,7 +153,7 @@ final class WindowRoomCaptureForm {
                 guard let self else { return }
                 let preset: WindowTilingCommandID = room.items.count.isMultiple(of: 2) ? .leftHalf : .rightHalf
                 append([WindowRoomItem(bundleIdentifier: app.bundleIdentifier, applicationName: app.name,
-                                       applicationPath: app.path, placement: .preset(preset))])
+                                       applicationPath: app.path, display: previewDisplay, placement: .preset(preset))])
             }))
         }
         return rows

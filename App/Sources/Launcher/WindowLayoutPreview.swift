@@ -9,9 +9,9 @@ struct WindowDisplayCaption: View {
 
     var body: some View {
         HStack(spacing: DSSpacing.sm) {
-            DSLabel(screen.localizedName).dsTextStyle(.body, color: DSColor.Text.secondary).lineLimit(1)
+            DSLabel(screen.localizedName).dsTextStyle(.caption, color: DSColor.Text.secondary).lineLimit(1)
             DSLabel("\(Int(screen.frame.width)) × \(Int(screen.frame.height))")
-                .dsTextStyle(.body, color: DSColor.Text.secondary).fixedSize()
+                .dsTextStyle(.caption, color: DSColor.Text.secondary).fixedSize()
         }
     }
 }
@@ -47,9 +47,12 @@ struct WindowLayoutPreview: View {
                         let active = item.id == selected
                         Group {
                             if let select {
-                                Button { select(item.id) } label: {
+                                let choose = { select(item.id) }
+                                Button(action: choose) {
                                     window(item, size: frame.size, active: active)
                                 }.buttonStyle(.pressless).dsControlFocus().accessibilityLabel(item.applicationName)
+                                    .accessibilityAddTraits(active ? .isSelected : [])
+                                    .dsActionProbe("sceneWindow-" + item.id.uuidString, action: choose)
                             } else {
                                 window(item, size: frame.size, active: false)
                             }
@@ -133,7 +136,9 @@ struct WindowLayoutPreview: View {
     private func window(_ item: WindowRoomItem?, size: CGSize, active: Bool) -> some View {
         let shape = DSRadius.shape(DSRadius.sm)
         let iconSize = min(32, min(size.width, size.height) * 0.46)
-        return shape.fill(DSColor.Surface.cardElevated.opacity(active ? 0.96 : 0.72))
+        let selectedWindow = active && item != nil
+        let blue = Color(nsColor: .systemBlue)
+        return shape.fill(selectedWindow ? blue.opacity(0.46) : DSColor.Surface.cardElevated.opacity(active ? 0.96 : 0.72))
             .overlay(alignment: .top) {
                 if size.height > 34 {
                     DSColor.Border.subtle.frame(height: 10)
@@ -153,7 +158,7 @@ struct WindowLayoutPreview: View {
             }
             .clipShape(shape)
             .overlay {
-                shape.strokeBorder(active ? DSColor.Border.focus : DSColor.Border.glassRim,
+                shape.strokeBorder(selectedWindow ? blue : (active ? DSColor.Border.focus : DSColor.Border.glassRim),
                                    lineWidth: active ? DSBorderWidth.focus : DSBorderWidth.regular)
             }
             .frame(width: size.width, height: size.height)

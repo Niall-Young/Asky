@@ -59,14 +59,16 @@ struct WindowRoomEditor: View {
     private var variant: DSFieldVariant { launcher ? .launcher : .settings }
     private var items: [WindowRoomItem] { form.room.items }
     private var screen: WindowRoomScreen? {
-        let item = items.first { $0.id == form.selectedID } ?? items.first
-        return WindowRoomEngine.resolveScreen(for: item?.display ?? .primary, in: connectedScreens)?.screen
+        WindowRoomEngine.resolveScreen(for: form.previewDisplay, in: connectedScreens)?.screen
     }
 
     var body: some View {
         VStack(spacing: DSSpacing.none) {
             HStack(spacing: DSSpacing.lg) {
                 preview
+                    .overlay(alignment: .trailing) {
+                        DSColor.Border.divider.frame(width: DSBorderWidth.hairline).offset(x: DSSpacing.lg / 2)
+                    }
                 inspector.frame(width: 300).dsGeometrySample("roomInspector")
             }
             .padding(launcher ? DSSpacing.lg : DSSpacing.none)
@@ -102,7 +104,29 @@ struct WindowRoomEditor: View {
                                     selected: form.selectedID, options: app.preferences.windowTilingOptions) { id in
                     form.selectedID = id
                 }
-                WindowDisplayCaption(screen: screen)
+                HStack(spacing: DSSpacing.sm) {
+                    WindowDisplayCaption(screen: screen)
+                    Spacer(minLength: 0)
+                    if connectedScreens.count > 1 {
+                        ForEach(Array(connectedScreens.enumerated()), id: \.element.id) { index, display in
+                            let current = display.id == screen.id
+                            Button {
+                                if !current { form.browse(display, in: connectedScreens) }
+                            } label: {
+                                DSLabel(String(index + 1)).dsTextStyle(.caption)
+                                    .frame(width: 24, height: 24)
+                                    .overlay {
+                                        DSRadius.shape(DSRadius.xs).strokeBorder(
+                                            current ? DSColor.Text.primary : DSColor.Border.default,
+                                            lineWidth: DSBorderWidth.regular)
+                                    }.contentShape(Rectangle())
+                            }
+                            .buttonStyle(.pressScale).help(display.localizedName)
+                            .accessibilityLabel(display.localizedName)
+                            .accessibilityAddTraits(current ? .isSelected : [])
+                        }
+                    }
+                }
             } else {
                 LauncherCatalogEmpty(message: L10n.text("暂无窗口")).frame(maxHeight: .infinity)
             }
@@ -111,7 +135,7 @@ struct WindowRoomEditor: View {
     }
 
     private var inspector: some View {
-        ScrollViewReader { proxy in
+        GeometryReader { bounds in
             SettingsScrollView {
                 VStack(alignment: .leading, spacing: DSSpacing.sm) {
                     HStack(spacing: DSSpacing.sm) {
@@ -119,10 +143,14 @@ struct WindowRoomEditor: View {
                                      selection: $form.room.iconSymbol, variant: variant)
                         DSInput(text: $form.room.name, placeholder: L10n.text("场景名称"), variant: variant)
                     }
-                    HStack {
-                        DSLabel(L10n.text("窗口")).dsTextStyle(.body)
-                        Spacer()
+                    divider
+                    HStack(spacing: DSSpacing.sm) {
+                        windowSelector
                         addButton
+                        if form.selectedItem != nil {
+                            SettingsIconButton(systemImage: "trash") { form.removeSelected(in: connectedScreens) }
+                                .accessibilityLabel(L10n.text("移除条目")).help(L10n.text("移除条目"))
+                        }
                     }
                     if form.needsAccessibility {
                         DSLauncherPermissionRow(title: L10n.text("需要辅助功能权限"), actionTitle: L10n.text("去授权"),
@@ -131,61 +159,83 @@ struct WindowRoomEditor: View {
                         }
                     } else if let error = form.captureError {
                         DSFeedback(message: error)
-                    } else if items.isEmpty && !form.capturing {
-                        DSLabel(L10n.text("暂无窗口")).dsTextStyle(.body, color: DSColor.Text.tertiary)
-                            .frame(maxWidth: .infinity, minHeight: DSSizing.cellSingleHeight)
                     }
-                    ForEach(items) { item in
-                        DSSectionCard {
-                            itemRow(item)
-                            if form.selectedID == item.id {
-                                placementControls(item)
-                            }
-                        }.id(item.id)
+                    if let item = form.selectedItem {
+                        placementControls(item).id(item.id)
                     }
+                    Spacer(minLength: 0)
+                    divider
                     options
                 }
                 .padding(.vertical, DSSpacing.xs)
-            }
-            .onChange(of: form.selectedID) { _, id in
-                if let id { proxy.scrollTo(id, anchor: .top) }
+                .frame(minHeight: bounds.size.height)
             }
         }
+    }
+
+    private var divider: some View {
+        DSColor.Border.divider.frame(height: DSBorderWidth.hairline).padding(.vertical, DSSpacing.sm)
+    }
+
+    @State private var selectorHovered = false
+
+    private var windowSelector: some View {
+        let selected = form.selectedItem
+        let counts = Dictionary(grouping: items, by: \.applicationName).mapValues(\.count)
+        let choices = items.enumerated().map { index, item in
+            let hint = item.windowTitleHint.flatMap { $0.isEmpty || $0 == item.applicationName ? nil : $0 }
+            let title = hint.map { "\(item.applicationName) — \($0)" } ?? item.applicationName
+            let name = counts[item.applicationName] == 1 ? title : "\(index + 1)  \(title)"
+            return (Optional(item.id), name)
+        }
+        let label = choices.first { $0.0 == selected?.id }?.1 ?? L10n.text("暂无窗口")
+        return SettingsChoice(selection: $form.selectedID, options: choices, triggerSize: .compact,
+                              allowsNoSelection: true, customTrigger: { expanded, focused in
+            AnyView(HStack(spacing: DSSpacing.sm) {
+                if let selected {
+                    WindowRoomAppIcon(bundleID: selected.bundleIdentifier, path: selected.applicationPath, size: 18)
+                }
+                DSLabel(label)
+                    .dsTextStyle(.control, color: selected == nil ? DSColor.Text.tertiary : DSColor.Text.primary)
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                SelectChevron(expanded: expanded, size: DSSizing.glyph, slot: DSSizing.compactIcon)
+                    .foregroundStyle(DSColor.Icon.secondary)
+            }
+            .padding(.horizontal, DSSpacing.sm).frame(height: DSSizing.formInputHeight)
+            .contentShape(Rectangle()).fieldChrome(variant, focused: focused, hovered: selectorHovered || expanded))
+        })
+        .disabled(items.isEmpty)
+        .onHover { selectorHovered = $0 && !items.isEmpty }
     }
 
     private var addButton: some View {
         let open = { form.openAddMenu(app: app) }
-        return DSFieldButton(title: L10n.text("添加"), icon: "plus", variant: variant, showsTitle: true, action: open)
+        return DSFieldButton(title: L10n.text("添加"), icon: "plus", variant: variant, action: open)
             .settingsListAnchor(form.addMenu, open: open)
             .disabled(form.capturing).dsActivityOverlay(form.capturing)
     }
 
-    private func itemRow(_ item: WindowRoomItem) -> some View {
-        let expanded = Binding(get: { form.selectedID == item.id }, set: { form.selectedID = $0 ? item.id : nil })
-        return DSCell(title: item.applicationName, helpText: item.windowTitleHint, disclosure: expanded,
-                      artwork: {
-                          WindowRoomAppIcon(bundleID: item.bundleIdentifier, path: item.applicationPath)
-                      }) {
-            SettingsIconButton(systemImage: "trash") {
-                if form.selectedID == item.id { form.selectedID = nil }
-                form.room.items.removeAll { $0.id == item.id }
-            }
-            .accessibilityLabel(L10n.text("移除条目")).help(L10n.text("移除条目"))
-        }
+    private func option<Control: View>(_ label: String, @ViewBuilder control: () -> Control) -> some View {
+        HStack(spacing: DSSpacing.sm) {
+            DSLabel(label).dsTextStyle(.caption, color: DSColor.Text.secondary)
+            Spacer(minLength: 0)
+            control()
+        }.frame(minHeight: DSSizing.formInputHeight)
     }
 
     private var options: some View {
-        DSSectionCard {
-            DSCell(title: L10n.text("其他窗口", table: .windowManagement)) {
+        VStack(spacing: DSSpacing.none) {
+            option(L10n.text("其他窗口", table: .windowManagement)) {
                 DSSelect(selection: $form.room.hideOtherWindows,
                          options: [(false, L10n.text("不处理", table: .windowManagement)),
                                    (true, L10n.text("隐藏其他应用", table: .windowManagement))])
             }
             let launch = L10n.text("自动启动应用", table: .windowManagement)
-            DSCell(title: launch) { DSSwitch(title: launch, isOn: $form.room.autoLaunchMissingApps) }
+            option(launch) { DSSwitch(title: launch, isOn: $form.room.autoLaunchMissingApps) }
             let gap = L10n.text("使用首选间距", table: .windowManagement)
-            DSCell(title: gap) { DSSwitch(title: gap, isOn: $form.usesGap) }
-            DSCell(title: L10n.text("快捷键")) {
+            option(gap) { DSSwitch(title: gap, isOn: $form.usesGap) }
+            option(L10n.text("快捷键")) {
                 LauncherCatalogRecorder(app: app, title: L10n.text("全局快捷键"), icon: .windowRoom(form.room.iconSymbol),
                                         shortcut: .init(label: form.room.hotKey?.label ?? "",
                                                         clear: { form.room.hotKey = nil }, apply: applyShortcut))
@@ -229,7 +279,7 @@ struct WindowRoomEditor: View {
                          style: .field, variant: variant)
             }
             WindowPlacementPicker(row: row, screens: connectedScreens, variant: variant)
-        }.padding(DSSpacing.md).dsRowBoundary()
+        }
     }
 
     private func displayOptions(for current: WindowRoomDisplayTarget) -> [(String, String)] {
@@ -267,9 +317,7 @@ struct WindowRoomEditor: View {
                     row.wrappedValue.display = .primary
                 } else if value.hasPrefix("screen:"), let id = Int(value.dropFirst("screen:".count)),
                           let screen = connectedScreens.first(where: { $0.id == id }) {
-                    let ordered = WindowTilingEngine.orderedScreens(connectedScreens.map(\.tilingScreen))
-                    let orderedIdx = ordered.firstIndex(where: { $0.id == id }) ?? 0
-                    row.wrappedValue.display = .display(id: screen.id, localizedName: screen.localizedName, orderedIndex: orderedIdx)
+                    row.wrappedValue.display = WindowRoomCaptureForm.target(for: screen, in: connectedScreens)
                 }
             }
         )

@@ -4633,6 +4633,25 @@ extension LauncherWindowRegression {
             WindowRoomItem(bundleIdentifier: "com.apple.Safari", applicationName: "Safari", placement: .preset(.leftHalf)),
             WindowRoomItem(bundleIdentifier: "com.apple.TextEdit", applicationName: "TextEdit", placement: .preset(.rightHalf))
         ], keyword: "desk")
+        let displays = [1, 2].map { id in
+            let frame = CGRect(x: (id - 1) * 1440, y: 0, width: 1440, height: 900)
+            return WindowRoomScreen(id: id, frame: frame, visibleFrame: frame, isPrimary: id == 1, localizedName: "Display \(id)")
+        }
+        let multi = WindowRoomCaptureForm(app: app, initial: room)
+        multi.browse(displays[1], in: displays)
+        try require(multi.selectedID == nil && multi.room == room, "browsing an empty display moved a window")
+        let safari = WindowRoomApplicationPick(bundleIdentifier: "com.apple.Safari", name: "Safari", path: "/Applications/Safari.app")
+        multi.insertionRows(windows: [], apps: [safari]).last?.insert?()
+        let added = multi.selectedID
+        try require(added != nil && added != room.items.first?.id &&
+                    WindowRoomEngine.resolveScreen(for: multi.previewDisplay, in: displays)?.screen.id == 2,
+                    "new application did not use the browsed display")
+        multi.browse(displays[0], in: displays)
+        try require(multi.selectedID == room.items.first?.id, "primary display selection")
+        multi.browse(displays[1], in: displays)
+        try require(multi.selectedID == added, "same app on second display")
+        multi.removeSelected(in: displays)
+        try require(multi.room == room && multi.selectedID == room.items.first?.id, "selection after removal")
         var hidden = WindowRoom(name: "Hidden", items: room.items)
         hidden.isEnabled = false
         app.preferences.windowRooms = [room, hidden]
@@ -5093,6 +5112,15 @@ extension LauncherWindowRegression {
                 draft.room = original
                 draft.selectedID = id
                 try await settle()
+                guard let selector = choices.first(where: { $0.itemTitles.count == 2 && $0.itemTitles[0].contains("Safari") }) else {
+                    throw CocoaError(.coderValueNotFound)
+                }
+                selector.selectItem(at: 1)
+                try await settle()
+                try require(draft.selectedID == other.id, "select second window")
+                probe.actions[key]?()
+                try await settle()
+                try require(draft.selectedID == id && selector.selectedIndex == 0, "preview must switch the inspector")
                 try require(draft.room == original && draft.canSave && submit.action != nil, "scene changed during menu close")
                 submit.action?()
                 print("PASS editor surfaces, position grid, live W/H/X/Y, grouped window/app search, arrow keys, Return, Esc and submit")
