@@ -495,7 +495,9 @@ extension LauncherModel {
             } catch let error as WindowSpaceError {
                 WindowRoomHUD.shared.show(L10n.text(error.messageKey), kind: .error)
             } catch {
-                // Ignore when no movable/resizable window is available behind the launcher.
+                if command.movesWindowAcrossSpaces, !(error is CancellationError) {
+                    WindowRoomHUD.shared.show(L10n.text("没有可调整的窗口"), kind: .error)
+                }
             }
         }
     }

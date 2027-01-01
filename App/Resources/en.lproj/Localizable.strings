@@ -1901,6 +1901,8 @@
 "无法读取桌面空间信息，请稍后重试" = "Couldn't read Spaces. Try again later.";
 "请在系统设置 › 键盘 › 键盘快捷键 › 调度中心中启用「向左移动一个空间」" = "Turn on “Move left a space” in System Settings › Keyboard › Keyboard Shortcuts › Mission Control.";
 "请在系统设置 › 键盘 › 键盘快捷键 › 调度中心中启用「向右移动一个空间」" = "Turn on “Move right a space” in System Settings › Keyboard › Keyboard Shortcuts › Mission Control.";
+"已在第一个空间，如需左侧空间，请在调度中心新建桌面并拖到最左侧" = "Already in the first Space. To add one on the left, create a desktop in Mission Control and drag it to the far left";
+"请等空间切换或拖拽结束后重试" = "Try again when the Space switch or drag ends";
 "已是第一个桌面空间" = "Already on the first Space";
 "已是最后一个桌面空间" = "Already on the last Space";
 "请先退出全屏，再将窗口移到其他空间" = "Exit full screen before moving the window to another Space.";

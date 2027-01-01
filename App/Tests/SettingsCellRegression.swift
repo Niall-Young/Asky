@@ -731,6 +731,33 @@ enum SettingsCellRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        if CommandLine.arguments.contains("--spaces") {
+            let defaults = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
+            precondition(defaults.windowTilingOptions.createsSpaceAtEnd)
+            for value in [false, true] {
+                app.preferences.windowMoveCreatesSpace = value
+                let data = try JSONEncoder().encode(app.preferences)
+                let restored = try JSONDecoder().decode(SettingsPreferences.self, from: data)
+                precondition(restored.windowTilingOptions.createsSpaceAtEnd == value)
+            }
+            app.preferences.windowManagementEnabled = true
+            let commands = WindowTilingCatalog.all.filter { $0.id.spaceDirection != nil }
+            precondition(commands.filter { $0.id.offersSpaceCreationOption }.map(\.id) == [.moveToNextSpace])
+            for scheme in [ColorScheme.light, .dark] {
+                let page = SettingsForm {
+                    SettingsSection(L10n.text("桌面空间", table: .windowManagement)) {
+                        ForEach(commands) { command in
+                            WindowCommandSettingsRow(app: app, command: command,
+                                expanded: command.id.offersSpaceCreationOption)
+                        }
+                    }
+                }.frame(width: 580, height: 440)
+                _ = try await snapshot("spaces", scheme, page)
+            }
+            precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+            print("PASS Spaces settings, isActive=false, Keychain.systemOperationCount=0")
+            return
+        }
         app.settings.fileScopes = ["/Users/Asky"]
         app.settings.excludedDirectories.append("~/Downloads/Archive")
         try await assertSettingsPages(root.appending(path: "pages"))

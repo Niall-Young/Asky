@@ -269,7 +269,7 @@ struct WindowCommandSettingsRow: View {
     @Bindable var app: AppModel
     let command: WindowTilingCommand
     var shortcutWidth: CGFloat = DSSizing.shortcutColumn
-    @State private var expanded = false
+    @State var expanded = false
     private var isVisible: Bool { app.preferences.isWindowCommandVisibleInLauncher(command.id) }
 
     var body: some View {

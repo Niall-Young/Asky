@@ -954,6 +954,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } catch is CancellationError {
             return .cancelled
         } catch {
+            if command.movesWindowAcrossSpaces {
+                let message = L10n.text("没有可调整的窗口")
+                WindowRoomHUD.shared.show(message, kind: .error)
+                return .failed(message)
+            }
             return .failed(error.localizedDescription)
         }
     }
