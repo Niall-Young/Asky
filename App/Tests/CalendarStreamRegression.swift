@@ -16,7 +16,7 @@ enum CalendarStreamRegression {
         let model = AgentModel(app: app)
         let store = ConversationStore(app.store)
         let cid = try store.create(title: "Calendar")
-        model.open(cid)
+        await model.open(cid)
         let event: JSONValue = ["title": "预备团集训", "calendar": "排练", "location": "四楼展厅",
                                 "start": "2027-01-03T08:30:00+08:00", "end": "2027-01-03T11:30:00+08:00"]
         func call(_ tool: String, _ id: String, _ turn: String) -> ActionRequest {
@@ -48,7 +48,7 @@ enum CalendarStreamRegression {
         let ids = group("first").content.map(\.id)
         precondition(ids.count == 4 && ids.prefix(2) == ["item-0", "item-1"] && ids.last == "read")
         precondition(group("first").content[2].kind == .assistant)
-        model.open(cid)
+        await model.open(cid)
         precondition(group("first").content.map(\.id) == ids)
         model.beginResponse(taskID: "stop")
         let action = call("calendar_create_event", "unknown", "stop")
@@ -57,10 +57,10 @@ enum CalendarStreamRegression {
         model.finishTask(conversationID: cid)
         let warning = NSLocalizedString("部分日程未能确认，请先查看日历，避免重复添加", comment: "")
         precondition(group("stop").content.map(\.text) == [warning])
-        model.open(try store.create(title: "Other"))
+        await model.open(try store.create(title: "Other"))
         model.reconcileInterruptedTool(action, result: ExecutionResult(requestID: action.requestID, status: .completed, readback: event), conversationID: cid)
         precondition(model.items.isEmpty)
-        model.open(cid)
+        await model.open(cid)
         let stopped = group("stop")
         precondition(stopped.content.count == 2 && stopped.content[0].isLiveCalendarResult)
         let stop = NSLocalizedString("已停止", comment: "")

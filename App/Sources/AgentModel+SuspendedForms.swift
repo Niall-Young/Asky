@@ -36,13 +36,6 @@ extension AgentModel {
         return suspended
     }
 
-    func restoreFormDrafts(in page: [ChatItem]? = nil) {
-        let snapshots = SuspendedTaskStore(app.store)
-        for item in page ?? items where item.canAnswerForm && item.text.contains("asky-form") && formValues[item.id] == nil {
-            if let draft = snapshots.draftAnswers(for: item.id) { formValues[item.id] = draft }
-        }
-    }
-
     func formAnswers(_ messageID: String) -> [String: [String]] {
         guard let item = items.first(where: { $0.id == messageID }) else { return [:] }
         if let submitted = item.submittedFormValues { return submitted }

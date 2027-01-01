@@ -2547,8 +2547,7 @@ private enum ScreenshotAnnotationRegression {
                 harness.presentedCount += 1
                 // Exercise the real cold-start window + timeline reload + focus request path headlessly.
                 agentWindow.prewarmIfNeeded()
-                agentWindow.model.reloadConversations()
-                agentWindow.model.resumeTimeline()
+                agentWindow.model.refreshWindowHistory(resume: true)
                 agentWindow.window?.requestComposerFocus()
                 if composerTextView.superview == nil {
                     agentWindow.window?.contentView?.addSubview(composerTextView)

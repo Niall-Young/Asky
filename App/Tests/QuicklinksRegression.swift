@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import Contracts
 import DirectActions
+import LocalStore
 import Router
 import Search
 import ToolService
@@ -20,7 +21,8 @@ enum QuicklinksRegression {
         Task { @MainActor in
             do {
                 try await run()
-                print("Quicklinks native regression passed")
+                precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+                print("Quicklinks native regression passed, isActive=false Keychain=0")
                 exit(0)
             } catch {
                 fputs("Quicklinks regression failed: \(error)\n", stderr)
@@ -145,6 +147,17 @@ enum QuicklinksRegression {
             applicationPath: "/Applications/Obsidian.app"
         )
         app.preferences.quicklinks = [webLink, clipLink, localLink, deeplink]
+
+        precondition(app.keychain.isIsolated)
+        try require(app.quicklinks.search("huacifanyi").first?.quicklink == clipLink, "cached initial Pinyin")
+        app.preferences.quicklinks[1].name = "项目"
+        try require(app.quicklinks.search("huacifanyi").isEmpty, "rename invalidates old candidate")
+        try require(app.quicklinks.search("xiangmu").contains { $0.quicklink.id == clipLink.id }, "new candidate")
+        app.preferences.setRecord(.quicklink(clipLink.id), enabled: false)
+        try require(!app.quicklinks.quicklinks.contains { $0.id == clipLink.id }, "disabled link invalidates registry")
+        app.preferences.setRecord(.quicklink(clipLink.id), enabled: true)
+        app.preferences.quicklinks[1] = clipLink
+        try require(app.quicklinks.search("huacifanyi").first?.quicklink == clipLink, "restored candidate")
 
         let reopened = try AppModel(root: root)
         try require(reopened.preferences.quicklinks == [webLink, clipLink, localLink, deeplink],
@@ -404,6 +417,9 @@ enum QuicklinksRegression {
         for id in ["quit", "terminal", "unknown"] {
             try require(await dispatch.resolve(.init(.command, id)) == nil, "invalid command " + id)
         }
+        // Command links require an enabled window provider, which is off in a fresh profile.
+        let managementEnabled = reopened.preferences.windowManagementEnabled
+        reopened.preferences.windowManagementEnabled = true
         for item in WindowTilingCatalog.all {
             let row = SearchResult(source: .keyword, target: TargetRef(kind: "window-command", identifier: item.id.rawValue),
                                    title: item.titleKey, actions: [.open], score: 100)
@@ -411,6 +427,7 @@ enum QuicklinksRegression {
             try require(AskyURLRoute.parse(link) == .success(.command(.init(.windowCommand, item.id.rawValue))),
                         "window command must round-trip")
         }
+        reopened.preferences.windowManagementEnabled = managementEnabled
         for action in SystemActionCatalog.all {
             let row = SearchResult(source: .keyword, target: TargetRef(kind: "system-action", identifier: action.id.rawValue),
                                    title: action.titleKey, actions: [.open], score: 100)

@@ -1,5 +1,6 @@
 import Contracts
 import Foundation
+import os
 
 public enum QuicklinkTargetKind: String, Sendable, Equatable, Hashable, Codable {
     case web
@@ -19,9 +20,45 @@ public enum QuicklinkError: Error, Equatable, Sendable {
 public struct QuicklinkContext: Sendable, Equatable {
     public var query: String
     public var clipboard: String
-    public var date: Date
-    public var timeZone: TimeZone
     public var homeDirectory: String
+    public var date: Date { didSet { clock = Clock(initialState: ClockState()) } }
+    public var timeZone: TimeZone { didSet { clock = Clock(initialState: ClockState()) } }
+
+    // Copies passed to search hits share one lazy rendering. Changing a copy detaches its clock.
+    private struct ClockState: Sendable {
+        var values: [String: String]?
+        var formatCount = 0
+    }
+    private typealias Clock = OSAllocatedUnfairLock<ClockState>
+    private var clock = Clock(initialState: ClockState())
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.query == rhs.query && lhs.clipboard == rhs.clipboard && lhs.date == rhs.date
+            && lhs.timeZone == rhs.timeZone && lhs.homeDirectory == rhs.homeDirectory
+    }
+
+    var clockFormatCount: Int { clock.withLock { $0.formatCount } }
+
+    fileprivate func placeholders(in template: String) -> [String: String] {
+        var values = ["{query}": query, "{clipboard}": clipboard]
+        guard template.contains("{date}") || template.contains("{time}") || template.contains("{datetime}") else {
+            return values
+        }
+        let rendered = clock.withLock { cached -> [String: String] in
+            if let values = cached.values { return values }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = timeZone
+            formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+            let stamp = formatter.string(from: date)
+            let result = ["{datetime}": stamp, "{date}": String(stamp.dropLast(9)), "{time}": String(stamp.suffix(8))]
+            cached.formatCount += 1
+            cached.values = result
+            return result
+        }
+        values.merge(rendered) { _, new in new }
+        return values
+    }
 
     public init(
         query: String = "",
@@ -270,7 +307,7 @@ public struct Quicklink: Codable, Equatable, Hashable, Identifiable, Sendable {
         guard !template.contains(where: \.isWhitespace) else {
             return .failure(.whitespaceInURL)
         }
-        let values = placeholderValues(for: context)
+        let values = context.placeholders(in: template)
         var encodedValues: [String: String] = [:]
         for (token, raw) in values where template.contains(token) {
             guard !containsControlCharacters(raw),
@@ -317,7 +354,7 @@ public struct Quicklink: Codable, Equatable, Hashable, Identifiable, Sendable {
             return .failure(.pathTraversal)
         }
 
-        let values = placeholderValues(for: context)
+        let values = context.placeholders(in: template)
         for token in ["{query}", "{clipboard}"] where template.contains(token) {
             let value = values[token] ?? ""
             if containsControlCharacters(value) {
@@ -398,26 +435,6 @@ public struct Quicklink: Codable, Equatable, Hashable, Identifiable, Sendable {
 
     // MARK: - Placeholders
 
-    private static func placeholderValues(for context: QuicklinkContext) -> [String: String] {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = context.timeZone
-
-        formatter.dateFormat = "yyyy-MM-dd"
-        let dateString = formatter.string(from: context.date)
-
-        formatter.dateFormat = "HH:mm:ss"
-        let timeString = formatter.string(from: context.date)
-
-        return [
-            "{query}": context.query,
-            "{clipboard}": context.clipboard,
-            "{date}": dateString,
-            "{time}": timeString,
-            "{datetime}": "\(dateString)T\(timeString)",
-        ]
-    }
-
     /// Single-pass scanner so substituted values containing placeholder text are never re-expanded.
     private static func expandPlaceholders(in template: String, replacements: [String: String]) -> String {
         var output = ""
@@ -465,9 +482,13 @@ public struct QuicklinkRegistry: Sendable, Equatable {
     }
 
     public let quicklinks: [Quicklink]
+    private let names: [PinyinCandidate?]
+    private let tags: [PinyinCandidate?]
 
     public init(quicklinks: [Quicklink] = []) {
         self.quicklinks = quicklinks
+        names = quicklinks.map { PinyinCandidate($0.name) }
+        tags = quicklinks.map { $0.tag.flatMap { PinyinCandidate($0) } }
     }
 
     /// Matches `<keyword> <query>` when the quicklink defines a keyword and accepts `{query}`.
@@ -499,7 +520,7 @@ public struct QuicklinkRegistry: Sendable, Equatable {
         let pinyinQuery = PinyinMatcher.normalizeQuery(trimmed)
         var hits: [SearchHit] = []
 
-        for quicklink in quicklinks {
+        for (index, quicklink) in quicklinks.enumerated() {
             if let kw = quicklink.normalizedKeyword, kw.caseInsensitiveCompare(trimmed) == .orderedSame {
                 hits.append(SearchHit(quicklink: quicklink, score: 100, isExactKeyword: true))
                 continue
@@ -514,7 +535,7 @@ public struct QuicklinkRegistry: Sendable, Equatable {
                 bestScore = 85
             }
 
-            if let pinyinQuery, let candidate = PinyinCandidate(quicklink.name),
+            if let pinyinQuery, let candidate = names[index],
                let pinyinScore = PinyinMatcher.score(queryBytes: pinyinQuery, in: candidate) {
                 let mapped = 70 + pinyinScore * 20
                 bestScore = max(bestScore ?? 0, mapped)
@@ -529,7 +550,10 @@ public struct QuicklinkRegistry: Sendable, Equatable {
                 }
             }
 
-            if let tag = quicklink.tag, tag.localizedStandardContains(trimmed) || PinyinMatcher.matches(trimmed, in: tag) {
+            let tagMatches = pinyinQuery.map { bytes in
+                tags[index].map { PinyinMatcher.matches(queryBytes: bytes, in: $0) } ?? false
+            } ?? false
+            if tagMatches || quicklink.tag?.localizedStandardContains(trimmed) == true {
                 bestScore = max(bestScore ?? 0, 65)
             }
 

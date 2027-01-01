@@ -26,7 +26,7 @@ enum TranscriptScrollRegression {
             _ = try store.append(conversationID: id, role: "user", text: "Question \(index)")
             _ = try store.append(conversationID: id, role: "assistant", text: "Reply \(index)")
         }
-        model.open(id)
+        await model.open(id)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 680),
                               styleMask: .borderless, backing: .buffered, defer: false)
         let host = NSHostingView(rootView: AgentView(model: model).background(Color(nsColor: .windowBackgroundColor)))
@@ -81,7 +81,7 @@ enum TranscriptScrollRegression {
         // Exercise the actual SwiftUI transcript while each provider chunk is paused.
         let chat = try store.create(title: "Stream")
         try store.append(conversationID: chat, role: "user", text: "周末想去走走，有什么建议？")
-        model.open(chat)
+        await model.open(chat)
         model.beginResponse(taskID: "stream")
         try await Task.sleep(for: .milliseconds(400))
         func textViews(_ view: NSView) -> [ChatSelectableTextView] {
@@ -170,7 +170,7 @@ enum TranscriptScrollRegression {
             try store.append(conversationID: history, role: i.isMultiple(of: 2) ? "user" : "assistant",
                              text: "Reading \(i)\n\nSecond **paragraph**")
         }
-        model.open(history)
+        await model.open(history)
         try await Task.sleep(for: .milliseconds(400))
         try await move(to: 500)
         host.layoutSubtreeIfNeeded()
@@ -187,7 +187,7 @@ enum TranscriptScrollRegression {
         let original = selected.string
         selected.setSelectedRange(NSRange(location: 0, length: 7))
         let previousCount = model.items.count
-        viewport.preserveReadingPosition { model.loadOlder(limit: AgentModel.scrollPage) }
+        await model.loadOlder(limit: AgentModel.scrollPage) { update in viewport.preserveReadingPosition(update) }
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(500))
         host.layoutSubtreeIfNeeded()
@@ -197,6 +197,6 @@ enum TranscriptScrollRegression {
         precondition(abs(before - after) <= 0.5, "Prepend moved selection from \(before) to \(after)")
         precondition(!window.isVisible && !NSApp.isActive)
         precondition(Keychain.systemOperationCount == 0)
-        print("Transcript scroll passed (\(appearance.rawValue))")
+        print("Transcript scroll passed (\(appearance.rawValue)) drift=\(abs(before - after))pt isActive=false Keychain=0")
     }
 }

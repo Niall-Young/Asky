@@ -240,7 +240,8 @@ final class AgentModel: AgentWindowState {
     func revealNotifiedReply(_ id: String) {
         guard !isRunning, pendingDeleteMessage == nil, let message = store.message(id) else { return }
         if !timelineMode && message.conversationID != conversationID {
-            resumeTimeline()
+            timelineMode = true
+            conversationID = nil
         }
         revealReply(id)
     }
@@ -261,13 +262,15 @@ final class AgentModel: AgentWindowState {
             let combined = older + [source] + newer
             seedSourcePreviews(for: combined)
             items = Self.historyItems(combined)
-            restoreFormDrafts()
+            do { formValues.merge(try store.draftAnswers(in: combined)) { current, _ in current } }
+            catch { Self.logger.error("Draft restoration failed: \(error, privacy: .private)") }
             hasOlder = older.count == Self.firstPage
             hasNewer = newer.count == Self.firstPage
             let prioritized = ([source] + older.reversed() + newer).map(Self.item)
             prefetchLinkCards(for: prioritized, newestFirst: false, olderCursor: hasOlder ? older.first : nil)
             pruneFormValues()
         }
+        historyGeneration &+= 1
         if let responseID = items.first(where: { $0.id == id })?.responseID {
             finishingStreams[responseID]?.reset()
         }
@@ -359,14 +362,14 @@ final class AgentModel: AgentWindowState {
             // Answers survive the reload; only drafts of the deleted messages are dropped below.
             let answers = self.formValues
             if let id = self.conversationID, ids.contains(id) {
-                self.open(nil)
+                await self.open(nil)
                 let drafts = Set(self.attachments.map(\.id))
                 self.attachmentThumbnails = self.attachmentThumbnails.filter { drafts.contains($0.key) }
             }
             self.reloadConversations()
-            if refreshTimeline { self.resumeTimeline() }
             self.formValues = answers
-            self.pruneFormValues()
+            if refreshTimeline { await self.resumeTimeline() }
+            else { self.pruneFormValues() }
         }
         let linkedObserver = NotificationCenter.default.addObserver(
             forName: ScreenshotCoordinator.didCaptureLinkedWindowMetadataNotification,
@@ -412,7 +415,10 @@ final class AgentModel: AgentWindowState {
 
     // MARK: History (native reads only; never starts Pi)
 
-    func reloadConversations() { conversations = store.list(limit: Self.firstPage) }
+    func reloadConversations() {
+        summaryGeneration &+= 1
+        conversations = store.list(limit: Self.firstPage)
+    }
 
     private func seedSourcePreviews(for messages: [StoredMessage]) {
         let ids = Array(Set(messages.map(\.conversationID)))
@@ -494,54 +500,61 @@ final class AgentModel: AgentWindowState {
         }
     }
 
-    func resumeTimeline() {
-        guard !isRunning else { return }
-        reloadTimelineTail()
+    @ObservationIgnored private var historyGeneration = 0
+    @ObservationIgnored private var pendingTail: Int?
+    #if DEBUG
+    @ObservationIgnored var beforeHistoryMerge: (() async -> Void)?
+    #endif
+
+    @ObservationIgnored private var summaryGeneration = 0
+
+    /// Window entry stays asynchronous, including the sidebar list. Only the transcript
+    /// needs to be ready before the first visible layout.
+    @discardableResult
+    func refreshWindowHistory(resume: Bool) -> Task<Void, Never>? {
+        summaryGeneration &+= 1
+        let revision = summaryGeneration
+        let store = store, limit = Self.firstPage
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let summaries = store.list(limit: limit)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, revision == self.summaryGeneration else { return }
+                self.conversations = summaries
+            }
+        }
+        guard resume, !isRunning else { return nil }
+        historyGeneration &+= 1
+        let generation = historyGeneration
+        return Task { [weak self] in
+            guard let self, !Task.isCancelled, generation == historyGeneration else { return }
+            await resumeTimeline()
+        }
     }
 
-    private func reloadTimelineTail() {
-        resetFinishingStreams()
-        replyNavigation = nil
-        pendingDeleteMessage = nil
-        timelineMode = true
-        hasNewer = false
-        let page = store.timeline(limit: Self.firstPage)
-        seedSourcePreviews(for: page)
-        var loaded = Self.historyItems(page)
-        hydrateToolDiffs(in: &loaded)
-        items = loaded
-        hasOlder = page.count == Self.firstPage
-        conversationID = latestLane?.conversationID
-        restoreFormDrafts(in: loaded)
-        prefetchLinkCards(for: loaded, newestFirst: true, olderCursor: hasOlder ? page.first : nil)
-        // Reloading the timeline must never discard answers the user has not submitted yet:
-        // drafts expire when their form is deleted or submitted, never because it left the page.
-        pruneFormValues()
+    func resumeTimeline() async {
+        guard !isRunning else { return }
+        await loadPage(.latest, limit: Self.firstPage, timeline: true, conversation: latestLane?.conversationID)
     }
 
-    func open(_ id: String?) {
+    func open(_ id: String?) async {
         guard !isRunning else { return }
-        resetFinishingStreams()
-        replyNavigation = nil
-        cancelLinkPrefetch()
-        pendingDeleteMessage = nil
-        timelineMode = false
-        conversationID = id
-        items = []
-        formValues = [:]
-        hasOlder = false
-        hasNewer = false
-        guard let id else { return }
-        let page = store.messages(conversationID: id, limit: Self.firstPage)
-        seedSourcePreviews(for: page)
-        var loaded = Self.historyItems(page)
-        hydrateToolDiffs(in: &loaded)
-        items = loaded
-        restoreFormDrafts()
-        hasOlder = page.count == Self.firstPage
-        prefetchLinkCards(for: loaded, newestFirst: true, olderCursor: hasOlder ? page.first : nil)
-        if let ref = conversations.first(where: { $0.id == id })?.runtimeSessionRef, let agent = app.agent {
-            Task { await agent.setSessionFile(ref, for: id) }
+        if let id {
+            guard await loadPage(.latest, limit: Self.firstPage, timeline: false, conversation: id) else { return }
+            if let ref = conversations.first(where: { $0.id == id })?.runtimeSessionRef, let agent = app.agent {
+                Task { await agent.setSessionFile(ref, for: id) }
+            }
+        } else {
+            historyGeneration &+= 1
+            resetFinishingStreams()
+            replyNavigation = nil
+            cancelLinkPrefetch()
+            pendingDeleteMessage = nil
+            timelineMode = false
+            conversationID = nil
+            items = []
+            formValues = [:]
+            hasOlder = false
+            hasNewer = false
         }
     }
 
@@ -556,7 +569,7 @@ final class AgentModel: AgentWindowState {
         stopAll()
         for lane in lanes { await lane.streamTask?.value }
         guard !isRunning else { return }
-        open(nil)
+        await open(nil)
         ledger.mergeHistorySnapshot([], mode: .replaceConversation(conversationID: nil))
         draft = ""
         quotes = []
@@ -579,52 +592,105 @@ final class AgentModel: AgentWindowState {
         return store.message(item.id, conversationID: cid)
     }
 
-    func loadOlder(limit: Int = AgentModel.firstPage) {
-        let pageSize = max(1, limit)
-        guard hasOlder, let cursor = items.lazy.compactMap({ self.storedMessage($0) }).first else { return }
-        let page = timelineMode
-            ? store.timeline(limit: pageSize, before: cursor)
-            : store.messages(conversationID: cursor.conversationID, limit: pageSize, beforeSeq: cursor.seq)
-        seedSourcePreviews(for: page)
-        var loaded = Self.historyItems(page)
-        hydrateToolDiffs(in: &loaded)
-        items.insert(contentsOf: loaded, at: 0)
-        restoreFormDrafts(in: loaded)
-        hasOlder = page.count == pageSize
-        if items.count > Self.window {
-            items.removeLast(items.count - Self.window)
-            hasNewer = true
-        }
-        prefetchLinkCards(for: loaded, newestFirst: true, olderCursor: hasOlder ? page.first : nil)
-        pruneFormValues()
+    typealias PageMerge = @MainActor (@MainActor () -> Void) -> Void
+
+    func loadOlder(limit: Int = AgentModel.firstPage, merge: PageMerge = { $0() }) async {
+        guard hasOlder, !items.isEmpty else { return }
+        await loadPage(.older(items.map(\.id)), limit: limit, timeline: timelineMode,
+                       conversation: conversationID, merge: merge)
     }
 
-    func loadNewer(limit: Int = AgentModel.firstPage) {
-        let pageSize = max(1, limit)
-        guard hasNewer, let cursor = items.reversed().lazy.compactMap({ self.storedMessage($0) }).first else { return }
-        let page = timelineMode
-            ? store.newerTimeline(after: cursor, limit: pageSize)
-            : store.newerMessages(conversationID: cursor.conversationID, afterSeq: cursor.seq, limit: pageSize)
-        seedSourcePreviews(for: page)
-        var loaded = Self.historyItems(page)
-        hydrateToolDiffs(in: &loaded)
-        items.append(contentsOf: loaded)
-        restoreFormDrafts(in: loaded)
-        hasNewer = page.count == pageSize
-        if items.count > Self.window {
-            items.removeFirst(items.count - Self.window)
-            hasOlder = true
-        }
-        prefetchLinkCards(for: loaded, newestFirst: false)
-        pruneFormValues()
+    func loadNewer(limit: Int = AgentModel.firstPage, merge: PageMerge = { $0() }) async {
+        guard hasNewer, !items.isEmpty else { return }
+        await loadPage(.newer(items.reversed().map(\.id)), limit: limit, timeline: timelineMode,
+                       conversation: conversationID, merge: merge)
     }
 
-    func loadLatestMessages() {
+    func loadLatestMessages() async {
         guard hasNewer else { return }
-        let answers = formValues
-        if timelineMode { reloadTimelineTail() } else { open(conversationID) }
-        formValues.merge(answers) { _, answer in answer }
-        pruneFormValues()
+        await loadPage(.latest, limit: Self.firstPage, timeline: timelineMode,
+                       conversation: timelineMode ? latestLane?.conversationID : conversationID)
+    }
+
+    @discardableResult
+    private func loadPage(_ request: TranscriptSnapshot.Page, limit: Int, timeline: Bool,
+                          conversation: String?, merge: PageMerge = { $0() }) async -> Bool {
+        historyGeneration &+= 1
+        let generation = historyGeneration
+        let origin = conversationID, wasTimeline = timelineMode
+        let originalIDs = items.map(\.id)
+        let drafts = formValues
+        let pageSize = max(1, limit)
+        let store = store
+        if case .latest = request { pendingTail = generation }
+        defer { if pendingTail == generation { pendingTail = nil } }
+        let snapshot: TranscriptSnapshot
+        do {
+            snapshot = try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    continuation.resume(with: Result {
+                        try store.transcriptSnapshot(conversationID: timeline ? nil : conversation,
+                                                     page: request, limit: pageSize, draftIDs: Set(drafts.keys))
+                    })
+                }
+            }
+        } catch {
+            Self.logger.error("Transcript read failed: \(error, privacy: .private)")
+            return false
+        }
+        #if DEBUG
+        await beforeHistoryMerge?()
+        #endif
+        guard !Task.isCancelled, generation == historyGeneration, origin == conversationID,
+              wasTimeline == timelineMode else { return false }
+        let currentIDs = items.map(\.id)
+        switch request {
+        case .older: guard currentIDs.starts(with: originalIDs) else { return false }
+        case .newer, .latest: guard currentIDs == originalIDs else { return false }
+        }
+        let page = snapshot.messages
+        var loaded = Self.historyItems(page)
+        hydrateToolDiffs(in: &loaded, records: snapshot.records)
+        merge {
+            let newestFirst: Bool
+            switch request {
+            case .latest:
+                resetFinishingStreams()
+                replyNavigation = nil
+                pendingDeleteMessage = nil
+                timelineMode = timeline
+                conversationID = conversation
+                items = loaded
+                hasOlder = page.count == pageSize
+                hasNewer = false
+                newestFirst = true
+            case .older:
+                items.insert(contentsOf: loaded, at: 0)
+                hasOlder = page.count == pageSize
+                if items.count > Self.window {
+                    items.removeLast(items.count - Self.window)
+                    hasNewer = true
+                }
+                newestFirst = true
+            case .newer:
+                items.append(contentsOf: loaded)
+                hasNewer = page.count == pageSize
+                if items.count > Self.window {
+                    items.removeFirst(items.count - Self.window)
+                    hasOlder = true
+                }
+                newestFirst = false
+            }
+            for (id, answers) in snapshot.drafts where formValues[id] == nil && drafts[id] == nil {
+                formValues[id] = answers
+            }
+            var valid = snapshot.validated
+            for message in page { valid[message.id] = message }
+            pruneFormValues(validated: valid, checked: drafts)
+            seedSourcePreviews(for: page)
+            prefetchLinkCards(for: loaded, newestFirst: newestFirst, olderCursor: newestFirst && hasOlder ? page.first : nil)
+        }
+        return true
     }
 
     func delete(_ id: String) {
@@ -796,11 +862,24 @@ final class AgentModel: AgentWindowState {
     /// Only the retained set is bounded, preferring loaded forms and then the newest ones.
     private func pruneFormValues() {
         guard !formValues.isEmpty else { return }
+        do {
+            try pruneFormValues(validated: store.messages(ids: Set(formValues.keys)), checked: formValues)
+        } catch {
+            Self.logger.error("Keeping unverified drafts: \(error, privacy: .private)")
+        }
+    }
+
+    private func pruneFormValues(validated: [String: StoredMessage], checked: [String: [String: [String]]]) {
+        guard !formValues.isEmpty else { return }
         let loaded = Set(items.map(\.id))
         var values: [String: [String: [String]]] = [:]
         var retained: [(id: String, createdAt: Date, isLoaded: Bool)] = []
         for (id, answers) in formValues {
-            guard let stored = store.message(id), stored.presentation?.submittedFormValues == nil else { continue }
+            // Preserve edits made during the read and new drafts absent from the snapshot.
+            if let previous = checked[id] {
+                if previous != answers { values[id] = answers; continue }
+            } else if validated[id] == nil { values[id] = answers; continue }
+            guard let stored = validated[id], stored.presentation?.submittedFormValues == nil else { continue }
             values[id] = answers
             retained.append((id, stored.createdAt, loaded.contains(id)))
         }
@@ -1048,8 +1127,8 @@ final class AgentModel: AgentWindowState {
             }
         }
         guard hasAvailableParallelSlot else { return false }
-        if hasNewer { loadLatestMessages() }
-        if !timelineMode { reloadTimelineTail() }
+        let needsTail = hasNewer || !timelineMode || pendingTail == historyGeneration
+        historyGeneration &+= 1
         let cid: String
         do {
             cid = try store.create(title: String(text.prefix(40)))
@@ -1088,6 +1167,24 @@ final class AgentModel: AgentWindowState {
             } else {
                 (message, resumed) = try appendUserInput(cid: cid, text: item.storedText, attachments: item.attachments,
                     presentation: presentation(for: item), context: &context)
+            }
+            if needsTail {
+                timelineMode = true
+                hasNewer = false
+                hasOlder = true
+                replyNavigation = nil
+                let generation = historyGeneration
+                Task { [weak self] in
+                    guard let self, self.historyGeneration == generation else { return }
+                    // Keep the previous content until the historical prefix arrives. The new
+                    // message and any already-streamed rows remain authoritative in memory.
+                    await self.loadPage(.older([message.id]), limit: Self.firstPage, timeline: true,
+                                        conversation: cid) { update in
+                        guard let index = self.items.firstIndex(where: { $0.id == message.id }) else { return }
+                        self.items.removeFirst(index)
+                        update()
+                    }
+                }
             }
             appendTrimmed(Self.item(message))
         } catch {
@@ -1331,14 +1428,23 @@ final class AgentModel: AgentWindowState {
             appendTrimmed(ChatItem(id: UUID().uuidString, kind: .notice, text: NSLocalizedString("已停止", comment: "")), lane: lane)
         }
         let suspended = freezeIfNeeded(lane, delta: delta)
+        var rewritten = Set<String>()
         if state == .pendingVerification {
+            let requests = Set(items.filter { $0.responseID == taskID && ($0.kind == .tool(nil) || $0.kind == .tool(.pendingVerification)) }.map(\.id))
+            let records: [String: ExecutionRecord]
+            do { records = try ExecutionStore(app.store).records(requestIDs: requests) }
+            catch {
+                Self.logger.error("Reading interrupted tool results failed: \(error, privacy: .private)")
+                records = [:]
+            }
             for index in items.indices where items[index].responseID == taskID {
                 let item = items[index]
                 if item.kind == .tool(nil) { items[index].kind = .tool(.pendingVerification) }
                 if items[index].kind == .tool(.pendingVerification),
-                   let record = ExecutionStore(app.store).record(requestID: item.id),
+                   let record = records[item.id],
                    record.taskID == taskID, let result = record.result, result.status != .pendingVerification {
                     items[index].applyToolResult(result, request: pendingToolRequests[item.id])
+                    rewritten.insert(item.id)
                 }
             }
             let notice = Self.interruptionNotice(items.filter { $0.responseID == taskID })
@@ -1354,20 +1460,25 @@ final class AgentModel: AgentWindowState {
         }
         for index in items.indices where items[index].responseID == taskID {
             if case .tool(nil) = items[index].kind {
+                rewritten.insert(items[index].id)
                 items[index].kind = .tool(.cancelled)
                 items[index].text = items[index].text.replacingOccurrences(of: "…", with: "")
             }
         }
-        for item in items where item.responseID == taskID {
-            savePresentation(item, conversationID: cid)
+        var updates = items.filter { $0.responseID == taskID }.map { item in
+            ConversationStore.MessageUpdate(id: item.id, text: rewritten.contains(item.id) ? item.text : nil,
+                presentation: item.presentation, attachments: item.attachments.isEmpty ? nil : item.attachments)
         }
         if hasNewer {
+            let visible = Set(items.map(\.id))
             for var hidden in store.responseMessages(conversationID: cid, responseID: id).map(Self.item)
-                where hidden.kind == .assistant && !items.contains(where: { $0.id == hidden.id }) {
+                where hidden.kind == .assistant && !visible.contains(hidden.id) {
                 hidden.completedAt = now
-                savePresentation(hidden, conversationID: cid)
+                updates.append(.init(id: hidden.id, presentation: hidden.presentation))
             }
         }
+        do { try store.updateMessages(updates, conversationID: cid) }
+        catch { Self.logger.error("Saving turn presentation failed: \(error, privacy: .private)") }
         let shouldStreamFinalReply = (state == .completed || state == .awaitingInput)
             && !lane.isStopped && replyID != nil
         if replyPresentationVisible, shouldStreamFinalReply, !suspended, let taskID {

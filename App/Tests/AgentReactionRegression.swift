@@ -16,7 +16,7 @@ extension AgentReplyRegression {
         ]
         for (index, sample) in cases.enumerated() {
             let user = try store.append(conversationID: cid, role: "user", text: sample.0)
-            model.open(cid)
+            await model.open(cid)
             let task = "reaction-\(index)"
             model.beginResponse(taskID: task)
             model.handle(.textDelta(taskID: task, sample.1), conversationID: cid)
@@ -28,7 +28,7 @@ extension AgentReplyRegression {
             precondition(model.items.first { $0.id == user.id }?.agentReaction == sample.2)
             let replies = model.items.filter { $0.responseID == task && $0.kind == .assistant }
             precondition(replies.map(\.text) == (sample.3.map { [$0] } ?? []), "Only textual replies create an assistant bubble")
-            model.open(cid)
+            await model.open(cid)
             precondition(model.items.first { $0.id == user.id }?.agentReaction == sample.2, "History preserves reactions")
             precondition(model.items.allSatisfy { !$0.text.contains("<asky-reaction>") })
             if capture {
@@ -50,7 +50,7 @@ extension AgentReplyRegression {
         }
         for state in [AgentTaskState.cancelled, .failed, .pendingVerification] {
             let user = try store.append(conversationID: cid, role: "user", text: "取消这次回应")
-            model.open(cid)
+            await model.open(cid)
             model.beginResponse(taskID: "interrupted")
             model.handle(.message(taskID: "interrupted", "<asky-reaction>👍</asky-reaction>"), conversationID: cid)
             model.handle(.taskState(taskID: "interrupted", state), conversationID: cid)
@@ -59,7 +59,7 @@ extension AgentReplyRegression {
         }
         let longID = try store.create(title: "表情目标被分页移出")
         let longUser = try store.append(conversationID: longID, role: "user", text: "谢谢")
-        model.open(longID)
+        await model.open(longID)
         model.beginResponse(taskID: "long-reaction")
         for index in 0..<125 {
             let request = ActionRequest(requestID: "reaction-tool-\(index)", tool: "notes_search",
@@ -73,7 +73,7 @@ extension AgentReplyRegression {
         model.finishTask(conversationID: longID)
         precondition(store.message(longUser.id, conversationID: longID)?.presentation?.agentReaction == "👍🏽")
         let other = try store.create(title: "不能贴到历史消息")
-        model.open(other)
+        await model.open(other)
         model.beginResponse(taskID: "missing-target")
         model.handle(.message(taskID: "missing-target", "<asky-reaction>😊</asky-reaction>"), conversationID: other)
         model.handle(.taskState(taskID: "missing-target", .completed), conversationID: other)
@@ -84,23 +84,23 @@ extension AgentReplyRegression {
         let reactionCID = try store.create(title: "用户给 AI 贴表情")
         let reactionUser = try store.append(conversationID: reactionCID, role: "user", text: "帮我总结一下")
         let reactionReply = try store.append(conversationID: reactionCID, role: "assistant", text: "已经为你总结好了。")
-        model.open(reactionCID)
+        await model.open(reactionCID)
         let countBefore = model.items.count
         model.toggleUserReaction("👍", for: reactionReply.id)
         precondition(!model.isRunning, "User reacting to an AI bubble must not invoke the agent")
         precondition(model.items.count == countBefore, "User reacting must not append any reply")
         precondition(model.items.first { $0.id == reactionReply.id }?.userReaction == "👍")
-        model.open(reactionCID)
+        await model.open(reactionCID)
         precondition(model.items.first { $0.id == reactionReply.id }?.userReaction == "👍", "History preserves user reactions on AI bubbles")
         model.setUserReaction("not-an-emoji", for: reactionReply.id)
         precondition(model.items.first { $0.id == reactionReply.id }?.userReaction == "👍", "Invalid non-emoji reaction is ignored")
         model.toggleUserReaction("❤️", for: reactionReply.id)
         precondition(model.items.first { $0.id == reactionReply.id }?.userReaction == "❤️", "Selecting a different emoji swaps the reaction")
-        model.open(reactionCID)
+        await model.open(reactionCID)
         precondition(model.items.first { $0.id == reactionReply.id }?.userReaction == "❤️", "Swapped user reaction persists across reload")
         model.toggleUserReaction("❤️", for: reactionReply.id)
         precondition(model.items.first { $0.id == reactionReply.id }?.userReaction == nil, "Selecting the active reaction clears it")
-        model.open(reactionCID)
+        await model.open(reactionCID)
         precondition(model.items.first { $0.id == reactionReply.id }?.userReaction == nil, "Cleared user reaction stays cleared")
 
         // Full emoji catalog integrity: every quick and expanded emoji must be valid and unique.
@@ -121,7 +121,7 @@ extension AgentReplyRegression {
         // User reacting with a non-quick emoji from the full catalog persists and toggles cleanly.
         model.toggleUserReaction("🚀", for: reactionReply.id)
         precondition(model.items.first { $0.id == reactionReply.id }?.userReaction == "🚀", "Expanded catalog emoji must attach cleanly")
-        model.open(reactionCID)
+        await model.open(reactionCID)
         precondition(model.items.first { $0.id == reactionReply.id }?.userReaction == "🚀", "Expanded catalog emoji must survive reload")
         model.toggleUserReaction("🚀", for: reactionReply.id)
         precondition(model.items.first { $0.id == reactionReply.id }?.userReaction == nil, "Expanded catalog emoji must clear on second selection")
@@ -131,7 +131,7 @@ extension AgentReplyRegression {
         precondition(deleted, "Deleting an idle user message must succeed")
         precondition(!model.items.contains { $0.id == reactionUser.id })
         precondition(model.items.contains { $0.id == reactionReply.id }, "Deleting user message preserves AI reply")
-        model.open(reactionCID)
+        await model.open(reactionCID)
         precondition(store.message(reactionUser.id, conversationID: reactionCID) == nil)
         precondition(model.items.contains { $0.id == reactionReply.id })
 
@@ -162,7 +162,7 @@ extension AgentReplyRegression {
                 let cid = try store.create(title: "User bubble hover")
                 try store.append(conversationID: cid, role: "user", text: sample)
                 let model = AgentModel(app: app)
-                model.open(cid)
+                await model.open(cid)
                 model.brandColor = .yellow
                 model.beginResponse(taskID: "hover-reaction")
                 model.handle(.message(taskID: "hover-reaction", "<asky-reaction>🤖</asky-reaction>\n" + reply), conversationID: cid)
@@ -272,7 +272,7 @@ extension AgentReplyRegression {
         let replyText = "好的，今天会议主要确定了三件事：本周完成设计联调、下周二提测、发布前保留一次全量回归。"
         let userMessage = try store.append(conversationID: cid, role: "user", text: userText)
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         model.brandColor = .purple
         model.beginResponse(taskID: "menu-turn")
         model.handle(.message(taskID: "menu-turn", "<asky-reaction>😊</asky-reaction>\n" + replyText), conversationID: cid)
@@ -288,7 +288,7 @@ extension AgentReplyRegression {
         try store.append(conversationID: cid, role: "assistant", text: "建议提前冻结接口字段，并同步一份给测试同学核对边界用例。")
         try store.append(conversationID: cid, role: "user", text: lowerUserText)
         let lowerReply = try store.append(conversationID: cid, role: "assistant", text: lowerReplyText)
-        model.open(cid)
+        await model.open(cid)
         model.setUserReaction("😂", for: lowerReply.id)
 
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
@@ -447,7 +447,7 @@ extension AgentReplyRegression {
         let replyText = "短 AI 回复也应保持宽度。"
         try store.append(conversationID: cid, role: "user", text: userText)
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         model.brandColor = .yellow
         model.beginResponse(taskID: "swap-turn")
         model.handle(.message(taskID: "swap-turn", "<asky-reaction>🤖</asky-reaction>\n" + replyText), conversationID: cid)
@@ -525,7 +525,7 @@ extension AgentReplyRegression {
         let targetUser = try store.append(conversationID: cid, role: "user", text: "帮我给我妈发一个短信，说我给她买的牛排明天到")
 
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         model.brandColor = .purple
 
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
@@ -735,7 +735,7 @@ extension AgentReplyRegression {
         try store.append(conversationID: cid, role: "assistant", text: "飞轮真正转起来，靠的是这几个环节接上了。")
 
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         model.brandColor = .purple
 
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
@@ -861,7 +861,7 @@ extension AgentReplyRegression {
         try store.append(conversationID: cid, role: "assistant", text: replyText)
 
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         model.brandColor = .purple
 
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
@@ -996,7 +996,7 @@ extension AgentReplyRegression {
         let cid = try store.create(title: prompt)
         let first = try store.append(conversationID: cid, role: "user", text: prompt)
         let second = try store.append(conversationID: cid, role: "user", text: "谢谢")
-        model.open(cid)
+        await model.open(cid)
         model.beginResponse(taskID: "a", reactionTarget: (first.id, cid))
         model.beginResponse(taskID: "b", reactionTarget: (second.id, cid))
         var prefix = ""
@@ -1011,7 +1011,7 @@ extension AgentReplyRegression {
             model.handle(.taskState(taskID: id, .completed), conversationID: cid)
             model.finishTask(conversationID: cid, taskID: id)
         }
-        model.open(cid)
+        await model.open(cid)
         precondition(model.items.first { $0.id == first.id }?.agentReaction == "👍")
         precondition(model.items.first { $0.id == second.id }?.agentReaction == "😊")
         precondition(model.items.filter { $0.responseID == "b" }.map(\.text) == ["好", "再见"])
@@ -1020,7 +1020,7 @@ extension AgentReplyRegression {
         let old = try store.create(title: prompt)
         _ = try store.append(conversationID: old, role: "user", text: prompt)
         let raw = try store.append(conversationID: old, role: "assistant", text: source)
-        model.open(old)
+        await model.open(old)
         let user = model.items[0], assistant = model.items[1]
         precondition(user.agentReaction == "👍" && assistant.text == answer)
         precondition(store.message(raw.id, conversationID: old)?.text == source)

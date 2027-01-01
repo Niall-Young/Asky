@@ -21,10 +21,10 @@ struct QuicklinksLauncherDomain: LauncherDomainHandler {
             return .applicationBundle(path: appPath)
         }
         if let resolved = try? item.resolve().get() {
-            switch item.targetKind {
+            switch resolved.kind {
             case .localPath:
                 return .defaultAppForFile(path: resolved.displayTarget)
-            case .web, .deeplink, .none:
+            case .web, .deeplink:
                 return .defaultAppForURL(resolved.url)
             }
         }

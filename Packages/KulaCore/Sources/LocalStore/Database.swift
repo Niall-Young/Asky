@@ -63,6 +63,14 @@ public final class Database: @unchecked Sendable {
     private var handle: OpaquePointer?
     private let lock = NSRecursiveLock()
     private var txDepth = 0
+    #if DEBUG
+    // Connection-local statement tracing for storage regression tests.
+    var statementObserver: (@Sendable (String) -> Void)? {
+        get { lock.withLock { observer } }
+        set { lock.withLock { observer = newValue } }
+    }
+    private var observer: (@Sendable (String) -> Void)?
+    #endif
     public let path: String
 
     public convenience init(path: String) throws {
@@ -119,6 +127,9 @@ public final class Database: @unchecked Sendable {
 
     public func execute(_ sql: String) throws {
         lock.lock(); defer { lock.unlock() }
+        #if DEBUG
+        observer?(sql)
+        #endif
         let rc = sqlite3_exec(handle, sql, nil, nil, nil)
         guard rc == SQLITE_OK else { throw error(rc) }
     }
@@ -226,10 +237,19 @@ public final class Database: @unchecked Sendable {
 
     /// Nestable: the outermost call uses BEGIN IMMEDIATE, inner calls use savepoints.
     public func transaction<T>(_ body: () throws -> T) throws -> T {
+        try transaction(begin: "BEGIN IMMEDIATE", body)
+    }
+
+    /// A deferred snapshot pins every SELECT to the same WAL version without reserving the writer.
+    func readSnapshot<T>(_ body: () throws -> T) throws -> T {
+        try transaction(begin: "BEGIN DEFERRED", body)
+    }
+
+    private func transaction<T>(begin: String, _ body: () throws -> T) throws -> T {
         lock.lock(); defer { lock.unlock() }
         let depth = txDepth
         let sp = "sp\(depth)"
-        try execute(depth == 0 ? "BEGIN IMMEDIATE" : "SAVEPOINT \(sp)")
+        try execute(depth == 0 ? begin : "SAVEPOINT \(sp)")
         txDepth += 1
         defer { txDepth -= 1 }
         do {
@@ -248,6 +268,9 @@ public final class Database: @unchecked Sendable {
     }
 
     private func prepare(_ sql: String, _ args: [SQLBindable?]) throws -> OpaquePointer? {
+        #if DEBUG
+        observer?(sql)
+        #endif
         var stmt: OpaquePointer?
         let rc = sqlite3_prepare_v2(handle, sql, -1, &stmt, nil)
         guard rc == SQLITE_OK else { throw error(rc) }

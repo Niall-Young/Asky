@@ -23,7 +23,7 @@ extension ParallelLanesRegression {
     }
 
     static func streamingLifecycle() async throws {
-        for size in [1, 7, 128] { try replay(chunkSize: size) }
+        for size in [1, 7, 128] { try await replay(chunkSize: size) }
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
@@ -37,7 +37,7 @@ extension ParallelLanesRegression {
         print("PASS streaming lifecycle isActive=\(NSApp.isActive) Keychain.systemOperationCount=\(Keychain.systemOperationCount)")
     }
 
-    private static func replay(chunkSize: Int) throws {
+    private static func replay(chunkSize: Int) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
@@ -45,7 +45,7 @@ extension ParallelLanesRegression {
         app.settings.memoryExtractionPaused = true
         let model = AgentModel(app: app)
         let cid = try model.store.create(title: "Replay")
-        model.open(cid)
+        await model.open(cid)
         let lane = model.beginResponse(taskID: "replay")
         var ordinal = 0
         lane.replyStream.makeID = { ordinal += 1; return "bubble-\(ordinal)" }
@@ -114,7 +114,7 @@ extension ParallelLanesRegression {
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         let cid = try model.store.create(title: "Parallel")
         controller.prewarmIfNeeded()
-        model.open(cid)
+        await model.open(cid)
         guard let window = controller.window else { throw Failure(line: #line) }
         controller.windowDidPresent()
         app.settings.agentReplyNotifications = true
@@ -197,7 +197,7 @@ extension ParallelLanesRegression {
         await Task.yield()
         try check(clock.ticks == atClose && model.finishingStreams.isEmpty)
         controller.windowDidPresent()
-        model.open(cid)
+        await model.open(cid)
         let saved = model.items.filter { $0.responseID == "b" }
         try check(saved.count == 1 && saved[0].text == b.streaming && notified == [saved[0].id])
         try check(model.items.filter { $0.responseID == "a" }.map(\.text) == AgentMessageSplit.split(a.streaming))
@@ -216,7 +216,7 @@ extension ParallelLanesRegression {
             guard let window = controller.window else { throw Failure(line: #line) }
             controller.windowDidPresent()
             let cid = try model.store.create(title: protection)
-            model.open(cid)
+            await model.open(cid)
             if protection == "running" {
                 model.beginResponse(taskID: "one")
                 model.beginResponse(taskID: "two")

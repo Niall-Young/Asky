@@ -63,7 +63,7 @@ private final class TranscriptHistoryLoader {
         scrollActivity: TranscriptScrollActivity,
         viewport: TranscriptViewport,
         stillNearEdge: @escaping @MainActor () -> Bool,
-        perform: @escaping @MainActor () -> Void
+        perform: @escaping @MainActor () async -> Void
     ) {
         guard loadTask == nil else { return }
         pendingDirection = direction
@@ -74,7 +74,7 @@ private final class TranscriptHistoryLoader {
         let startedAt = ProcessInfo.processInfo.systemUptime
         loadTask = Task { @MainActor [weak self] in
             defer {
-                if let self {
+                if let self, !Task.isCancelled {
                     self.isLoadingOlder = false
                     self.isLoadingNewer = false
                     self.pendingDirection = nil
@@ -99,7 +99,7 @@ private final class TranscriptHistoryLoader {
                 viewport.resetAutoLoadLatch()
                 return
             }
-            perform()
+            await perform()
         }
     }
 
@@ -342,10 +342,12 @@ struct Transcript: View {
             stillNearEdge: { [viewport] in viewport.isNearAutoLoadEdge(.older, tolerance: 180) },
             perform: {
                 guard model.hasOlder, !pacer.isStaging else { return }
-                let previousFirstID = model.items.first?.id
-                viewport.preserveReadingPosition {
-                    model.runtime?.loadOlder(limit: AgentModel.scrollPage)
-                    pacer.beginPrepend(previousFirstID: previousFirstID, updatedItems: model.items, viewport: viewport)
+                await model.runtime?.loadOlder(limit: AgentModel.scrollPage) { update in
+                    let previousFirstID = model.items.first?.id
+                    viewport.preserveReadingPosition {
+                        update()
+                        pacer.beginPrepend(previousFirstID: previousFirstID, updatedItems: model.items, viewport: viewport)
+                    }
                 }
             }
         )
@@ -361,8 +363,8 @@ struct Transcript: View {
             stillNearEdge: { [viewport] in viewport.isNearAutoLoadEdge(.newer, tolerance: 180) },
             perform: {
                 guard model.hasNewer, !pacer.isStaging else { return }
-                viewport.preserveReadingPosition {
-                    model.runtime?.loadNewer(limit: AgentModel.scrollPage)
+                await model.runtime?.loadNewer(limit: AgentModel.scrollPage) { update in
+                    viewport.preserveReadingPosition(update)
                 }
             }
         )
@@ -396,7 +398,7 @@ struct Transcript: View {
                     historyLoader.cancel(resetLatchIn: viewport)
                     pacer.cancel(viewport: viewport)
                     replyTransition.cancel()
-                    model.runtime?.loadLatestMessages()
+                    await model.runtime?.loadLatestMessages()
                 },
                 onNearTop: { triggerAutoLoadOlder() },
                 onNearBottom: { triggerAutoLoadNewer() }
@@ -595,7 +597,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
     let bottomInset: CGFloat
     var replyNavigation: AgentModel.ReplyNavigation?
     var hasNewer = false
-    var loadLatest: () -> Void = {}
+    var loadLatest: () async -> Void = {}
     var onNearTop: () -> Void = {}
     var onNearBottom: () -> Void = {}
     @ViewBuilder var content: Content
@@ -715,8 +717,11 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
         .overlay(alignment: .bottom) {
             TranscriptReturnToBottomOverlay(bottomState: bottomState, composerCompact: composerCompact, hasNewer: hasNewer, bottomInset: bottomInset) {
                 cancelAlignmentTasks()
-                loadLatest()
-                bottomTask = viewport.returnToBottom(reduceMotion: reduceMotion, resumeFollowing: isWaiting)
+                bottomTask = Task { @MainActor in
+                    await loadLatest()
+                    guard !Task.isCancelled else { return }
+                    bottomTask = viewport.returnToBottom(reduceMotion: reduceMotion, resumeFollowing: isWaiting)
+                }
             }
         }
         .onChange(of: submittedMessageID) { oldID, newID in
