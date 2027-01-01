@@ -5,11 +5,6 @@ enum ComposerListKind: Equatable, Sendable {
     case unordered(bullet: Character)
     case task(bullet: Character, checked: Bool)
     case ordered(number: Int, delimiter: Character)
-
-    var isOrdered: Bool {
-        if case .ordered = self { return true }
-        return false
-    }
 }
 
 struct ComposerListLine: Equatable, Sendable {

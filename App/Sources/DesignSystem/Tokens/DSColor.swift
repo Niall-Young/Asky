@@ -63,7 +63,6 @@ enum DSColor {
         static let settingsField = neutral(0.032, 0.07), settingsFieldHover = neutral(0.05, 0.09)
         static let desktopSky = pair(0xc4d8f5, 0x44435e)
         static let desktopRidge = pair(0x778eb8, 0x25273b)
-        static let desktopLake = pair(0x434e77, 0x141525)
         // Neutral is black in light mode and white in dark mode. Reverse the alpha ramp to keep the top darker.
         static let bannerAction = LinearGradient(colors: [neutral(0.13, 0.085), neutral(0.055, 0.175)],
                                                  startPoint: .top, endPoint: .bottom)

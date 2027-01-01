@@ -80,11 +80,6 @@ final class NotepadBlockStyle: NSObject, NSCopying, @unchecked Sendable {
         return nil
     }
 
-    var codeBlockLanguage: String? {
-        if case let .codeBlock(_, lang) = kind { return lang }
-        return nil
-    }
-
     var isCodeBlock: Bool { codeBlockID != nil }
 
     var quoteDepth: Int? {
@@ -112,13 +107,6 @@ final class NotepadBlockStyle: NSObject, NSCopying, @unchecked Sendable {
     func toggledTask() -> NotepadBlockStyle {
         if case let .task(level, checked) = kind {
             return NotepadBlockStyle(.task(level: level, checked: !checked))
-        }
-        return self
-    }
-
-    func withCodeLanguage(_ language: String?) -> NotepadBlockStyle {
-        if case let .codeBlock(id, _) = kind {
-            return NotepadBlockStyle(.codeBlock(id: id, language: language))
         }
         return self
     }
@@ -303,8 +291,6 @@ final class NotepadDividerAttachmentCell: NSTextAttachmentCell {
 
 @MainActor
 enum NotepadDocumentCodec {
-    private static let objectReplacement = "\u{FFFC}"
-
     // MARK: Deserialize (Markdown -> Semantic NSAttributedString)
 
     static func deserialize(

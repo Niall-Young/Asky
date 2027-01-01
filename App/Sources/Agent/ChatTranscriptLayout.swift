@@ -37,7 +37,6 @@ enum AgentLayout {
     static let singleLineComposerHeight = DSAISizing.composer
     static var singleLineComposerOuterHeight: CGFloat { singleLineComposerHeight + composerBottomPadding }
     static let compactComposerHeight: CGFloat = singleLineComposerHeight
-    static let compactComposerContentInset: CGFloat = composerToolbarInset
     static var compactComposerOuterHeight: CGFloat { compactComposerHeight + composerBottomPadding }
     static let multilineComposerMinEditorHeight = composerButtonSize
     static let multilineComposerHorizontalPadding: CGFloat = 8

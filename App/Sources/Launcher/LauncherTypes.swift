@@ -192,7 +192,6 @@ enum LauncherLayout {
     static let searchIconSize = DSLauncherSizing.icon
     static let shellCornerRadius = DSRadius.launcherWindow
     // Compact, single-line results with balanced hierarchy for title, inline metadata and command tags.
-    static let answerCardHeight = DSLauncherSizing.answer
     static let rowHeight = DSLauncherSizing.row
     static let rowIconSize = DSLauncherSizing.rowIcon
     static let rowIconSpacing = DSLauncherSizing.rowIconGap

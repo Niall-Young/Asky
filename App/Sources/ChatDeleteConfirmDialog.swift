@@ -14,29 +14,8 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
     @State private var previousResponderBox = AppDialogWeakResponderBox()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var cardTransition: AnyTransition {
-        if reduceMotion {
-            return .opacity
-        }
-        return .asymmetric(
-            insertion: .scale(scale: 0.94, anchor: .center)
-                .combined(with: .offset(y: 6))
-                .combined(with: .opacity),
-            removal: .scale(scale: 0.96, anchor: .center)
-                .combined(with: .opacity)
-        )
-    }
-
-    private var presentationAnimation: Animation {
-        if reduceMotion {
-            return .easeOut(duration: 0.12)
-        }
-        return isPresented
-            ? .spring(response: 0.26, dampingFraction: 0.86)
-            : .easeOut(duration: 0.14)
-    }
-
     func body(content: Content) -> some View {
+        let motion = AppDialogMotion(isPresented: isPresented, reduceMotion: reduceMotion)
         content
             .accessibilityHidden(isPresented)
             .background(AppDialogViewReader(box: anchorBox).allowsHitTesting(false))
@@ -78,13 +57,13 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
                             dialogAccessibilityID: "chat-delete-confirm-dialog"
                         )
                         .background(AppDialogViewReader(box: cardBox).allowsHitTesting(false))
-                        .transition(cardTransition)
+                        .transition(motion.transition)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .actionArrowCursor(enabled: isPresented)
                 }
             }
-            .animation(presentationAnimation, value: isPresented)
+            .animation(motion.animation, value: isPresented)
             .onAppear {
                 if isPresented {
                     suspendWindowFocus()

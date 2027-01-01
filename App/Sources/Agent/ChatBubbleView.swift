@@ -489,7 +489,6 @@ struct ChatBubble: View {
             .appDialog(NSLocalizedString("原回复已不可用", comment: ""), isPresented: $replyUnavailable,
                        message: "", buttons: [NSLocalizedString("确定", comment: "")])
         case .assistant:
-            let contextActions = item.isStreaming ? nil : assistantContextActions
             let link = item.isStreaming
                 ? nil
                 : ChatLinkCardCandidate.firstLink(in: AgentReplyProtocol.visible(item.text), skippingCitations: true)
@@ -514,69 +513,13 @@ struct ChatBubble: View {
                 ? AgentLayout.linkedBubbleSpacing
                 : AgentLayout.groupInternalSpacing
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
-                    DSMaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
-                        ChatReplyView(text: item.text, isStreaming: item.isStreaming,
-                            values: hasForm ? Binding(get: { model.formAnswers(item.id) },
-                                                      set: { model.setFormAnswers($0, for: item.id) }) : .constant([:]),
-                            active: hasForm && model.formIsActive(item.id), submit: { model.submitForm(item.id) })
-                            .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
-                            .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
-                            .environment(\.chatRichCopyToastAction, richCopyFeedbackAction)
-                            .environment(\.chatBubbleContextActions, contextActions)
-                            .environment(\.chatMarkdownInBubble, true)
-                            .multilineTextAlignment(.leading)
-                            .frame(width: replyContentWidth, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .background {
-                                TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
-                            }
-                            .chatCardReply(surface, scheme: scheme)
-                            .actionArrowCursor(enabled: item.isStreaming)
-                            .environment(\.chatStreamingCursor, item.isStreaming)
-                            .overlay {
-                                ReplyRevealRippleOverlay(
-                                    messageID: item.id,
-                                    cornerRadii: surface.shape.cornerRadii
-                                )
-                            }
-                            .overlay(alignment: .bottomTrailing) {
-                                userReactionBadge
-                            }
-                            .contextMenu {
-                                if let actions = contextActions {
-                                    assistantContextMenuItems(actions)
-                                }
-                            }
-                    }
-                    if contextActions != nil {
-                        Color.clear
-                            .frame(width: AssistantSideActionBar.width, height: AssistantSideActionBar.height)
-                            .layoutPriority(1)
-                    }
+                assistantBubble(surface: surface) {
+                    ChatReplyView(text: item.text, isStreaming: item.isStreaming,
+                        values: hasForm ? Binding(get: { model.formAnswers(item.id) },
+                                                  set: { model.setFormAnswers($0, for: item.id) }) : .constant([:]),
+                        active: hasForm && model.formIsActive(item.id), submit: { model.submitForm(item.id) })
+                        .frame(width: replyContentWidth, alignment: .leading)
                 }
-                .overlay(alignment: .trailing) {
-                    if let actions = contextActions {
-                        AssistantSideActionBar(
-                            messageID: item.id,
-                            timestamp: item.completedAt ?? item.createdAt,
-                            currentReaction: item.userReaction,
-                            accentColor: SolidWindowPalette.actionFill(scheme),
-                            hoverState: hoverState,
-                            bubblePopover: bubblePopover,
-                            onSelectReaction: { model.toggleUserReaction($0, for: item.id) },
-                            onReply: actions.reply,
-                            onCopy: actions.copy,
-                            onCopyFullTurn: actions.copyFullTurn,
-                            onShare: actions.share
-                        )
-                    }
-                }
-                .padding(.bottom, item.userReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)
-                .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: item.userReaction != nil)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
-                .onHover { hoverState.bubbleHovered = $0 }
 
                 if let link {
                     let linkTargetID = AgentModel.cardTargetID(messageID: item.id, cardID: "link")
@@ -628,66 +571,10 @@ struct ChatBubble: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .toolNarration:
-            let contextActions = item.isStreaming ? nil : assistantContextActions
             let surface = ChatCardReplySurface(grouping, structured: !item.isStreaming && ChatCardReplySurface.hasRichBlock(item.text))
-            HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
-                DSMaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
-                    ChatMarkdownView(text: AgentReplyProtocol.visible(item.text, streaming: item.isStreaming), isStreaming: item.isStreaming).equatable()
-                        .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
-                        .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
-                        .environment(\.chatRichCopyToastAction, richCopyFeedbackAction)
-                        .environment(\.chatBubbleContextActions, contextActions)
-                        .environment(\.chatMarkdownInBubble, true)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .background {
-                            TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
-                        }
-                        .chatCardReply(surface, scheme: scheme)
-                        .actionArrowCursor(enabled: item.isStreaming)
-                        .environment(\.chatStreamingCursor, item.isStreaming)
-                        .overlay {
-                            ReplyRevealRippleOverlay(
-                                messageID: item.id,
-                                cornerRadii: surface.shape.cornerRadii
-                            )
-                        }
-                        .overlay(alignment: .bottomTrailing) {
-                            userReactionBadge
-                        }
-                        .contextMenu {
-                            if let actions = contextActions {
-                                assistantContextMenuItems(actions)
-                            }
-                        }
-                }
-                if contextActions != nil {
-                    Color.clear
-                        .frame(width: AssistantSideActionBar.width, height: AssistantSideActionBar.height)
-                        .layoutPriority(1)
-                }
+            assistantBubble(surface: surface) {
+                ChatMarkdownView(text: AgentReplyProtocol.visible(item.text, streaming: item.isStreaming), isStreaming: item.isStreaming).equatable()
             }
-            .overlay(alignment: .trailing) {
-                if let actions = contextActions {
-                    AssistantSideActionBar(
-                        messageID: item.id,
-                        timestamp: item.completedAt ?? item.createdAt,
-                        currentReaction: item.userReaction,
-                        accentColor: SolidWindowPalette.actionFill(scheme),
-                        hoverState: hoverState,
-                        bubblePopover: bubblePopover,
-                        onSelectReaction: { model.toggleUserReaction($0, for: item.id) },
-                        onReply: actions.reply,
-                        onCopy: actions.copy,
-                        onShare: actions.share
-                    )
-                }
-            }
-            .padding(.bottom, item.userReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)
-            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: item.userReaction != nil)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(.rect)
-            .onHover { hoverState.bubbleHovered = $0 }
         case .tool:
             if item.resultCard != nil || !item.generatedFiles.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -841,6 +728,72 @@ struct ChatBubble: View {
             text: text, fullTurnText: fullTurnText, colorScheme: scheme,
             from: bubblePopover.transcriptAnchor.view?.window
         )
+    }
+
+    private func assistantBubble<Content: View>(
+        surface: ChatCardReplySurface,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let contextActions = item.isStreaming ? nil : assistantContextActions
+        return HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
+            DSMaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
+                content()
+                    .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
+                    .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
+                    .environment(\.chatRichCopyToastAction, richCopyFeedbackAction)
+                    .environment(\.chatBubbleContextActions, contextActions)
+                    .environment(\.chatMarkdownInBubble, true)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background {
+                        TranscriptPositionMarker(prefix: "transcript-reply-", id: item.id)
+                    }
+                    .chatCardReply(surface, scheme: scheme)
+                    .actionArrowCursor(enabled: item.isStreaming)
+                    .environment(\.chatStreamingCursor, item.isStreaming)
+                    .overlay {
+                        ReplyRevealRippleOverlay(
+                            messageID: item.id,
+                            cornerRadii: surface.shape.cornerRadii
+                        )
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        userReactionBadge
+                    }
+                    .contextMenu {
+                        if let actions = contextActions {
+                            assistantContextMenuItems(actions)
+                        }
+                    }
+            }
+            if contextActions != nil {
+                Color.clear
+                    .frame(width: AssistantSideActionBar.width, height: AssistantSideActionBar.height)
+                    .layoutPriority(1)
+            }
+        }
+        .overlay(alignment: .trailing) {
+            if let actions = contextActions {
+                AssistantSideActionBar(
+                    messageID: item.id,
+                    timestamp: item.completedAt ?? item.createdAt,
+                    currentReaction: item.userReaction,
+                    accentColor: SolidWindowPalette.actionFill(scheme),
+                    hoverState: hoverState,
+                    bubblePopover: bubblePopover,
+                    onSelectReaction: { model.toggleUserReaction($0, for: item.id) },
+                    onReply: actions.reply,
+                    onCopy: actions.copy,
+                    onCopyFullTurn: actions.copyFullTurn,
+                    onShare: actions.share
+                )
+            }
+        }
+        .padding(.bottom, item.userReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)
+        .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: item.userReaction != nil)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+        .onHover { hoverState.bubbleHovered = $0 }
     }
 
     private var assistantContextActions: ChatBubbleContextActions {

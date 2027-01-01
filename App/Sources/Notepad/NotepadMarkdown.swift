@@ -835,11 +835,6 @@ extension NSLayoutManager {
         guard glyph >= 0, glyph < numberOfGlyphs else { return nil }
         return glyph
     }
-
-    func notepadLine(at index: Int) -> NSRect? {
-        guard let glyph = notepadGlyph(at: index) else { return nil }
-        return lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-    }
 }
 
 /// Draws semantic block decorations (code cards, quote bars + gradients, inline code badges,

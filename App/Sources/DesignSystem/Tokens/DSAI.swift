@@ -9,7 +9,6 @@ extension DSColor {
         static func userBase(_ scheme: ColorScheme) -> Color { SolidWindowPalette.userBubbleBase(scheme) }
         static func userTint(_ brand: BrandColor, _ scheme: ColorScheme) -> Color { brand.userBubbleTint(for: scheme) }
         static func codeFill(_ scheme: ColorScheme) -> Color { SolidWindowPalette.chatCodeBlock(scheme) }
-        static let waitWarning = ThemeColor.kWarning
         static let diffAdded = ThemeColor.kTextPositive
         static let diffRemoved = ThemeColor.kTextNegative
         static let effortTrack = ThemeColor.kInteractionHover
