@@ -78,7 +78,6 @@ struct FeatureDirectoryField: View {
 
     var body: some View {
         HStack(spacing: DSSpacing.accessoryGap) {
-            pathField
             if case .output(let fallback) = mode, PathInputMode.absolute(value) != fallback.standardizedFileURL.path {
                 DSResetButton {
                     pending?.cancel()
@@ -86,6 +85,7 @@ struct FeatureDirectoryField: View {
                     save(draft)
                 }
             }
+            pathField
         }
     }
 

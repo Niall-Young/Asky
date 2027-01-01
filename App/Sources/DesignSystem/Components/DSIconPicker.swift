@@ -85,6 +85,7 @@ enum DSIconCatalog {
 
 /// Both editors keep their native text focus bindings inside one field surface.
 struct DSIconField<Editor: View>: View {
+    @Environment(\.settingsInputHeight) private var fieldHeight
     let variant: DSFieldVariant
     let focused: Bool
     let picker: DSIconPicker
@@ -99,7 +100,7 @@ struct DSIconField<Editor: View>: View {
             DSColor.Border.subtle.frame(width: 1 / scale).padding(.vertical, DSSpacing.accessoryGap)
             picker
         }
-        .frame(height: DSSizing.formInputHeight)
+        .frame(height: fieldHeight).dsGeometrySample("field")
         .clipShape(DSRadius.shape(DSRadius.md))
         .fieldChrome(variant, focused: focused, hovered: hovered && enabled)
         .onHover { hovered = $0 }
@@ -107,6 +108,7 @@ struct DSIconField<Editor: View>: View {
 }
 
 struct DSIconPicker: View {
+    @Environment(\.settingsInputHeight) private var fieldHeight
     let symbols: [String]
     @Binding var selection: String
     var language: ApplicationLanguage = .system
@@ -153,7 +155,7 @@ struct DSIconPicker: View {
                 .foregroundStyle(DSColor.Icon.secondary)
         }
         .foregroundStyle(DSColor.Text.primary)
-        .frame(width: DSSizing.iconPickerWidth, height: DSSizing.formInputHeight - DSSpacing.xs)
+        .frame(width: DSSizing.iconPickerWidth, height: fieldHeight - DSSpacing.xs)
         .background((hovered || expanded) && enabled ? DSColor.Interaction.hover : DSColor.Border.none, in: shape)
         .overlay {
             if focused { shape.strokeBorder(DSColor.Border.focus, lineWidth: DSBorderWidth.focus) }

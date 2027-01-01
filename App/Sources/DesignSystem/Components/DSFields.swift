@@ -62,7 +62,7 @@ struct DSIconInput: View {
 }
 
 struct DSInput: View {
-    @Environment(\.dsInlineField) private var inline
+    @Environment(\.settingsInputHeight) private var fieldHeight
     enum Size { case compact, regular }
     @Binding var text: String
     let placeholder: String
@@ -87,11 +87,61 @@ struct DSInput: View {
             }
         }
         .padding(.horizontal, DSSpacing.sm)
-        .frame(height: size == .regular && !inline ? DSSizing.formInputHeight : DSSizing.inlineInputHeight)
+        .frame(height: size == .compact ? DSSizing.inlineInputHeight : fieldHeight)
         .fieldChrome(variant, focused: focused, hovered: hovered && enabled)
         .dsGeometrySample("field")
         .onChange(of: focused) { _, value in focusChanged?(value) }
         .onHover { hovered = $0 }.opacity(enabled ? 1 : DSColor.Interaction.disabledOpacity)
+    }
+}
+
+struct DSAddressField: View {
+    let title: String
+    @Binding var text: String
+    let placeholder: String
+    @Environment(\.settingsInputHeight) private var fieldHeight
+    @FocusState private var focused: Bool
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        let display = text.isEmpty ? placeholder : text
+        TextField("", text: $text).accessibilityLabel(title)
+            .labelsHidden().textFieldStyle(.plain).focusEffectDisabled().focused($focused)
+            .font(Font(DSTypography.Token.control.font))
+            .foregroundStyle(focused ? DSColor.Text.primary : DSColor.Border.none)
+            .offset(y: DSTypography.editorOffset)
+            .overlay(alignment: .leading) {
+                if !focused {
+                    DSLabel(display).dsTextStyle(.control, color: text.isEmpty ? DSColor.Text.placeholder : DSColor.Text.primary)
+                        .lineLimit(1).truncationMode(.middle).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .padding(.horizontal, DSSpacing.sm)
+            .frame(height: fieldHeight)
+            .dsGeometrySample("field")
+            .fieldChrome(focused: focused, hovered: hovered && enabled).onHover { hovered = $0 }
+    }
+}
+
+struct DSSecureField: View {
+    let title: String
+    @Binding var text: String
+    let placeholder: String
+    @Environment(\.settingsInputHeight) private var fieldHeight
+    @Environment(\.isEnabled) private var enabled
+    @FocusState private var focused: Bool
+    @State private var hovered = false
+
+    var body: some View {
+        SecureField(title, text: $text, prompt: Text(placeholder).foregroundColor(DSColor.Text.placeholder))
+            .labelsHidden().textFieldStyle(.plain).focusEffectDisabled().focused($focused)
+            .font(Font(DSTypography.Token.control.font)).foregroundStyle(DSColor.Text.primary)
+            .offset(y: DSTypography.editorOffset).padding(.horizontal, DSSpacing.sm)
+            .frame(height: fieldHeight)
+            .fieldChrome(focused: focused, hovered: hovered && enabled)
+            .dsGeometrySample("field")
+            .onHover { hovered = $0 }
     }
 }
 
@@ -104,7 +154,7 @@ struct DSInlineSearchField: View {
 }
 
 struct DSPathField: View {
-    @Environment(\.dsInlineField) private var inline
+    @Environment(\.settingsInputHeight) private var fieldHeight
     @Binding var path: String
     let placeholder: String
     var variant: DSFieldVariant = .settings
@@ -116,7 +166,6 @@ struct DSPathField: View {
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let size = inline ? DSSizing.inlineInputHeight : DSSizing.formInputHeight
         HStack(alignment: .center, spacing: DSSpacing.none) {
             DSFieldEditor(text: $path, placeholder: placeholder, focus: $focused)
                 .truncationMode(.middle).padding(.horizontal, DSSpacing.md)
@@ -124,14 +173,14 @@ struct DSPathField: View {
             Button(action: browse) {
                 Image(mingCute: "folder", size: DSSizing.folder)
                     .foregroundStyle(browseHovered && enabled ? DSColor.Icon.primary : DSColor.Icon.secondary)
-                    .frame(width: size, height: size, alignment: .center)
+                    .frame(width: fieldHeight, height: fieldHeight, alignment: .center)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.pressScale).dsControlFocus(inset: DSSpacing.xs)
             .onHover { browseHovered = $0 }
             .accessibilityLabel(L10n.text("选择")).help(L10n.text("选择"))
         }
-        .frame(height: size).dsGeometrySample("path").clipShape(DSRadius.shape(DSRadius.md))
+        .frame(height: fieldHeight).dsGeometrySample("path").clipShape(DSRadius.shape(DSRadius.md))
         .fieldChrome(variant, focused: focused, hovered: hovered && enabled)
         .dsGeometrySample("field")
         .onHover { hovered = $0 }.opacity(enabled ? 1 : DSColor.Interaction.disabledOpacity)
@@ -159,6 +208,7 @@ struct DSMultilineField: View {
 }
 
 struct DSSelect<Value: Hashable>: View {
+    @Environment(\.settingsInputHeight) private var fieldHeight
     @Environment(\.dsDialogCellAccessory) private var dialogCell
     enum Style { case inline, field }
     @Binding var selection: Value
@@ -189,7 +239,7 @@ struct DSSelect<Value: Hashable>: View {
         }.padding(.leading, DSSpacing.sm)
             .padding(.trailing, style == .field ? DSSpacing.sm : DSSpacing.none).contentShape(Rectangle())
         if style == .field {
-            label.frame(height: DSSizing.formInputHeight).fieldChrome(variant, focused: focused, hovered: hovered && enabled)
+            label.frame(height: fieldHeight).fieldChrome(variant, focused: focused, hovered: hovered && enabled)
         } else {
             let shape = DSRadius.shape(DSRadius.sm)
             label.frame(height: DSSizing.buttonHeight).dsGeometrySample("select")
@@ -203,6 +253,7 @@ struct DSSelect<Value: Hashable>: View {
 
 /// An icon picker or insertion action aligned with adjacent form fields.
 struct DSFieldButton: View {
+    @Environment(\.settingsInputHeight) private var fieldHeight
     let title: String
     let icon: String
     let variant: DSFieldVariant
@@ -219,7 +270,7 @@ struct DSFieldButton: View {
             }
             .foregroundStyle(DSColor.Text.primary)
             .padding(.horizontal, showsTitle ? DSSpacing.md : DSSpacing.none)
-            .frame(width: showsTitle ? nil : DSSizing.formInputHeight, height: DSSizing.formInputHeight)
+            .frame(width: showsTitle ? nil : fieldHeight, height: fieldHeight)
             .frame(maxWidth: showsTitle ? .infinity : nil)
             .fieldChrome(variant, focused: false, hovered: hovered && enabled)
             .contentShape(DSRadius.shape(DSRadius.md))

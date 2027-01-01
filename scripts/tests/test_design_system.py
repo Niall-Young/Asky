@@ -14,6 +14,15 @@ spec.loader.exec_module(rules)
 
 
 class DesignSystemTokenTests(unittest.TestCase):
+    def test_settings_input_height(self):
+        for name in ("DSInput", "DSSecureField", "DSAddressField", "DSIconInput", "DSPathField", "TextField"):
+            field = name + '(text: value)' + (' {}' if name == "DSPathField" else '')
+            self.assertFalse(list(rules._settings_input_violations(field + '.frame(width: 260)')))
+            for override in ('.frame(height: 32)', '.frame(width: 260, height: DSSizing.formInputHeight)',
+                             r'.environment(\.settingsInputHeight, 32)'):
+                self.assertTrue(list(rules._settings_input_violations(field + override)), field + override)
+        self.assertTrue(list(rules._settings_input_violations('SecureField(title, text: value)')))
+
     def test_icon_fields_and_localized_catalog(self):
         app = scripts.parent / "App"
         source = app / "Sources"

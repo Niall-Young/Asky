@@ -78,6 +78,7 @@ private final class ModelPickerHost: NSHostingView<ModelPickerOverlay> {
 }
 
 private struct ModelTags: View {
+    @Environment(\.settingsInputHeight) private var fieldHeight
     let names: [String]
     var focused = false
     let expanded: Bool
@@ -103,7 +104,8 @@ private struct ModelTags: View {
                 .foregroundStyle(DSColor.Icon.secondary)
         }
         .padding(.horizontal, DSSpacing.sm)
-        .frame(width: SettingsMetrics.standardInputWidth, height: DSSizing.formInputHeight)
+        .frame(width: SettingsMetrics.standardInputWidth, height: fieldHeight)
+        .dsGeometrySample("field")
         .fieldChrome(focused: focused || expanded, hovered: hovered)
         .onHover { hovered = $0 }
         .contentShape(Rectangle())

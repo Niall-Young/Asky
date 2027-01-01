@@ -868,6 +868,13 @@ enum DesignSystemRegression {
         size(DSInput(text: .constant("Pattern"), placeholder: "", size: .compact).frame(width: 200),
              height: 26, name: "compact input")
         size(DSInput(text: .constant("Name"), placeholder: "").frame(width: 200), height: 32, name: "regular input")
+        size(DSSecureField(title: "Key", text: .constant(""), placeholder: "").frame(width: 200),
+             height: 32, name: "standalone password")
+        size(DSPathField(path: .constant("~"), placeholder: "") {}.frame(width: 200),
+             height: 32, name: "standalone path")
+        size(DSIconInput(text: .constant("Room"), placeholder: "", variant: .launcher,
+                         picker: DSIconPicker(symbols: ["link"], selection: .constant("link"))).frame(width: 200),
+             height: 32, name: "Launcher icon input")
         size(DSSegmentedControl(selection: .constant(0), options: [(0, "One"), (1, "Two")]),
              height: 28, name: "segments")
         size(DSSegmentedControl(selection: .constant(0), options: [(0, "Aa"), (1, "Aa"), (2, "Aa")], style: .square),

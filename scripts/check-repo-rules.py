@@ -3648,6 +3648,23 @@ def _form_dialog_violations(code: str):
             yield start + match.start(), error
 
 
+def _settings_input_violations(code: str):
+    """Keep a field's own height separate from its enclosing 46 pt row."""
+    for call in re.finditer(r'\b(?:DSInput|DSAddressField|DSSecureField|DSPathField|DSIconInput|TextField|SecureField)\s*\(', code):
+        end = _skip_balanced(code, call.end() - 1, '(', ')')
+        closure = re.match(r'\s*\{', code[end:])
+        if closure:
+            end = _skip_balanced(code, end + closure.end() - 1, '{', '}')
+        for modifier, args in _modifier_calls(code, end):
+            if modifier == '.environment' and 'settingsInputHeight' in args:
+                yield call.start(), 'Use dsInlineFields() on the enclosing row.'
+            if modifier == '.frame' and re.search(r'\b(?:height|minHeight|maxHeight)\s*:', args):
+                if not re.search(r'\bheight\s*:\s*DSSizing\.(?:cellSingleHeight|inlineInputHeight)\b', args):
+                    yield call.start(), 'Let single-line inputs inherit the row height.'
+    for match in re.finditer(r'\bSecureField\s*\(', code):
+        yield match.start(), 'Use DSSecureField for Settings credentials.'
+
+
 def _ds_control_violations(code: str):
     for call in re.finditer(r'\bDSButton\s*\(', code):
         end = _skip_balanced(code, call.end() - 1, '(', ')')
@@ -3807,6 +3824,9 @@ def check_design_system_tokens(root: Path) -> list[str]:
                                          r'[^{}\n]*?\.dsRowBoundary\s*\(', code):
                     errors.append(_runtime_error(path.relative_to(root), code, match.start(),
                                                  '[E46] Use the shared 16 pt cardRowHorizontalPadding.'))
+            if relative.startswith('Settings/Pages/'):
+                for offset, issue in _settings_input_violations(code):
+                    errors.append(_runtime_error(path.relative_to(root), code, offset, '[E46] ' + issue))
             if scope in shared_chrome:
                 continue
             if scope == 'DesignSystem':

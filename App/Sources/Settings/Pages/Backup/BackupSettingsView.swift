@@ -130,22 +130,14 @@ struct RaycastPasswordDialog: View {
     let unlock: (String) -> Void
     let close: () -> Void
     @State private var password = ""
-    @FocusState private var focused: Bool
-    @State private var hovered = false
 
     var body: some View {
         DSAlertInput(title: L10n.text("从 Raycast 导入"), primaryTitle: L10n.text("解锁"),
                      primaryDisabled: password.isEmpty, busy: busy, submit: { unlock(password) }, close: close) {
             // Keep focus for retries while the import task blocks repeat submissions.
             let title = L10n.text("导出密码")
-            SecureField(title, text: $password, prompt: Text(title)).labelsHidden()
-                .textFieldStyle(.plain).focused($focused).focusEffectDisabled()
-                .font(Font(DSTypography.Token.control.font))
-                .offset(y: DSTypography.editorOffset)
-                .padding(.horizontal, DSSpacing.sm)
-                .frame(maxWidth: .infinity).frame(height: DSSizing.formInputHeight)
-                .fieldChrome(.settings, focused: focused, hovered: hovered)
-                .onHover { hovered = $0 }
+            DSSecureField(title: title, text: $password, placeholder: title)
+                .frame(maxWidth: .infinity)
         }
         .onDisappear { password.removeAll() }
     }
