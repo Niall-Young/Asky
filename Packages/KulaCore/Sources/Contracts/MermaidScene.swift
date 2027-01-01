@@ -28,6 +28,8 @@ public enum MermaidSemanticTone: String, Sendable, Equatable, Hashable {
 /// Pure text measurement callback used during layout so both `ContractsTests` and `App`
 /// share identical CoreText metrics.
 public struct MermaidTextMeasurer: Sendable {
+    // Copies of a measurer share metrics. New font/measurement settings get a new identity.
+    fileprivate let cacheID = UUID()
     private let measureBlock: @Sendable (String, MermaidFontRole, CGFloat) -> CGSize
 
     public init(_ block: @escaping @Sendable (String, MermaidFontRole, CGFloat) -> CGSize) {
@@ -286,5 +288,56 @@ public struct MermaidScene: Sendable, Equatable {
         self.shapes = shapes
         self.paths = paths
         self.labels = labels
+    }
+}
+
+// MARK: - Chat layout reuse
+
+/// Keep the last measured scene per source. Style includes any presentation
+/// parameters that can change metrics independently of the measurer.
+@MainActor
+public final class MermaidSceneCache<Style: Equatable> {
+    private struct Entry {
+        let diagram: MermaidDiagram?
+        let style: Style
+        let measurerID: UUID
+        let scene: MermaidScene?
+    }
+
+    private let capacity: Int
+    private let parse: (String) -> MermaidDiagram?
+    private var entries: [String: Entry] = [:]
+    private var recency: [String] = []
+
+    public init(capacity: Int = 24, parse: @escaping (String) -> MermaidDiagram? = MermaidDiagram.parse) {
+        self.capacity = max(1, capacity)
+        self.parse = parse
+    }
+
+    public func scene(for source: String, style: Style, measurer: MermaidTextMeasurer = .coreText) -> MermaidScene? {
+        guard source.utf8.count <= 64 * 1024 else { return parse(source)?.layout(measurer: measurer) }
+
+        let diagram: MermaidDiagram?
+        if let entry = entries[source] {
+            recency.removeAll { $0 == source }
+            recency.append(source)
+            if entry.style == style, entry.measurerID == measurer.cacheID { return entry.scene }
+            diagram = entry.diagram
+        } else {
+            diagram = parse(source)
+        }
+
+        let scene = diagram?.layout(measurer: measurer)
+        // Fan-out and long edges can amplify even a short source into a large scene.
+        if let scene, scene.shapes.count + scene.labels.count + scene.clusters.count
+            + scene.paths.reduce(0, { $0 + $1.points.count }) > 8192 {
+            return scene
+        }
+        if entries[source] == nil {
+            if recency.count == capacity { entries.removeValue(forKey: recency.removeFirst()) }
+            recency.append(source)
+        }
+        entries[source] = Entry(diagram: diagram, style: style, measurerID: measurer.cacheID, scene: scene)
+        return scene
     }
 }

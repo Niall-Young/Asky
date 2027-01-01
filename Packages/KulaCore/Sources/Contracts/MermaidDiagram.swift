@@ -119,6 +119,16 @@ public struct MermaidDiagram: Sendable, Equatable {
         public let title: String?
         public let showData: Bool
         public let slices: [PieSlice]
+        let total: Double
+
+        fileprivate init?(title: String?, showData: Bool, slices: [PieSlice]) {
+            let total = slices.reduce(0) { $0 + $1.value }
+            guard total.isFinite, total > 0 else { return nil }
+            self.title = title
+            self.showData = showData
+            self.slices = slices
+            self.total = total
+        }
     }
 
     public struct TimelinePeriod: Sendable, Equatable {
@@ -203,12 +213,14 @@ public struct MermaidDiagram: Sendable, Equatable {
 
     // MARK: - Line Preprocessing
 
+    private static let directivePattern = try? NSRegularExpression(pattern: #"%%\{[\s\S]*?\}%%"#)
+
     private static func preprocessLines(_ source: String) -> [String] {
         var cleaned = source
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
         // Strip %%{init: ...}%% directives (single or multi-line).
-        if let regex = try? NSRegularExpression(pattern: #"%%\{[\s\S]*?\}%%"#) {
+        if let regex = directivePattern {
             let range = NSRange(location: 0, length: (cleaned as NSString).length)
             cleaned = regex.stringByReplacingMatches(in: cleaned, range: range, withTemplate: "")
         }
@@ -826,6 +838,14 @@ public struct MermaidDiagram: Sendable, Equatable {
         var edges: [FlowEdge] = []
         var subgraphs: [FlowSubgraph] = []
         var subgraphStack: [Int] = []
+        // Pseudostates share the public model's String IDs. Reserve explicit names
+        // even when they occur after [*] so node registration cannot merge them.
+        var reservedIDs: Set<String> = []
+        for line in lines where line.contains("__start_") || line.contains("__end_") {
+            for token in line.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" }) {
+                reservedIDs.insert(String(token))
+            }
+        }
         var startCounter = 0
         var endCounter = 0
 
@@ -835,12 +855,12 @@ public struct MermaidDiagram: Sendable, Equatable {
             let label: String
             if rawID == "[*]" {
                 if isStart {
-                    startCounter += 1
+                    repeat { startCounter += 1 } while reservedIDs.contains("__start_\(startCounter)")
                     id = "__start_\(startCounter)"
                     shape = .startCircle
                     label = ""
                 } else {
-                    endCounter += 1
+                    repeat { endCounter += 1 } while reservedIDs.contains("__end_\(endCounter)")
                     id = "__end_\(endCounter)"
                     shape = .endBullseye
                     label = ""
@@ -1068,9 +1088,11 @@ public struct MermaidDiagram: Sendable, Equatable {
         return CompartmentModel(isER: false, direction: direction, nodes: nodes, edges: edges)
     }
 
+    private static let multiplicityPattern = try? NSRegularExpression(pattern: #""[^"]*""#)
+
     private static func stripQuotedMultiplicity(_ raw: String, keepFirst: Bool) -> String {
         var cleaned = raw
-        if let regex = try? NSRegularExpression(pattern: #""[^"]*""#) {
+        if let regex = multiplicityPattern {
             let range = NSRange(location: 0, length: (cleaned as NSString).length)
             cleaned = regex.stringByReplacingMatches(in: cleaned, range: range, withTemplate: "")
         }
@@ -1079,6 +1101,10 @@ public struct MermaidDiagram: Sendable, Equatable {
     }
 
     // MARK: - ER Diagram Parser
+
+    private static let erPattern = try? NSRegularExpression(
+        pattern: #"^([A-Za-z0-9_\-]+)\s+(\|\||\|o|o\||\}\||\}\{?|o\{|\|?\{|o\|)(--|\.\.)(\|\||\|o|o\||\{\||o\{|\|\{|\}o|\}\|)\s+([A-Za-z0-9_\-]+)(?:\s*:\s*(.*))?$"#
+    )
 
     private static func parseERDiagram(lines: [String]) -> CompartmentModel? {
         var order: [String] = []
@@ -1095,14 +1121,6 @@ public struct MermaidDiagram: Sendable, Equatable {
             }
             return id
         }
-
-        let erRegex = try? NSRegularExpression(
-            pattern: #"^([A-Za-z0-9_\-]+)\s+([|o}\]{]{2})(--|\.\.)([|o{\[]]{2}|[|o{\[]{2})\s+([A-Za-z0-9_\-]+)\s*:\s*(.*)$"#
-        )
-        let erPattern = try? NSRegularExpression(
-            pattern: #"^([A-Za-z0-9_\-]+)\s+(\|\||\|o|o\||\}\||\}\{?|o\{|\|?\{|o\|)(--|\.\.)(\|\||\|o|o\||\{\||o\{|\|\{|\}o|\}\|)\s+([A-Za-z0-9_\-]+)(?:\s*:\s*(.*))?$"#
-        )
-        _ = erRegex
 
         for line in lines {
             if let entityID = activeEntityID {
@@ -1195,7 +1213,7 @@ public struct MermaidDiagram: Sendable, Equatable {
             if let colon = line.lastIndex(of: ":") {
                 let rawLabel = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
                 let rawVal = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
-                if let val = Double(rawVal), val > 0 {
+                if let val = Double(rawVal), val.isFinite, val > 0 {
                     let label = decodeLabel(rawLabel)
                     if !label.isEmpty {
                         slices.append(PieSlice(label: label, value: val))
@@ -1203,7 +1221,6 @@ public struct MermaidDiagram: Sendable, Equatable {
                 }
             }
         }
-        guard !slices.isEmpty else { return nil }
         return PieModel(title: title, showData: showData, slices: slices)
     }
 

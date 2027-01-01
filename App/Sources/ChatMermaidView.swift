@@ -932,7 +932,7 @@ enum MermaidCGRenderer {
 // MARK: - SwiftUI Native Mermaid Canvas View (Reuses ChatCodeBlock Container, Zero Extra Card Chrome)
 
 struct ChatMermaidCanvasView: View {
-    let diagram: MermaidDiagram
+    let scene: MermaidScene
     let onCopyPNG: () -> Void
     let onExportPNG: () -> Void
     @Environment(\.chatIsInsidePreviewModal) private var insidePreview
@@ -944,7 +944,6 @@ struct ChatMermaidCanvasView: View {
     @State private var containerWidth: CGFloat = 0
 
     var body: some View {
-        let scene = diagram.layout(measurer: .coreText)
         let palette = MermaidRenderPalette.resolve(scheme: scheme, contrast: contrast)
         let natural = scene.canvasSize
         let needsHorizontalScroll = containerWidth > 40 && natural.width > containerWidth * 1.15
@@ -990,7 +989,7 @@ struct ChatMermaidCanvasView: View {
             }
         }
         .frame(width: size.width, height: size.height)
-        .accessibilityLabel("Mermaid \(diagram.kind.rawValue)")
+        .accessibilityLabel("Mermaid \(scene.kind.rawValue)")
     }
 }
 
@@ -999,11 +998,10 @@ struct ChatMermaidCanvasView: View {
 @MainActor
 enum ChatMermaidActions {
     static func copyPNG(
-        diagram: MermaidDiagram,
+        scene: MermaidScene,
         scheme: ColorScheme,
         contrast: ColorSchemeContrast
     ) -> Bool {
-        let scene = diagram.layout(measurer: .coreText)
         guard let rendered = MermaidCGRenderer.renderImage(scene: scene, scheme: scheme, contrast: contrast, scale: 2.0),
               let pngData = try? ScreenshotImageEncoder.encode(rendered.cgImage, format: .png, dpi: 144) else {
             return false
@@ -1016,35 +1014,33 @@ enum ChatMermaidActions {
     }
 
     static func zoomInPreview(
-        diagram: MermaidDiagram,
+        scene: MermaidScene,
         scheme: ColorScheme,
         contrast: ColorSchemeContrast
     ) {
-        let scene = diagram.layout(measurer: .coreText)
         guard let rendered = MermaidCGRenderer.renderImage(scene: scene, scheme: scheme, contrast: contrast, scale: 2.0) else {
             return
         }
         let title = scene.title.flatMap { $0.isEmpty ? nil : $0 } ?? L10n.text("图表预览")
         let png = try? ScreenshotImageEncoder.encode(rendered.cgImage, format: .png, dpi: 144)
         ContentPreviewWindow.shared.show(image: rendered.image, label: title, save: png.map {
-            PreviewCustomSavePayload(suggestedFileName: "mermaid-\(diagram.kind.rawValue).png",
+            PreviewCustomSavePayload(suggestedFileName: "mermaid-\(scene.kind.rawValue).png",
                                      contentType: .png, data: $0, menuTitleKey: "导出 PNG")
         })
     }
 
     static func exportPNG(
-        diagram: MermaidDiagram,
+        scene: MermaidScene,
         scheme: ColorScheme,
         contrast: ColorSchemeContrast
     ) {
-        let scene = diagram.layout(measurer: .coreText)
         guard let rendered = MermaidCGRenderer.renderImage(scene: scene, scheme: scheme, contrast: contrast, scale: 2.0),
               let pngData = try? ScreenshotImageEncoder.encode(rendered.cgImage, format: .png, dpi: 144) else {
             return
         }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "mermaid-\(diagram.kind.rawValue).png"
+        panel.nameFieldStringValue = "mermaid-\(scene.kind.rawValue).png"
         panel.canCreateDirectories = true
         let completion: @MainActor (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK, let destination = panel.url else { return }
