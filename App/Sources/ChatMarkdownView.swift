@@ -2430,9 +2430,16 @@ struct ChatCodeBlock: View {
         configuration.language?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "mermaid"
     }
 
-    private var parsedMermaid: MermaidDiagram? {
+    private struct MermaidStyle: Equatable {
+        let scheme: ColorScheme
+        let contrast: ColorSchemeContrast
+    }
+
+    private static let mermaidCache = MermaidSceneCache<MermaidStyle>()
+
+    private var mermaidScene: MermaidScene? {
         guard !compactQuote, !isStreaming, isMermaidFence else { return nil }
-        return MermaidDiagram.parse(codeContent)
+        return Self.mermaidCache.scene(for: codeContent, style: MermaidStyle(scheme: scheme, contrast: contrast))
     }
 
     private var syntaxLanguage: SyntaxLanguage? {
@@ -2553,7 +2560,7 @@ struct ChatCodeBlock: View {
                     }
             }
         } else {
-        let mermaid = parsedMermaid
+        let mermaid = mermaidScene
         let showingDiagram = mermaid != nil && !showingMermaidSource
 
         let block = ChatCodeBlockLayout(
@@ -2575,8 +2582,8 @@ struct ChatCodeBlock: View {
                 if let mermaid, showingDiagram {
                     ChatRichBlockActionBar(
                         previewHelp: CaptureMermaidCopy.zoomPreview, copyHelp: CaptureMermaidCopy.copyPNG,
-                        onPreview: { ChatMermaidActions.zoomInPreview(diagram: mermaid, scheme: scheme, contrast: contrast) },
-                        onCopy: { ChatMermaidActions.copyPNG(diagram: mermaid, scheme: scheme, contrast: contrast) }
+                        onPreview: { ChatMermaidActions.zoomInPreview(scene: mermaid, scheme: scheme, contrast: contrast) },
+                        onCopy: { ChatMermaidActions.copyPNG(scene: mermaid, scheme: scheme, contrast: contrast) }
                     )
                 } else {
                     ChatRichBlockActionBar(
@@ -2590,17 +2597,17 @@ struct ChatCodeBlock: View {
             }
             if let mermaid, !showingMermaidSource {
                 ChatMermaidCanvasView(
-                    diagram: mermaid,
+                    scene: mermaid,
                     onCopyPNG: {
                         ChatRichBlockActionBar.copy({
-                            ChatMermaidActions.copyPNG(diagram: mermaid, scheme: scheme, contrast: contrast)
+                            ChatMermaidActions.copyPNG(scene: mermaid, scheme: scheme, contrast: contrast)
                         }, toast: richCopyToast)
                     },
                     onExportPNG: {
-                        ChatMermaidActions.exportPNG(diagram: mermaid, scheme: scheme, contrast: contrast)
+                        ChatMermaidActions.exportPNG(scene: mermaid, scheme: scheme, contrast: contrast)
                     },
                     onZoomPreview: {
-                        ChatMermaidActions.zoomInPreview(diagram: mermaid, scheme: scheme, contrast: contrast)
+                        ChatMermaidActions.zoomInPreview(scene: mermaid, scheme: scheme, contrast: contrast)
                     },
                     onToggleSource: {
                         showingMermaidSource = true

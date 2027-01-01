@@ -5,11 +5,15 @@ import Foundation
 // MARK: - Brandes-Köpf Layered Orthogonal Layout Engine (Flowchart / State / Class / ER)
 
 enum MermaidLayeredLayout {
+    private enum LayoutNodeKey: Hashable {
+        case real(String)
+        case dummy(Int)
+    }
+
     private struct LayoutItem {
         let id: String
         let width: CGFloat
         let height: CGFloat
-        let isDummy: Bool
         let shapeKind: MermaidShapeKind
         let label: String
         let tone: MermaidSemanticTone
@@ -65,7 +69,6 @@ enum MermaidLayeredLayout {
                 id: node.id,
                 width: size.width,
                 height: size.height,
-                isDummy: false,
                 shapeKind: shapeKind,
                 label: node.label,
                 tone: tone,
@@ -121,7 +124,6 @@ enum MermaidLayeredLayout {
                 id: node.id,
                 width: contentWidth,
                 height: totalHeight,
-                isDummy: false,
                 shapeKind: .compartmentBox(sections: sections, headerLines: headerLines),
                 label: node.title,
                 tone: .neutral,
@@ -192,10 +194,6 @@ enum MermaidLayeredLayout {
         let isHorizontal = direction.isHorizontal
         let isReversed = direction.isReversed
 
-        // Swap width/height in canonical top-down space when laying out horizontally.
-        func majorExtent(_ item: LayoutItem) -> CGFloat { isHorizontal ? item.width : item.height }
-        func minorExtent(_ item: LayoutItem) -> CGFloat { isHorizontal ? item.height : item.width }
-
         var itemMap: [String: LayoutItem] = [:]
         var nodeIDs: [String] = []
         for item in originalItems {
@@ -223,21 +221,27 @@ enum MermaidLayeredLayout {
         var onStack: Set<String> = []
         var reversedEdgeIndices: Set<Int> = []
 
-        func dfsCycle(_ u: String) {
-            visited.insert(u)
-            onStack.insert(u)
-            for entry in adjOut[u] ?? [] {
+        // Explicit DFS frames keep deep chains off the call stack. Advance the
+        // parent before descending so back edges match recursive traversal order.
+        for id in nodeIDs where visited.insert(id).inserted {
+            var stack = [(node: id, next: 0)]
+            onStack.insert(id)
+            while let frame = stack.last {
+                guard let edges = adjOut[frame.node], frame.next < edges.count else {
+                    onStack.remove(frame.node)
+                    stack.removeLast()
+                    continue
+                }
+                let entry = edges[frame.next]
+                stack[stack.count - 1].next += 1
                 let v = entry.edge.to
                 if onStack.contains(v) {
                     reversedEdgeIndices.insert(entry.index)
-                } else if !visited.contains(v) {
-                    dfsCycle(v)
+                } else if visited.insert(v).inserted {
+                    onStack.insert(v)
+                    stack.append((v, 0))
                 }
             }
-            onStack.remove(u)
-        }
-        for id in nodeIDs where !visited.contains(id) {
-            dfsCycle(id)
         }
 
         let dagEdges: [LayoutEdge] = nonLoopEdges.map { entry in
@@ -260,93 +264,65 @@ enum MermaidLayeredLayout {
         }
 
         var rank: [String: Int] = Dictionary(uniqueKeysWithValues: nodeIDs.map { ($0, 0) })
-        var queue = nodeIDs.filter { inDegree[$0] == 0 }
-        var topoOrder: [String] = []
+        var topoOrder = nodeIDs.filter { inDegree[$0] == 0 }
+        let sources = Set(topoOrder)
         var head = 0
-        while head < queue.count {
-            let u = queue[head]
+        while head < topoOrder.count {
+            let u = topoOrder[head]
             head += 1
-            topoOrder.append(u)
             for v in dagAdj[u] ?? [] {
                 rank[v] = max(rank[v] ?? 0, (rank[u] ?? 0) + 1)
                 inDegree[v, default: 1] -= 1
                 if inDegree[v] == 0 {
-                    queue.append(v)
+                    topoOrder.append(v)
                 }
             }
         }
-        for id in nodeIDs where !topoOrder.contains(id) {
-            topoOrder.append(id)
+        if topoOrder.count < nodeIDs.count {
+            let ordered = Set(topoOrder)
+            topoOrder.append(contentsOf: nodeIDs.filter { !ordered.contains($0) })
         }
 
         // Pull source nodes closer to their children when they only feed deeper ranks.
-        for u in topoOrder.reversed() {
-            let children = dagAdj[u] ?? []
-            if !children.isEmpty, dagEdges.allSatisfy({ $0.to != u }) {
-                if let minChildRank = children.compactMap({ rank[$0] }).min(), minChildRank > (rank[u] ?? 0) + 1 {
-                    rank[u] = minChildRank - 1
-                }
+        for u in topoOrder.reversed() where sources.contains(u) {
+            if let minChildRank = dagAdj[u]?.compactMap({ rank[$0] }).min(), minChildRank > (rank[u] ?? 0) + 1 {
+                rank[u] = minChildRank - 1
             }
         }
 
-        // 3. Insert dummy nodes for edges spanning > 1 rank.
-        var expandedEdges: [(from: String, to: String)] = []
-        var edgeChains: [(edge: LayoutEdge, chain: [String])] = []
-        var dummyCounter = 0
+        // 3. Preserve real-node order, then append placeholders in edge order.
+        let maxRank = rank.values.max() ?? 0
+        var layers: [[LayoutNodeKey]] = Array(repeating: [], count: maxRank + 1)
+        for id in nodeIDs {
+            layers[rank[id] ?? 0].append(.real(id))
+        }
 
+        var edgeChains: [(edge: LayoutEdge, chain: [LayoutNodeKey])] = []
+        var dummyCounter = 0
         for e in dagEdges {
             let rFrom = rank[e.from] ?? 0
             let rTo = rank[e.to] ?? 0
-            if rTo - rFrom <= 1 {
-                expandedEdges.append((e.from, e.to))
-                edgeChains.append((e, [e.from, e.to]))
-            } else {
-                var chain: [String] = [e.from]
-                var prev = e.from
+            var chain: [LayoutNodeKey] = [.real(e.from)]
+            if rTo > rFrom + 1 {
                 for r in (rFrom + 1)..<rTo {
+                    let key = LayoutNodeKey.dummy(dummyCounter)
                     dummyCounter += 1
-                    let dummyID = "__dummy_\(dummyCounter)"
-                    itemMap[dummyID] = LayoutItem(
-                        id: dummyID,
-                        width: 4,
-                        height: 4,
-                        isDummy: true,
-                        shapeKind: .rectangle,
-                        label: "",
-                        tone: .neutral,
-                        subgraphID: nil
-                    )
-                    rank[dummyID] = r
-                    expandedEdges.append((prev, dummyID))
-                    chain.append(dummyID)
-                    prev = dummyID
-                }
-                expandedEdges.append((prev, e.to))
-                chain.append(e.to)
-                edgeChains.append((e, chain))
-            }
-        }
-
-        let maxRank = rank.values.max() ?? 0
-        var layers: [[String]] = Array(repeating: [], count: maxRank + 1)
-        for id in nodeIDs {
-            layers[rank[id] ?? 0].append(id)
-        }
-        if dummyCounter > 0 {
-            for dummyIdx in 1...dummyCounter {
-                let dummyID = "__dummy_\(dummyIdx)"
-                if let r = rank[dummyID] {
-                    layers[r].append(dummyID)
+                    layers[r].append(key)
+                    chain.append(key)
                 }
             }
+            chain.append(.real(e.to))
+            edgeChains.append((e, chain))
         }
 
         // 4. Crossing minimization (4 barycenter sweeps alternating down and up).
-        var parentsOf: [String: [String]] = [:]
-        var childrenOf: [String: [String]] = [:]
-        for (u, v) in expandedEdges {
-            childrenOf[u, default: []].append(v)
-            parentsOf[v, default: []].append(u)
+        var parentsOf: [LayoutNodeKey: [LayoutNodeKey]] = [:]
+        var childrenOf: [LayoutNodeKey: [LayoutNodeKey]] = [:]
+        for (_, chain) in edgeChains {
+            for (u, v) in zip(chain, chain.dropFirst()) {
+                childrenOf[u, default: []].append(v)
+                parentsOf[v, default: []].append(u)
+            }
         }
 
         if layers.count > 1 {
@@ -378,18 +354,28 @@ enum MermaidLayeredLayout {
         let nodeGap: CGFloat = isHorizontal ? 28 : 34
         let rankGap: CGFloat = isHorizontal ? 58 : 48
 
+        func size(of key: LayoutNodeKey) -> CGSize {
+            switch key {
+            case .real(let id):
+                let item = itemMap[id]!
+                return CGSize(width: item.width, height: item.height)
+            case .dummy:
+                return CGSize(width: 4, height: 4)
+            }
+        }
+
         let minorCoords = brandesKopfCoordinates(
             layers: layers,
             parentsOf: parentsOf,
             childrenOf: childrenOf,
-            minorExtent: { minorExtent(itemMap[$0]!) },
+            minorExtent: { isHorizontal ? size(of: $0).height : size(of: $0).width },
             nodeGap: nodeGap
         )
 
         // Compute major (rank) coordinates.
         var layerDepths: [CGFloat] = Array(repeating: 0, count: layers.count)
         for (r, layer) in layers.enumerated() {
-            layerDepths[r] = layer.compactMap { itemMap[$0] }.map(majorExtent).max() ?? 36
+            layerDepths[r] = layer.map { isHorizontal ? size(of: $0).width : size(of: $0).height }.max() ?? 36
         }
 
         var layerMajorCenters: [CGFloat] = Array(repeating: 0, count: layers.count)
@@ -402,12 +388,12 @@ enum MermaidLayeredLayout {
         let totalMajorSpan = max(1, cursorMajor - rankGap)
 
         // Build final node rects in output orientation.
-        var nodeRects: [String: CGRect] = [:]
+        var nodeRects: [LayoutNodeKey: CGRect] = [:]
         for (r, layer) in layers.enumerated() {
             let rawMajor = layerMajorCenters[r]
             let finalMajor = isReversed ? (totalMajorSpan - rawMajor) : rawMajor
             for id in layer {
-                guard let item = itemMap[id] else { continue }
+                let item = size(of: id)
                 let minor = minorCoords[id] ?? 0
                 let center = isHorizontal
                     ? CGPoint(x: finalMajor, y: minor)
@@ -429,7 +415,7 @@ enum MermaidLayeredLayout {
         let sgPadBottom: CGFloat = 16
 
         for sg in subgraphs {
-            let memberRects = sg.nodeIDs.compactMap { nodeRects[$0] }
+            let memberRects = sg.nodeIDs.compactMap { nodeRects[.real($0)] }
             guard var union = memberRects.first else { continue }
             for r in memberRects.dropFirst() { union = union.union(r) }
             let box = CGRect(
@@ -444,7 +430,7 @@ enum MermaidLayeredLayout {
         // Compute global bounds across all real nodes and clusters.
         var bounds = CGRect.null
         for item in originalItems {
-            if let r = nodeRects[item.id] { bounds = bounds.union(r) }
+            if let r = nodeRects[.real(item.id)] { bounds = bounds.union(r) }
         }
         for c in clusters {
             bounds = bounds.union(c.rect)
@@ -472,7 +458,7 @@ enum MermaidLayeredLayout {
         var shapes: [MermaidShapePrimitive] = []
         shapes.reserveCapacity(originalItems.count)
         for item in originalItems {
-            guard let rect = nodeRects[item.id] else { continue }
+            guard let rect = nodeRects[.real(item.id)] else { continue }
             shapes.append(MermaidShapePrimitive(
                 id: item.id,
                 kind: item.shapeKind,
@@ -490,8 +476,8 @@ enum MermaidLayeredLayout {
         for (idx, entry) in edgeChains.enumerated() {
             let chain = entry.edge.reversed ? Array(entry.chain.reversed()) : entry.chain
             guard chain.count >= 2,
-                  let srcItem = itemMap[chain.first!],
-                  let dstItem = itemMap[chain.last!],
+                  let srcItem = itemMap[entry.edge.edge.from],
+                  let dstItem = itemMap[entry.edge.edge.to],
                   let srcRect = nodeRects[chain.first!],
                   let dstRect = nodeRects[chain.last!] else { continue }
 
@@ -549,7 +535,7 @@ enum MermaidLayeredLayout {
         // Route self-loops cleanly to the right of the node.
         var maxExtraRight: CGFloat = 0
         for (idx, loop) in selfLoops.enumerated() {
-            guard let rect = nodeRects[loop.from] else { continue }
+            guard let rect = nodeRects[.real(loop.from)] else { continue }
             let loopSpan: CGFloat = 34
             let p0 = CGPoint(x: rect.maxX, y: rect.midY - min(10, rect.height * 0.22))
             let p1 = CGPoint(x: rect.maxX + loopSpan, y: p0.y - 10)
@@ -611,20 +597,20 @@ enum MermaidLayeredLayout {
 
     /// Brandes-Köpf 4-alignment horizontal coordinate assignment with median combination.
     private static func brandesKopfCoordinates(
-        layers: [[String]],
-        parentsOf: [String: [String]],
-        childrenOf: [String: [String]],
-        minorExtent: (String) -> CGFloat,
+        layers: [[LayoutNodeKey]],
+        parentsOf: [LayoutNodeKey: [LayoutNodeKey]],
+        childrenOf: [LayoutNodeKey: [LayoutNodeKey]],
+        minorExtent: (LayoutNodeKey) -> CGFloat,
         nodeGap: CGFloat
-    ) -> [String: CGFloat] {
-        var posInLayer: [String: Int] = [:]
+    ) -> [LayoutNodeKey: CGFloat] {
+        var posInLayer: [LayoutNodeKey: Int] = [:]
         for layer in layers {
             for (idx, id) in layer.enumerated() { posInLayer[id] = idx }
         }
 
-        func assignPass(down: Bool, leftToRight: Bool) -> [String: CGFloat] {
-            var root: [String: String] = [:]
-            var align: [String: String] = [:]
+        func assignPass(down: Bool, leftToRight: Bool) -> [LayoutNodeKey: CGFloat] {
+            var root: [LayoutNodeKey: LayoutNodeKey] = [:]
+            var align: [LayoutNodeKey: LayoutNodeKey] = [:]
             for layer in layers {
                 for id in layer {
                     root[id] = id
@@ -661,7 +647,7 @@ enum MermaidLayeredLayout {
             }
 
             // Compact blocks cleanly while preserving intra-layer ordering & non-overlap.
-            var x: [String: CGFloat] = [:]
+            var x: [LayoutNodeKey: CGFloat] = [:]
             for layer in layers {
                 var cursor: CGFloat = 0
                 let ordered = leftToRight ? layer : Array(layer.reversed())
@@ -713,12 +699,12 @@ enum MermaidLayeredLayout {
             pass.map { $0.value + minorExtent($0.key) / 2 }.max() ?? 0
         }
         let targetWidth = widths.min() ?? 0
-        let alignedPasses: [[String: CGFloat]] = zip(passes, widths).map { pass, width in
+        let alignedPasses: [[LayoutNodeKey: CGFloat]] = zip(passes, widths).map { pass, width in
             let offset = (targetWidth - width) / 2
             return pass.mapValues { $0 + offset }
         }
 
-        var combined: [String: CGFloat] = [:]
+        var combined: [LayoutNodeKey: CGFloat] = [:]
         for layer in layers {
             for id in layer {
                 let vals = alignedPasses.compactMap { $0[id] }.sorted()
@@ -1137,7 +1123,7 @@ enum MermaidPieLayout {
         let titleHeight: CGFloat = model.title == nil ? 0 : 28
         let radius: CGFloat = 86
         let center = CGPoint(x: padding + radius + 8, y: padding + titleHeight + radius + 8)
-        let total = max(0.0001, model.slices.reduce(0) { $0 + $1.value })
+        let total = max(0.0001, model.total)
 
         var shapes: [MermaidShapePrimitive] = []
         var labels: [MermaidLabelPrimitive] = []
@@ -1189,7 +1175,14 @@ enum MermaidPieLayout {
             let pctFormatted = String(format: "%.0f%%", fraction * 100)
             let legendText: String
             if model.showData {
-                let num = slice.value.rounded() == slice.value ? String(Int(slice.value)) : String(format: "%.1f", slice.value)
+                let num: String
+                if let integer = Int(exactly: slice.value) {
+                    num = String(integer)
+                } else if slice.value.rounded() == slice.value {
+                    num = String(format: "%g", slice.value)
+                } else {
+                    num = String(format: "%.1f", slice.value)
+                }
                 legendText = "\(slice.label)  \(num) (\(pctFormatted))"
             } else {
                 legendText = "\(slice.label) (\(pctFormatted))"
