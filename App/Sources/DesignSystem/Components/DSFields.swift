@@ -33,6 +33,31 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var dsFieldTagRadius = DSRadius.sm
+}
+
+/// Only a rendered chip changes the leading inset. Keep the trailing action fixed.
+struct DSTagFieldSurface: ViewModifier {
+    @Environment(\.settingsInputHeight) private var height
+    let hasTags: Bool
+    var variant: DSFieldVariant = .settings
+    let focused: Bool
+    var hovered = false
+
+    func body(content: Content) -> some View {
+        let inset = (height - DSSizing.tagHeight) / 2
+        content
+            .environment(\.dsFieldTagRadius, DSRadius.concentric(outer: DSRadius.md, inset: inset, minRadius: DSRadius.none))
+            .padding(.leading, hasTags ? inset : DSSpacing.sm)
+            .padding(.trailing, DSSpacing.sm)
+            .frame(height: height)
+            .fieldChrome(variant, focused: focused, hovered: hovered)
+            .dsGeometrySample("field")
+            .contentShape(Rectangle())
+    }
+}
+
 private struct DSFieldEditor: View {
     @Binding var text: String
     let placeholder: String
@@ -79,7 +104,8 @@ struct DSInput: View {
     var body: some View {
         HStack(alignment: .center, spacing: DSSpacing.xs) {
             if let icon { Image(mingCute: icon, size: DSSizing.glyph).foregroundStyle(DSColor.Icon.secondary) }
-            DSFieldEditor(text: $text, placeholder: placeholder, focus: $focused).onSubmit(submit)
+            DSFieldEditor(text: $text, placeholder: placeholder, focus: $focused)
+                .dsGeometrySample("plainEditor").onSubmit(submit)
             if showsClear && !text.isEmpty {
                 Button { text.removeAll(); focused = true } label: {
                     Image(mingCute: "xmark.circle.fill", size: DSSizing.glyph).foregroundStyle(DSColor.Icon.secondary)

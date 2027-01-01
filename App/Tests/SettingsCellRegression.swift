@@ -641,7 +641,65 @@ enum SettingsCellRegression {
         }
     }
 
+    private struct TagFields: View {
+        @FocusState private var focus: String?
+
+        var body: some View {
+            VStack(spacing: 12) {
+                DSSectionCard {
+                    DSCell(title: "名称") { DSInput(text: .constant("Asky"), placeholder: "").frame(width: 260) }
+                    ForEach([[], ["Asky"], ["Asky", "Local"]] as [[String]], id: \.self) { names in
+                        DSCell(title: "模型") {
+                            ModelPicker(title: "模型", names: .constant(names), preset: nil, load: { [] })
+                        }
+                    }
+                }
+                DSSectionCard {
+                    ForEach(["", "工作"], id: \.self) { value in
+                        HStack {
+                            DSLabel("分类").dsTextStyle(.cellTitle)
+                            Spacer()
+                            PluginComboField(title: "分类", prompt: "输入或选择标签", text: .constant(value),
+                                             options: ["工作"], focus: $focus, index: "category-" + value,
+                                             showsLabel: false, category: true)
+                                .frame(width: 260)
+                        }.padding(.horizontal, 16).frame(height: 52).dsRowBoundary()
+                    }
+                }
+            }.padding(16).frame(width: 410)
+        }
+    }
+
+    private static func assertTagFields(_ scheme: ColorScheme) async throws {
+        var frames: [String: [CGRect]] = [:]
+        DSSettingsMeasurement.record = { role, rect in frames[role, default: []].append(rect) }
+        defer { DSSettingsMeasurement.record = nil }
+        let image = try await snapshot(nil, scheme, TagFields())
+        let fields = frames["field", default: []].sorted { $0.minY < $1.minY }
+        precondition(fields.map(\.height) == [26, 26, 26, 26, 32, 32], "Unexpected fields: \(fields)")
+        let plain = frames["plainEditor"]!.first!.minX - fields[0].minX
+        precondition(plain == 8 && fields.allSatisfy { $0.maxX == fields[0].maxX })
+        for (i, count) in [0, 0, 1, 2, 0, 1].enumerated() {
+            let field = fields[i]
+            let tags = frames["tag", default: []].filter { field.contains($0) }.sorted { $0.minX < $1.minX }
+            precondition(tags.count == count, "Tag count in \(field): \(tags)")
+            if let tag = tags.first {
+                let inset = (field.height - 20) / 2
+                let gaps = [tag.minX - field.minX, tag.minY - field.minY, field.maxY - tag.maxY]
+                precondition(tag.height == 20 && gaps.allSatisfy { abs($0 - inset) <= 0.5 })
+                print("PASS \(scheme) \(count) tags in \(field.height) pt, leading/top/bottom=\(gaps)")
+            } else {
+                let role = i == 0 ? "plainEditor" : i == 1 ? "tagPlaceholder" : "comboEditor"
+                let editor = frames[role]!.first { field.contains($0) }!
+                precondition(abs(editor.minX - field.minX - plain) <= 0.5)
+            }
+        }
+        try image.representation(using: .png, properties: [:])!.write(
+            to: URL(filePath: "build/tag-field-inset-\(scheme)@2x.png"))
+    }
+
     private static func assertCardGeometry(_ app: AppModel, scheme: ColorScheme) async throws {
+        try await assertTagFields(scheme)
         var frames: [String: [CGRect]] = [:]
         DSSettingsMeasurement.record = { role, rect in frames[role, default: []].append(rect) }
         defer { DSSettingsMeasurement.record = nil }

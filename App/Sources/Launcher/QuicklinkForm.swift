@@ -150,7 +150,7 @@ struct QuicklinkEditor: View {
                 PluginComboField(title: L10n.text("分类", table: .snippets),
                                  prompt: L10n.text("输入或选择标签", table: .snippets),
                                  text: $form.tag, options: Quicklink.tags(in: model.app.preferences.quicklinks),
-                                 focus: $focus, index: "quicklink-tag", showsLabel: true)
+                                 focus: $focus, index: "quicklink-tag", showsLabel: true, category: true)
             }
         }
         .onChange(of: form.name) { touchedName = true }

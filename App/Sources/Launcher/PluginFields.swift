@@ -33,6 +33,7 @@ struct PluginFields: View {
     let nodes: [Field]
     @Binding var focused: String?
     let binding: (Field) -> Binding<String>
+    var categoryFieldID: String?
     var tokens: [Token] = []
     var richTextStyles: Binding<[SnippetTextStyleRun]?>? = nil
     var attachEditor: (NSTextView) -> Void = { _ in }
@@ -176,7 +177,7 @@ struct PluginFields: View {
         case "combo":
             PluginComboField(title: field.label, prompt: field.prompt ?? "", text: value,
                              options: field.options ?? [], focus: $focus, index: field.id,
-                             showsLabel: false)
+                             showsLabel: false, category: field.id == categoryFieldID)
         case "choices", "tags":
             ForEach(field.options ?? [], id: \.self) { option in
                 choice(option, field: field, value: value)
@@ -280,6 +281,7 @@ struct PluginComboField: View {
     let focus: FocusState<String?>.Binding
     let index: String
     let showsLabel: Bool
+    var category = false
     @Environment(\.formPickerOverlay) private var overlay
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dsGlassOverride) private var glassOverride
@@ -290,13 +292,21 @@ struct PluginComboField: View {
     private var isOpen: Bool { overlay?.isOpen(pickerID) == true }
 
     var body: some View {
+        let showTag = category && focus.wrappedValue != index && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         LauncherSelectGroup(title: showsLabel ? title : nil) {
             HStack(spacing: 4) {
                 TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(DSColor.Text.quaternary))
                     .labelsHidden()
                     .textFieldStyle(.plain)
                     .focused(focus, equals: index)
-                    .launcherEditorText()
+                    .launcherEditorText(ink: showTag ? DSColor.Border.none : DSColor.Text.primary)
+                    .dsGeometrySample("comboEditor")
+                    .overlay(alignment: .leading) {
+                        if showTag {
+                            DSTag(title: text).truncationMode(.middle)
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
                     .accessibilityLabel(title)
                 Button { toggleMenu() } label: {
                     SelectChevron(expanded: overlay?.expanded == true && isOpen)
@@ -307,7 +317,9 @@ struct PluginComboField: View {
                 .accessibilityLabel(title)
                 .accessibilityIdentifier("plugin-combo-trigger-" + index)
             }
-            .launcherSelectSurface(focused: focus.wrappedValue == index || isOpen)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(DSTagFieldSurface(hasTags: showTag, variant: .launcher,
+                                        focused: focus.wrappedValue == index || isOpen))
             .background(ChatBubbleAnchorReader(box: anchorBox).allowsHitTesting(false))
         }
         .contentShape(Rectangle())

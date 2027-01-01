@@ -41,9 +41,9 @@ struct LauncherFormLabel: View {
 /// The same field box is used for plain and secure editors, paths, combos and selects.
 /// Keep focus bindings and menu anchors on the original controls.
 extension View {
-    func launcherEditorText() -> some View {
+    func launcherEditorText(ink: Color = DSColor.Text.primary) -> some View {
         font(DSLauncherType.form.font)
-            .foregroundStyle(DSColor.Text.primary)
+            .foregroundStyle(ink)
             .focusEffectDisabled().lineLimit(1)
             .offset(y: DSTypography.editorOffset)
     }

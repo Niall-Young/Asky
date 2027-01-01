@@ -158,7 +158,8 @@ struct SnippetFormView: View {
                 order.indices.contains(form.focusIndex) ? order[form.focusIndex] : nil
             }, set: { id in
                 if let id, let index = order.firstIndex(of: id) { form.focusIndex = index }
-            }), binding: form.binding, tokens: form.isPrompt ? [] : insertionTokens,
+            }), binding: form.binding, categoryFieldID: SnippetCommand.categoryField,
+                         tokens: form.isPrompt ? [] : insertionTokens,
                          richTextStyles: form.isPrompt ? nil : Binding(
                             get: { form.draft.textStyles },
                             set: { form.draft.textStyles = $0 }
@@ -186,7 +187,7 @@ struct SnippetFormView: View {
             Field("properties", "group", "", children: [
                 Field("name", "text", L10n.text("名称"), prompt: L10n.text("例如：邮件签名", table: .snippets)),
                 Field("keyword", "text", L10n.text("别名"), prompt: L10n.text("可选，例如 ;sig 或 //date", table: .snippets)),
-                Field("extra.category", "combo", L10n.text("分类", table: .snippets),
+                Field(SnippetCommand.categoryField, "combo", L10n.text("分类", table: .snippets),
                       prompt: L10n.text("输入或选择标签", table: .snippets), options: tagOptions)
             ])
         ])]

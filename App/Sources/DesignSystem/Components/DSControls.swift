@@ -265,6 +265,7 @@ struct DSSwitch: View {
 }
 
 struct DSTag: View {
+    @Environment(\.dsFieldTagRadius) private var radius
     enum Tone: String, CaseIterable {
         case neutral, success, warning, danger, accent
         var colors: (ink: Color, fill: Color) {
@@ -283,7 +284,7 @@ struct DSTag: View {
         DSLabel(title).dsTextStyle(.tag, color: tone.colors.ink).lineLimit(1)
             .padding(.horizontal, DSSpacing.tagInset).frame(height: DSSizing.tagHeight)
             .dsGeometrySample("tag")
-            .background(tone.colors.fill, in: DSRadius.shape(DSRadius.sm)).dsMetrics()
+            .background(tone.colors.fill, in: DSRadius.shape(radius)).dsMetrics()
     }
 }
 
