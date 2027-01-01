@@ -113,15 +113,6 @@ final class ScreenCaptureWatch: Sendable {
         self.stallThreshold = stallThreshold
     }
 
-    var isCircuitOpen: Bool {
-        let now = ContinuousClock.now
-        return state.withLock { current in
-            current.inFlight.values.contains { entry in
-                entry.timedOut || (now - entry.startedAt >= stallThreshold)
-            }
-        }
-    }
-
     func run<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
         let now = ContinuousClock.now
         let opID = UUID()

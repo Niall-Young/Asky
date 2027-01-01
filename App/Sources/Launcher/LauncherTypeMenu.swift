@@ -185,36 +185,52 @@ struct LauncherTypeButton: View {
     }
 }
 
-struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
+struct LauncherFilterMenuSurface<Content: View>: View {
     let anchor: Anchor<CGRect>
-    @Bindable var menu: LauncherTypeMenu<Option>
-    let selected: Option
-    let apply: (Option) -> Void
+    let rowCount: Int
+    let divided: Bool
+    let isPresented: Bool
+    let close: () -> Void
+    @ViewBuilder let content: (CGFloat) -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
             let rect = geometry[anchor]
-            let rows = menu.matches
-            let divided = rows.count > 1 && rows.first?.typeLabel == .all
             let dividerHeight = divided ? SettingsChoiceLayout.dividerHeight + 16 : 0
-            let height = CGFloat(max(1, rows.count)) * DSLauncherSizing.option + dividerHeight + 2 * SettingsChoiceLayout.dividerInset
+            let height = CGFloat(max(1, rowCount)) * DSLauncherSizing.option + dividerHeight + 2 * SettingsChoiceLayout.dividerInset
             let headerHeight = SettingsChoiceLayout.searchHeaderTotalHeight
             let listHeight = min(height, max(DSLauncherSizing.option, geometry.size.height - rect.minY - headerHeight - SettingsChoiceLayout.edgeMargin))
             let size = CGSize(width: max(188, rect.width), height: listHeight + headerHeight)
-            if menu.isPresented {
-                Color.clear.contentShape(Rectangle()).onTapGesture { menu.close() }
+            if isPresented {
+                Color.clear.contentShape(Rectangle()).onTapGesture { close() }
             }
             // Keep the surface mounted at the button bounds so keyboard and mouse share the same morph.
-            SettingsChoiceSurface(isExpanded: menu.isPresented, triggerSize: rect.size, menuSize: size,
+            SettingsChoiceSurface(isExpanded: isPresented, triggerSize: rect.size, menuSize: size,
                                   alignment: .topTrailing) {
-                menuContent(rows: rows, divided: divided, listHeight: listHeight)
+                content(listHeight)
                     .frame(width: size.width, height: size.height, alignment: .top)
             }
-            .animation(reduceMotion ? nil : (menu.isPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation),
-                       value: menu.isPresented)
+            .animation(reduceMotion ? nil : (isPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation),
+                       value: isPresented)
             .position(x: rect.maxX - size.width / 2, y: rect.minY + size.height / 2)
-            .allowsHitTesting(menu.isPresented)
+            .allowsHitTesting(isPresented)
+        }
+    }
+}
+
+struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
+    let anchor: Anchor<CGRect>
+    @Bindable var menu: LauncherTypeMenu<Option>
+    let selected: Option
+    let apply: (Option) -> Void
+
+    var body: some View {
+        let rows = menu.matches
+        let divided = rows.count > 1 && rows.first?.typeLabel == .all
+        LauncherFilterMenuSurface(anchor: anchor, rowCount: rows.count, divided: divided,
+                                  isPresented: menu.isPresented, close: menu.close) { listHeight in
+            menuContent(rows: rows, divided: divided, listHeight: listHeight)
         }
     }
 

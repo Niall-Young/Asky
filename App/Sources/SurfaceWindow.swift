@@ -141,6 +141,18 @@ enum WindowSurface {
         frameView.layer?.masksToBounds = true
     }
 
+    fileprivate static var requiresOpaqueBackdrop: Bool {
+        let workspace = NSWorkspace.shared
+        return workspace.accessibilityDisplayShouldReduceTransparency
+            || workspace.accessibilityDisplayShouldIncreaseContrast
+    }
+
+    fileprivate static func clipSurfaceLayers(_ views: NSView?..., radius: CGFloat, circular: Bool) {
+        for case let view? in views {
+            clipFrame(view, radius: radius, circular: circular)
+        }
+    }
+
     static func updateCorners(of view: NSView, radius: CGFloat, circular: Bool) {
         view.layer?.cornerRadius = radius
         view.layer?.cornerCurve = circular ? .circular : .continuous
@@ -432,30 +444,20 @@ final class FrostedSurfaceContainerView: NSView {
     }
 
     func install(_ content: NSView, cornerRadius: CGFloat, circular: Bool) {
-        let curve: CALayerCornerCurve = circular ? .circular : .continuous
         autoresizingMask = [.width, .height]
-        wantsLayer = true
-        layer?.cornerRadius = cornerRadius
-        layer?.cornerCurve = curve
-        layer?.masksToBounds = true
+        WindowSurface.clipFrame(self, radius: cornerRadius, circular: circular)
 
         effectView.frame = bounds
         effectView.autoresizingMask = [.width, .height]
         effectView.material = SolidWindowPalette.frostedBackdropMaterial
         effectView.blendingMode = .behindWindow
         effectView.state = .active
-        effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = cornerRadius
-        effectView.layer?.cornerCurve = curve
-        effectView.layer?.masksToBounds = true
+        WindowSurface.clipFrame(effectView, radius: cornerRadius, circular: circular)
         addSubview(effectView)
 
         washView.frame = bounds
         washView.autoresizingMask = [.width, .height]
-        washView.wantsLayer = true
-        washView.layer?.cornerRadius = cornerRadius
-        washView.layer?.cornerCurve = curve
-        washView.layer?.masksToBounds = true
+        WindowSurface.clipFrame(washView, radius: cornerRadius, circular: circular)
         addSubview(washView)
 
         reconcileAppearance()
@@ -467,22 +469,13 @@ final class FrostedSurfaceContainerView: NSView {
     }
 
     func updateCorners(radius: CGFloat, circular: Bool) {
-        let curve: CALayerCornerCurve = circular ? .circular : .continuous
-        let roundedViews: [NSView?] = [self, effectView, washView, hostedContent]
-        for view in roundedViews.compactMap({ $0 }) {
-            view.wantsLayer = true
-            view.layer?.cornerRadius = radius
-            view.layer?.cornerCurve = curve
-            view.layer?.masksToBounds = true
-        }
+        WindowSurface.clipSurfaceLayers(self, effectView, washView, hostedContent, radius: radius, circular: circular)
         reconcileAppearance()
     }
 
     func reconcileAppearance() {
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let workspace = NSWorkspace.shared
-        let opaque = workspace.accessibilityDisplayShouldReduceTransparency
-            || workspace.accessibilityDisplayShouldIncreaseContrast
+        let opaque = WindowSurface.requiresOpaqueBackdrop
         effectView.isHidden = opaque
         let washColor = opaque
             ? SolidWindowPalette.windowBackgroundNSColor(isDark: isDark)
@@ -521,28 +514,19 @@ final class LegacySurfaceContainerView: NSView {
 
     func install(_ content: NSView, cornerRadius: CGFloat) {
         autoresizingMask = [.width, .height]
-        wantsLayer = true
-        layer?.cornerRadius = cornerRadius
-        layer?.cornerCurve = .continuous
-        layer?.masksToBounds = true
+        WindowSurface.clipFrame(self, radius: cornerRadius, circular: false)
 
         effectView.frame = bounds
         effectView.autoresizingMask = [.width, .height]
         effectView.material = SolidWindowPalette.frostedBackdropMaterial
         effectView.blendingMode = .behindWindow
         effectView.state = .active
-        effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = cornerRadius
-        effectView.layer?.cornerCurve = .continuous
-        effectView.layer?.masksToBounds = true
+        WindowSurface.clipFrame(effectView, radius: cornerRadius, circular: false)
         addSubview(effectView)
 
         washView.frame = bounds
         washView.autoresizingMask = [.width, .height]
-        washView.wantsLayer = true
-        washView.layer?.cornerRadius = cornerRadius
-        washView.layer?.cornerCurve = .continuous
-        washView.layer?.masksToBounds = true
+        WindowSurface.clipFrame(washView, radius: cornerRadius, circular: false)
         addSubview(washView)
 
         reconcileAppearance()
@@ -555,22 +539,13 @@ final class LegacySurfaceContainerView: NSView {
 
     func updateCorners(radius: CGFloat, circular: Bool) {
         surfaceConfig.update(radius: radius, circular: circular, forNativeGlass: false)
-        let curve: CALayerCornerCurve = circular ? .circular : .continuous
-        let roundedViews: [NSView?] = [self, effectView, washView, hostedContent]
-        for view in roundedViews.compactMap({ $0 }) {
-            view.wantsLayer = true
-            view.layer?.cornerRadius = radius
-            view.layer?.cornerCurve = curve
-            view.layer?.masksToBounds = true
-        }
+        WindowSurface.clipSurfaceLayers(self, effectView, washView, hostedContent, radius: radius, circular: circular)
         reconcileAppearance()
     }
 
     func reconcileAppearance() {
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let workspace = NSWorkspace.shared
-        let opaque = workspace.accessibilityDisplayShouldReduceTransparency
-            || workspace.accessibilityDisplayShouldIncreaseContrast
+        let opaque = WindowSurface.requiresOpaqueBackdrop
         effectView.isHidden = opaque
         let washColor = opaque
             ? SolidWindowPalette.windowBackgroundNSColor(isDark: isDark)
@@ -872,10 +847,6 @@ enum SolidWindowPalette {
         return scheme == .dark ? gray(0xCC) : gray(0x50)
     }
 
-    static var onboardingGlow: LinearGradient {
-        LinearGradient(colors: [gray(0xC2), .white, gray(0xC2)], startPoint: .leading, endPoint: .trailing)
-    }
-
     static func onboardingSpark(_ index: Int) -> Color {
         switch index % 5 {
         case 0: gray(0xCF)
@@ -901,10 +872,6 @@ enum SolidWindowPalette {
             ? [.white.opacity(0.08), .white.opacity(0.05), .white.opacity(0.07)]
             : [.white.opacity(0.28), .white.opacity(0.18), .white.opacity(0.24)]
         return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-
-    static func onboardingRim(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? .white.opacity(0.11) : .black.opacity(0.065)
     }
 
     static func keycapFace(_ scheme: ColorScheme) -> LinearGradient {
@@ -950,11 +917,6 @@ enum SolidWindowPalette {
     /// Solid sidebar fallback for reduced transparency and increased contrast.
     static func sidebarBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x1C) : gray(0xFF)
-    }
-
-    /// Luminous wash over the behind-window sidebar blur so light mode stays airy off-white instead of heavy gray.
-    static func sidebarFrostedWash(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x1C).opacity(0.64) : Color.white.opacity(0.64)
     }
 
     /// Keep the selection distinct yet gentle on the light frosted sidebar surface.

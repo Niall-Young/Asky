@@ -197,12 +197,11 @@ final class AppDialogOverlayModel {
     init(card: AnyView) { self.card = card }
 }
 
-struct AppDialogOverlayView: View {
-    let model: AppDialogOverlayModel
-    let cardBox: AppDialogWeakViewBox
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+struct AppDialogMotion {
+    let isPresented: Bool
+    let reduceMotion: Bool
 
-    private var cardTransition: AnyTransition {
+    var transition: AnyTransition {
         if reduceMotion {
             return .opacity
         }
@@ -215,16 +214,23 @@ struct AppDialogOverlayView: View {
         )
     }
 
-    private var presentationAnimation: Animation {
+    var animation: Animation {
         if reduceMotion {
             return .easeOut(duration: 0.12)
         }
-        return model.isPresented
+        return isPresented
             ? .spring(response: 0.26, dampingFraction: 0.86)
             : .easeOut(duration: 0.14)
     }
+}
+
+struct AppDialogOverlayView: View {
+    let model: AppDialogOverlayModel
+    let cardBox: AppDialogWeakViewBox
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let motion = AppDialogMotion(isPresented: model.isPresented, reduceMotion: reduceMotion)
         ZStack {
             if model.isPresented {
                 Color.clear
@@ -234,12 +240,12 @@ struct AppDialogOverlayView: View {
                 model.card
                     .fixedSize(horizontal: false, vertical: true)
                     .background(AppDialogViewReader(box: cardBox).allowsHitTesting(false))
-                    .transition(cardTransition)
+                    .transition(motion.transition)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .actionArrowCursor(enabled: model.isPresented)
-        .animation(presentationAnimation, value: model.isPresented)
+        .animation(motion.animation, value: model.isPresented)
     }
 }
 

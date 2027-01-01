@@ -61,7 +61,6 @@ enum SettingsMetrics {
     static let dialogWidthStandard: CGFloat = 520
 
     // MARK: Typography
-    static let pageTitleSize: CGFloat = 16
     static let sectionHeaderSize: CGFloat = 12.5
     static let rowTitleSize: CGFloat = 14
     static let rowSubtitleSize: CGFloat = 12.5

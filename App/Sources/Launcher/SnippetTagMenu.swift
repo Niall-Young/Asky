@@ -282,31 +282,13 @@ struct LauncherTagMenuOverlay: View {
     let clear: () -> Void
     var optionIdentifier = "snippet-tag-option"
     var symbol = "tag"
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        GeometryReader { geometry in
-            let rect = geometry[anchor]
-            let rows = menu.matches
-            let divided = rows.count > 1 && rows.first == .all
-            let dividerHeight = divided ? SettingsChoiceLayout.dividerHeight + 16 : 0
-            let height = CGFloat(max(1, rows.count)) * DSLauncherSizing.option + dividerHeight + 2 * SettingsChoiceLayout.dividerInset
-            let headerHeight = SettingsChoiceLayout.searchHeaderTotalHeight
-            let listHeight = min(height, max(DSLauncherSizing.option, geometry.size.height - rect.minY - headerHeight - SettingsChoiceLayout.edgeMargin))
-            let size = CGSize(width: max(188, rect.width), height: listHeight + headerHeight)
-            if menu.isPresented {
-                Color.clear.contentShape(Rectangle()).onTapGesture { menu.close() }
-            }
-            // Keep the surface mounted at the button bounds so keyboard and mouse share the same morph.
-            SettingsChoiceSurface(isExpanded: menu.isPresented, triggerSize: rect.size, menuSize: size,
-                                  alignment: .topTrailing) {
-                menuContent(rows: rows, divided: divided, listHeight: listHeight)
-                    .frame(width: size.width, height: size.height, alignment: .top)
-            }
-            .animation(reduceMotion ? nil : (menu.isPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation),
-                       value: menu.isPresented)
-            .position(x: rect.maxX - size.width / 2, y: rect.minY + size.height / 2)
-            .allowsHitTesting(menu.isPresented)
+        let rows = menu.matches
+        let divided = rows.count > 1 && rows.first == .all
+        LauncherFilterMenuSurface(anchor: anchor, rowCount: rows.count, divided: divided,
+                                  isPresented: menu.isPresented, close: menu.close) { listHeight in
+            menuContent(rows: rows, divided: divided, listHeight: listHeight)
         }
     }
 

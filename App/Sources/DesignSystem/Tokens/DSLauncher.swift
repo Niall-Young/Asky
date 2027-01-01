@@ -26,7 +26,6 @@ enum DSLauncherSizing {
     static let compactKey: CGFloat = 18, actionKey: CGFloat = 20
     static let labelGap: CGFloat = 6, checkbox: CGFloat = 16
     static let option: CGFloat = 36, fieldOption: CGFloat = 32
-    static let pickerColumns = 6, pickerCell: CGFloat = 32, pickerGap: CGFloat = 6
     static let narrowDivider: CGFloat = 32, wideDivider: CGFloat = 120
     static let splitWidth = 2 * (width + 2 * DSSpacing.xl)
 }

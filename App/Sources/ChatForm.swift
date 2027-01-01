@@ -89,15 +89,6 @@ struct ChatForm: Equatable {
         func temporalString(_ values: [Int]) -> String {
             values.map { String(format: "%02d", $0) }.joined(separator: ":")
         }
-        var temporalPlaceholder: String {
-            timeUnits.map {
-                switch $0 {
-                case .hour: "HH"
-                case .minute: "MM"
-                case .second: "SS"
-                }
-            }.joined(separator: ":")
-        }
         /// Strict `yyyy-MM-dd HH:mm` (or requested time components) validation for `datetime` fields.
         func dateTimeComponents(_ value: String) -> (date: Date, time: [Int])? {
             let parts = value.split(separator: " ", omittingEmptySubsequences: false)

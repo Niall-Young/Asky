@@ -187,7 +187,6 @@ final class ClipboardController {
         }
     }
     private(set) var pasteDestination: (name: String, icon: NSImage?)?
-    var pasteDestinationName: String? { pasteDestination?.name }
     private var pasteTask: Task<Void, Never>?
     private var keepingOpenForPaste = false
     var openedDirectly = true
