@@ -4972,7 +4972,7 @@ extension LauncherWindowRegression {
                     try require(draft.room.items[1] == other, "changing one tile changed its neighbor")
                     return frame
                 }
-                try require(measurements["positionGrid"]?.last?.size == CGSize(width: 84, height: 84),
+                try require(measurements["positionGrid"]?.last.map { $0.width > 200 && $0.width <= inspector.width && $0.height == 112 } == true,
                             "shared screenshot position picker geometry")
                 let commands: [WindowTilingCommandID] = [.topLeftQuarter, .topHalf, .topRightQuarter,
                     .leftHalf, .maximize, .rightHalf, .bottomLeftQuarter, .bottomHalf, .bottomRightQuarter]

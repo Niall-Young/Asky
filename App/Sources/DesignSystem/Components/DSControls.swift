@@ -378,6 +378,7 @@ extension EnvironmentValues {
 
 private struct DSProbeModifier: ViewModifier {
     @Environment(\.dsActionProbe) private var probe
+    @State private var mount = 0
     let name: String
     let action: () -> Void
     func body(content: Content) -> some View {
@@ -385,9 +386,13 @@ private struct DSProbeModifier: ViewModifier {
             content.onAppear {
                 probe.actions[name] = action
                 probe.mounts[name, default: 0] += 1
+                mount = probe.mounts[name, default: 0]
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probe.frames[name] = $0 }
-            .onDisappear { probe.actions.removeValue(forKey: name) }
+            .onDisappear {
+                // A replacement inspector can register the same action before the old one disappears.
+                if probe.mounts[name] == mount { probe.actions.removeValue(forKey: name) }
+            }
         } else {
             content
         }
@@ -415,34 +420,34 @@ struct DSPositionGrid: View {
     @State private var hovered: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let cell = DSSizing.iconButtonSize
-    private let gap = DSSpacing.xxs
-    private let inset = DSSpacing.xs
+    private static let icons = [
+        "Position-top-left", "Position-top", "Position-top-right",
+        "Position-left", "Position-center", "Position-right",
+        "Position-bottom-left", "Position-bottom", "Position-bottom-right"
+    ]
 
     var body: some View {
-        let plate = DSRadius.shape(DSRadius.lg)
-        let tile = DSRadius.shape(DSRadius.concentric(outer: DSRadius.lg, inset: inset))
-        let columns = Array(repeating: GridItem(.fixed(cell), spacing: gap), count: 3)
-        HStack(alignment: .top) {
+        let gap = DSSpacing.sm
+        let columns = Array(repeating: GridItem(.flexible(), spacing: gap), count: 3)
+        VStack(alignment: .leading, spacing: gap) {
             DSLabel(L10n.text("位置")).dsTextStyle(.body)
-                .padding(.top, DSSpacing.xxs)
-            Spacer()
             LazyVGrid(columns: columns, spacing: gap) {
-                ForEach(0..<9, id: \.self) { position in
+                ForEach(Self.icons.indices, id: \.self) { position in
                     let selected = selectedIndex == position
-                    let diameter: CGFloat = selected ? 6 : 4
                     let select = { choose(position) }
                     let label = title(position)
                     let button = Button(action: select) {
-                        Ellipse()
-                            .fill(selected ? DSColor.Text.primary : DSColor.Icon.tertiary)
-                            .frame(width: diameter, height: diameter)
-                            .frame(width: cell, height: cell)
-                            .background {
-                                tile.fill(selected ? DSColor.Surface.glassSegment :
-                                            hovered == position ? DSColor.Interaction.hover : .clear)
-                                    .dsElevation(selected ? .subtle : .none)
-                            }
+                        Image(Self.icons[position])
+                            .resizable()
+                            .frame(width: 20, height: 20)
+                            .foregroundStyle(selected ? DSColor.Text.primary : DSColor.Icon.tertiary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: DSSizing.formInputHeight)
+                            .background(
+                                selected ? DSColor.Interaction.selected :
+                                    hovered == position ? DSColor.Interaction.hover : .clear,
+                                in: DSRadius.shape(DSRadius.sm)
+                            )
                             .animation(reduceMotion ? nil : DSSizing.feedback, value: hovered == position)
                             .contentShape(Rectangle())
                     }
@@ -458,14 +463,7 @@ struct DSPositionGrid: View {
                     else { button.help(label) }
                 }
             }
-            .frame(width: 3 * cell + 2 * gap)
-            .padding(inset)
             .dsGeometrySample("positionGrid")
-            .background(DSColor.Surface.glassTrack, in: plate)
-            .overlay {
-                plate.strokeBorder(DSColor.Border.subtle, lineWidth: DSBorderWidth.hairline)
-                    .allowsHitTesting(false)
-            }
         }
     }
 }
