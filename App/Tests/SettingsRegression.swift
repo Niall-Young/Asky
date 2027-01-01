@@ -108,14 +108,16 @@ enum SettingsRegression {
                     exit(0)
                 }
                 if permissionRows {
+                    precondition(!NSApp.isActive && Keychain().isIsolated)
+                    try await assertPermissionFollower()
                     try await assertPermissionRefreshRace()
                     try await assertPermissionSnapshot()
                     assertPermissionArtwork()
                     for permission in PermissionSettingsModel.permissions {
                         try await assertPermissionRow(permission)
                     }
-                    precondition(Keychain.systemOperationCount == 0)
-                    print("Feature permission rows and refresh regressions passed")
+                    precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+                    print("Feature permission rows, follow and refresh passed isActive=false Keychain.systemOperationCount=0")
                     exit(0)
                 }
                 if cardInsets {
@@ -1864,6 +1866,56 @@ enum SettingsRegression {
             precondition(initial > 0 && denied == initial && authorized == 0,
                          "Unauthorized states show one unified grant button; authorized rows hide it")
         }
+    }
+
+    private static func assertPermissionFollower() async throws {
+        let first = CGRect(x: 200, y: 200, width: 700, height: 550)
+        let other = first.offsetBy(dx: -1800, dy: 120)
+        var cadence = PermissionWindowFollower.Cadence()
+        var elapsed = Duration.zero
+        var calls = 0
+        while elapsed < .seconds(10) {
+            calls += 1
+            elapsed += cadence.delay(after: first)
+        }
+        precondition(calls < 30, "Stationary Settings should need far fewer than 100 reads")
+        for offset in 0..<20 {
+            precondition(cadence.delay(after: other.offsetBy(dx: CGFloat(offset), dy: 0)) == .milliseconds(100))
+        }
+        let visible = CGRect(x: -1728, y: 0, width: 1728, height: 1117)
+        let docked = PermissionAuthorizationWindow.dockedFrame(settings: other, visible: visible, height: 80)
+        precondition(visible.contains(docked) && docked.maxY == other.maxY)
+
+        let follower = PermissionWindowFollower()
+        var old: CheckedContinuation<CGRect?, Never>?
+        var late: CheckedContinuation<CGRect?, Never>?
+        var frames: [CGRect?] = []
+        var reads = 0
+        follower.start(read: { await withCheckedContinuation { old = $0 } }, apply: { frames.append($0) })
+        let deadline = ContinuousClock.now + .seconds(3)
+        while old == nil {
+            precondition(ContinuousClock.now < deadline)
+            await Task.yield()
+        }
+        follower.start(read: {
+            reads += 1
+            if reads == 1 { return other }
+            return await withCheckedContinuation { late = $0 }
+        }, apply: { frames.append($0) })
+        while frames.isEmpty {
+            precondition(ContinuousClock.now < deadline)
+            await Task.yield()
+        }
+        old?.resume(returning: first)
+        while late == nil {
+            precondition(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        follower.stop()
+        late?.resume(returning: first)
+        try await Task.sleep(for: .milliseconds(180))
+        precondition(frames == [other] && reads == 2)
+        print("PASS Settings follow stationary reads/10s=\(calls), moving 100ms, screen switch, stale reads, close")
     }
 
     private static func assertPermissionSnapshot() async throws {

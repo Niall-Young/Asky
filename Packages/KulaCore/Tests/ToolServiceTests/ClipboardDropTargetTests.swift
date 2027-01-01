@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+import os
 @testable import ToolService
 
 @Suite @MainActor
@@ -41,4 +42,83 @@ struct ClipboardDropTargetTests {
         #expect(ClipboardDropTarget.feishuEditorBounds(input: expanded, ancestors: [window]) == expanded)
     }
 
+    @Test func nativeSamplingFiltersOwnersAndPreservesFirstCrossing() async {
+        let calls = OSAllocatedUnfairLock(initialState: [Int]())
+        let gate = DispatchSemaphore(value: 0)
+        let external = getpid() + 1
+        let sampler = ClipboardDropSampler<ClipboardDropTarget.NativeText> { point in
+            let x = Int(point.x)
+            let pid = x == 0 ? getpid() : external
+            let window: [String: Any] = [
+                kCGWindowOwnerPID as String: pid,
+                kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 100, height: 100).dictionaryRepresentation
+            ]
+            let owner = ClipboardDropTarget.candidate(at: point, nativeTextOnly: true, listing: [window]) { owner in
+                #expect(owner != getpid())
+                return x == 1 ? "com.other.app" : "com.bytedance.macos.feishu"
+            }
+            guard let owner else { return nil }
+            #expect(!Thread.isMainThread)
+            calls.withLock { $0.append(x) }
+            if x == 2 {
+                #expect(gate.wait(timeout: .now() + 2) == .success)
+                return nil
+            }
+            return x == 3 ? .init(pid: owner, text: "before") : nil
+        }
+        for x in 0...1 {
+            sampler.move(to: CGPoint(x: x, y: 1))
+            await ClipboardDropTarget.run {}
+        }
+        sampler.move(to: CGPoint(x: 2, y: 1))
+        for x in 3...90 { sampler.move(to: CGPoint(x: x, y: 1)) }
+        gate.signal()
+        await ClipboardDropTarget.run {}
+        #expect(calls.withLock { $0 } == [2, 3])
+        sampler.seal()
+        let baseline = sampler.finish(released: true)
+        #expect(baseline == .init(pid: external, text: "before"))
+        let inserted = ClipboardDropTarget.NativeText(pid: external, text: "before + inserted")
+        #expect(baseline?.allowsFallback(after: inserted, sameEditor: true) == false)
+        #expect(baseline?.allowsFallback(after: baseline, sameEditor: false) == false)
+        #expect(baseline?.allowsFallback(after: baseline, sameEditor: true) == true)
+        #expect(sampler.finish(released: true) == nil)
+        #expect(ClipboardDropTarget.candidate(at: .zero, nativeTextOnly: false, listing: nil, bundle: { _ in nil }) == nil)
+    }
+
+    @Test func staleAndCancelledSamplesCannotBecomePasteBaselines() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let entered = OSAllocatedUnfairLock(initialState: false)
+        let old = ClipboardDropSampler<String> { _ in
+            entered.withLock { $0 = true }
+            _ = gate.wait(timeout: .now() + 2)
+            return "already inserted"
+        }
+        old.move(to: .zero)
+        let deadline = ContinuousClock.now + .seconds(1)
+        while !entered.withLock({ $0 }), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(entered.withLock { $0 })
+        old.seal()
+        let fresh = ClipboardDropSampler<String> { _ in "new" }
+        fresh.move(to: .zero)
+        gate.signal()
+        await ClipboardDropTarget.run {}
+        #expect(old.finish(released: true) == nil)
+        #expect(fresh.finish(released: false) == nil)
+        #expect(fresh.finish(released: true) == nil)
+    }
+
+    @Test func movesWhileBusyCoalesceToNewestPoint() async {
+        let gate = DispatchSemaphore(value: 0)
+        let calls = OSAllocatedUnfairLock(initialState: [Int]())
+        let sampler = ClipboardDropSampler<Int> { point in
+            if point.x == 0 { _ = gate.wait(timeout: .now() + 2) }
+            calls.withLock { $0.append(Int(point.x)) }
+            return nil
+        }
+        for x in 0...90 { sampler.move(to: CGPoint(x: x, y: 1)) }
+        gate.signal()
+        await ClipboardDropTarget.run {}
+        #expect(calls.withLock { $0 } == [0, 1, 90])
+    }
 }

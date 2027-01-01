@@ -1142,6 +1142,7 @@ final class ClipboardController {
             entry.setDraggingFrame(view.bounds.offsetBy(dx: CGFloat(index) * 4, dy: CGFloat(index) * 4), contents: preview)
             return entry
         }
+        pasteTask?.cancel()
         dragSource.beginTracking(verifyNativeTextDrop: item.kind == .text)
         // Pause dismissal while dragging to another application.
         updateOutsideClickDismissal()
@@ -1165,7 +1166,8 @@ final class ClipboardController {
                 // Wait for it to remove the drag image and finish restoring destination focus.
                 try? await Task.sleep(for: .milliseconds(verifyNative ? 300 : 80))
                 guard !Task.isCancelled, let self else { return }
-                let dropTarget = ClipboardDropTarget.capture(at: point)
+                let dropTarget = await ClipboardDropTarget.capture(at: point)
+                guard !Task.isCancelled else { return }
                 if verifyNative, !(dropTarget.map { $0.hasUnchangedText(since: nativeSnapshot!) } ?? false) {
                     self.hide()
                     return
@@ -1715,22 +1717,17 @@ final class ClipboardDragSource: NSObject, NSDraggingSource {
     var onEnd: (NSDragOperation, NSPoint, Bool) -> Void = { _, _, _ in }
     private var gesture: ClipboardDragGesture?
     private(set) var nativeTextDropTarget: ClipboardDropTarget?
-    private var verifyNativeTextDrop = false
 
     func beginTracking(verifyNativeTextDrop: Bool) {
         active = true
         nativeTextDropTarget = nil
-        self.verifyNativeTextDrop = verifyNativeTextDrop
-        gesture = ClipboardDragGesture()
+        gesture = ClipboardDragGesture(verifyNativeTextDrop: verifyNativeTextDrop)
     }
 
     func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
-        guard verifyNativeTextDrop, nativeTextDropTarget == nil else { return }
-        // A collapsed chat editor can be crossed in less than one throttle interval.
-        if let target = ClipboardDropTarget.captureNativeTextDrop(at: screenPoint), target.canVerifyNativeTextDrop {
-            nativeTextDropTarget = target
-        }
+        gesture?.moved(to: screenPoint)
     }
+
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         .copy
     }
@@ -1740,6 +1737,7 @@ final class ClipboardDragSource: NSObject, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         active = false
         let release = gesture?.finish()
+        nativeTextDropTarget = gesture?.nativeTextDropTarget
         gesture = nil
         let wasReleased = release != nil
         let point = release ?? screenPoint

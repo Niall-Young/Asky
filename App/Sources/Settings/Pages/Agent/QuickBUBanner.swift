@@ -47,6 +47,7 @@ struct QuickBUBanner: View {
 }
 
 struct QuickBUCell: View {
+    @State private var windowActive = false
     let setup: QuickBUSetup
     let toast: SettingsToastModel
     @Binding var enabled: Bool
@@ -55,6 +56,7 @@ struct QuickBUCell: View {
 
     var body: some View {
         let title = L10n.text("QuickBU 浏览器操控")
+        let shouldPoll = windowActive && setup.enabled && !setup.installing
         DSSectionCard {
             DSCell(title: title, artwork: {
                 Image("QuickBULogo").resizable().scaledToFit().dsRowIcon()
@@ -82,11 +84,14 @@ struct QuickBUCell: View {
             }
         }
         .dsGeometrySample("quickbu-cell")
-        .task(id: setup.enabled && !setup.installing) {
-            while setup.enabled && !setup.installing && !Task.isCancelled {
-                await setup.checkHealth()
-                do { try await Task.sleep(for: .seconds(4)) } catch { return }
-            }
+        .background {
+            WindowActivityObserver(isActive: Binding(get: { windowActive }, set: { active in
+                windowActive = active
+                if !active { setup.invalidateHealthRequest() }
+            }))
+        }
+        .task(id: shouldPoll) {
+            await setup.pollHealth(active: shouldPoll)
         }
     }
 

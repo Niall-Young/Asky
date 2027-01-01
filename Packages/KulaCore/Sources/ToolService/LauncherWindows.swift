@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Contracts
+import os
 
 /// Reads front-to-back app recency from the window server without reading `kCGWindowName`
 /// (which avoids requiring Screen Recording permission).
@@ -672,7 +673,50 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         AXWindowHelper.fullScreenAttribute,
     ] as CFArray
 
-    private static func captureApp(pid: pid_t, name: String, path: String, rank: Int, standardOnly: Bool = false) -> CapturedAppWindows {
+    typealias Candidate = (pid: pid_t, name: String, path: String, rank: Int)
+
+    // Each lane issues at most one blocking AX request, even across overlapping searches.
+    private static let sweepQueues = (0..<8).map {
+        DispatchQueue(label: "app.asky.window-search.\($0)", qos: .userInitiated)
+    }
+
+    static func sweep<Batch: Sendable>(
+        _ candidates: [Candidate],
+        read: @escaping @Sendable (Candidate, OSAllocatedUnfairLock<Bool>) -> Batch
+    ) async throws -> [Batch] {
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return try await withTaskCancellationHandler {
+            try await withThrowingTaskGroup(of: (Int, Batch?).self) { group in
+                var remaining = candidates.lazy.filter { $0.pid != getpid() }.makeIterator()
+                func enqueue(_ lane: Int, _ candidate: Candidate) {
+                    group.addTask(priority: .userInitiated) {
+                        try Task.checkCancellation()
+                        return await withCheckedContinuation { continuation in
+                            sweepQueues[lane].async {
+                                let result = cancelled.withLock { $0 } ? nil : read(candidate, cancelled)
+                                continuation.resume(returning: (lane, result))
+                            }
+                        }
+                    }
+                }
+                try Task.checkCancellation()
+                for lane in sweepQueues.indices {
+                    guard let candidate = remaining.next() else { break }
+                    enqueue(lane, candidate)
+                }
+                var batches: [Batch] = []
+                for try await (lane, batch) in group {
+                    try Task.checkCancellation()
+                    if let batch { batches.append(batch) }
+                    if let candidate = remaining.next() { enqueue(lane, candidate) }
+                }
+                return batches
+            }
+        } onCancel: { cancelled.withLock { $0 = true } }
+    }
+
+    private static func captureApp(pid: pid_t, name: String, path: String, rank: Int,
+                                   standardOnly: Bool = false, cancelled: OSAllocatedUnfairLock<Bool>? = nil) -> CapturedAppWindows {
         let element = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(element, 0.2)
         var value: CFTypeRef?
@@ -683,7 +727,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         var entries: [Entry] = []
         var targets: [String: Target] = [:]
         for window in windows {
-            if Task.isCancelled { break }
+            if cancelled?.withLock({ $0 }) == true { break }
             guard AXUIElementSetMessagingTimeout(window, AXWindowHelper.sweepTimeout) == .success else { continue }
             var valuesRef: CFArray?
             guard AXUIElementCopyMultipleAttributeValues(window, windowAttributeNames, [], &valuesRef) == .success,
@@ -732,7 +776,7 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
         guard AXIsProcessTrusted() else { throw WindowSearchError.accessibility }
         let ranks = LauncherWindowZOrder.appRanks()
         let ownPID = getpid()
-        let candidates: [(pid: pid_t, name: String, path: String, rank: Int)] = NSWorkspace.shared.runningApplications
+        let candidates: [Candidate] = NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular && !$0.isTerminated && $0.processIdentifier != ownPID }
             .map { app in
                 let pid = app.processIdentifier
@@ -740,29 +784,15 @@ public final class LauncherWindowSnapshot: @unchecked Sendable {
             }
         var entries: [Entry] = []
         var targets: [String: Target] = [:]
-        let maxConcurrency = 8
-        try await withThrowingTaskGroup(of: CapturedAppWindows.self) { group in
-            var next = 0
-            while next < min(maxConcurrency, candidates.count) {
-                let c = candidates[next]
-                next += 1
-                group.addTask(priority: .userInitiated) {
-                    captureApp(pid: c.pid, name: c.name, path: c.path, rank: c.rank)
-                }
-            }
-            for try await batch in group {
-                if Task.isCancelled { throw CancellationError() }
-                entries.append(contentsOf: batch.entries)
-                targets.merge(batch.targets) { _, new in new }
-                if next < candidates.count {
-                    let c = candidates[next]
-                    next += 1
-                    group.addTask(priority: .userInitiated) {
-                        captureApp(pid: c.pid, name: c.name, path: c.path, rank: c.rank)
-                    }
-                }
-            }
+        let batches = try await sweep(candidates) { candidate, cancelled in
+            captureApp(pid: candidate.pid, name: candidate.name, path: candidate.path,
+                       rank: candidate.rank, cancelled: cancelled)
         }
+        for batch in batches {
+            entries.append(contentsOf: batch.entries)
+            targets.merge(batch.targets) { _, new in new }
+        }
+        try Task.checkCancellation()
         if !ownWindows.isEmpty {
             let local = await ownSnapshot(ownWindows, rank: ranks[ownPID] ?? .max)
             entries += local.entries
