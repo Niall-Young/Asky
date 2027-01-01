@@ -422,12 +422,14 @@ enum MoreActionsScrollRegression {
         precondition(page.contentView.bounds.minY > 0 && editor.contentView.bounds.minY == offset)
         print("PASS search footer, editor and page restored after close")
 
-        func firstAnchor(_ view: NSView) -> SettingsChoiceAnchorView? {
-            if let anchor = view as? SettingsChoiceAnchorView, anchor.canFocus { return anchor }
-            return view.subviews.lazy.compactMap { firstAnchor($0) }.first
+        // The name field's compact icon picker precedes the full-width application picker.
+        func applicationAnchor(_ view: NSView) -> SettingsChoiceAnchorView? {
+            if let anchor = view as? SettingsChoiceAnchorView, anchor.canFocus,
+               anchor.bounds.width >= SettingsChoiceLayout.searchableMinMenuWidth { return anchor }
+            return view.subviews.lazy.compactMap { applicationAnchor($0) }.first
         }
         let picker = SettingsChoicePresenter.shared
-        guard let anchor = firstAnchor(host) else { fatalError("Missing quicklink picker") }
+        guard let anchor = applicationAnchor(host) else { fatalError("Missing quicklink application picker") }
         for searchable in [true, false] {
             var expanded = false
             picker.present(from: anchor, presentation: .anchoredSelect, fullWidth: true, options: (0..<24).map { SettingsChoiceOption(id: $0, title: "Option \($0)") },
@@ -437,7 +439,8 @@ enum MoreActionsScrollRegression {
             guard expanded, let overlay = picker.activeOverlay, let list = scrollView(in: overlay) else { fatalError("Missing select list") }
             let placement = overlay.model.placement
             let trigger = overlay.model.triggerRect
-            precondition(placement.menuRect.width == trigger.width && !placement.menuRect.intersects(trigger))
+            precondition(placement.menuRect.width == trigger.width && placement.menuRect.minX == trigger.minX
+                         && !placement.menuRect.intersects(trigger), "Select \(trigger) → \(placement.menuRect)")
             let rect = list.convert(list.bounds, to: nil)
             try await checkMenu("select searchable=\(searchable)", list, at: NSPoint(x: rect.midX, y: rect.midY), over: [page, editor])
             picker.dismiss(animated: false)

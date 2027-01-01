@@ -204,7 +204,7 @@ struct SettingsChoice<Value: Hashable>: View {
         .buttonStyle(SettingsChoiceTriggerButtonStyle(cornerRadius: triggerSize.cornerRadius,
                                                       expanded: presentation == .anchoredSelect && isExpanded,
                                                       input: fullWidth || customTrigger != nil,
-                                                      scalesInput: isFieldAccessory))
+                                                      morphs: presentation == .morph))
         .overlay {
             if keyboardFocused && !fullWidth && customTrigger == nil {
                 let border = inputStyle == .translucent
@@ -414,7 +414,8 @@ struct SettingsChoiceMenuPlacement: Equatable {
         if presentation == .anchoredSelect {
             let geometry = SettingsMenuGeometry.resolveSelect(
                 trigger: triggerRect, bounds: bounds ?? SelectBounds(size: containerSize, topInset: topInset),
-                width: fullWidth ? triggerRect.width : menuWidth, height: naturalHeight
+                width: fullWidth ? .field(minimum: effectiveMinWidth) : .inline(preferred: menuWidth),
+                height: naturalHeight
             )
             return Self(menuRect: geometry.menuRect, alignment: geometry.alignment,
                         expandsUpward: geometry.expandsUpward, isScrollable: geometry.isScrollable,
@@ -533,7 +534,7 @@ struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = SettingsChoiceLayout.triggerCornerRadius
     var expanded = false
     var input = false
-    var scalesInput = false
+    var morphs = false
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
@@ -541,16 +542,13 @@ struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        if input && scalesInput {
-            configuration.label.opacity(enabled ? 1 : 0.55)
-                .buttonPressScale(configuration.isPressed)
-        } else if input {
+        if input {
             configuration.label.opacity(enabled ? 1 : 0.55)
         } else {
             let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             let showHover = (hovered || expanded) && enabled
 
-            configuration.label
+            let label = configuration.label
                 .background {
                     shape
                         .fill(ThemeColor.kInteractionHover)
@@ -568,7 +566,11 @@ struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
                 .opacity(enabled ? 1 : 0.55)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showHover)
                 .onHover { hovered = $0 }
-                .buttonPressScale(configuration.isPressed)
+            if morphs {
+                label.buttonPressScale(configuration.isPressed)
+            } else {
+                label
+            }
         }
     }
 }

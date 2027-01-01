@@ -946,10 +946,12 @@ enum DesignSystemRegression {
 
     private static func selections(_ scheme: ColorScheme) async throws {
         let presenter = SettingsChoicePresenter.shared
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 480, height: 320),
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 230),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         defer { window.close() }
+        var previews = [NSBitmapImageRep]()
         func anchor(_ view: NSView) -> SettingsChoiceAnchorView? {
             if let value = view as? SettingsChoiceAnchorView { return value }
             for child in view.subviews {
@@ -961,9 +963,17 @@ enum DesignSystemRegression {
             for glass in [false, true] {
                 var selected = 0
                 let selection = Binding<Int>(get: { selected }, set: { selected = $0 })
-                let host = NSHostingView(rootView: DSSelect(selection: selection, options: [(0, "One"), (1, "Two")], style: style)
-                    .environment(\.dsGlassOverride, glass).environment(\.colorScheme, scheme)
-                    .padding(32).frame(width: 480, height: 320, alignment: .topLeading))
+                let field = DSSelect(selection: selection, options: [(0, "不处理"), (1, "隐藏"), (2, "最小化")], style: style)
+                let host = NSHostingView(rootView: Group {
+                    if style == .inline {
+                        DSSectionCard { DSCell(title: "其他窗口") { field } }
+                    } else {
+                        field
+                    }
+                }
+                .padding(24).frame(width: 400, height: 230, alignment: .topTrailing)
+                .background(SolidWindowPalette.settingsWindowBackground(scheme))
+                .environment(\.dsGlassOverride, glass).environment(\.colorScheme, scheme))
                 window.contentView = host
                 host.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(100))
@@ -975,11 +985,27 @@ enum DesignSystemRegression {
                 check(model.isExpanded && model.presentation == .anchoredSelect, "anchored menu")
                 check(model.glassOverride == glass && model.previewScheme == scheme, "menu appearance")
                 check(model.placement.menuRect.minY - model.triggerRect.maxY == 6, "select gap")
+                let rect = model.placement.menuRect
+                check(rect.maxX == model.triggerRect.maxX, "Select trailing edge")
+                if style == .field {
+                    check(rect.width == trigger.bounds.width && rect.minX == model.triggerRect.minX, "Select field Δwidth/ΔminX")
+                } else {
+                    check(rect.width >= AgentMenuLayout.width && rect.width > trigger.bounds.width, "Inline menu minimum")
+                }
+                if glass, ProcessInfo.processInfo.environment["ASKY_SELECT_IMAGES"] != nil {
+                    previews.append(try OffscreenWindowRenderer.capture(window))
+                }
                 trigger.selectItem(at: 1)
                 check(selected == 1, "select binding")
                 presenter.dismiss(animated: false)
                 precondition(!window.isVisible && !NSApp.isActive)
             }
+        }
+        if previews.count == 2, let path = ProcessInfo.processInfo.environment["ASKY_SELECT_IMAGES"] {
+            let image = bitmap(HStack(spacing: 0) {
+                ForEach(previews.indices, id: \.self) { Image(decorative: previews[$0].cgImage!, scale: 2) }
+            }, scheme)
+            try write(image, scheme == .dark ? "select-overview-dark" : "select-overview-light", URL(filePath: path))
         }
     }
 
@@ -1176,7 +1202,8 @@ enum DesignSystemRegression {
             let rect = model.placement.menuRect
             check(model.previewScheme == .dark && model.glassOverride == glass &&
                   overlay.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua, "Launcher select theme")
-            check(rect.minX == model.triggerRect.minX && rect.minY - model.triggerRect.maxY == 6, "Launcher select anchor")
+            check(rect.minX == model.triggerRect.minX && rect.width == model.triggerRect.width &&
+                  rect.minY - model.triggerRect.maxY == 6, "Launcher select anchor")
             guard let select = overlay.window as? FormPopoverPanel, select.parent === window else {
                 throw CocoaError(.coderValueNotFound)
             }

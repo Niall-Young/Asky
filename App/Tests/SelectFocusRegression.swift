@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ToolService
 import Carbon.HIToolbox
 
 extension SettingsInteractionRegression {
@@ -17,7 +18,7 @@ extension SettingsInteractionRegression {
             for x in [CGFloat(20), 380] {
                 for y in [CGFloat(50), 360, 620] {
                     let trigger = CGRect(x: x, y: y, width: 100, height: 32)
-                    let placed = SettingsMenuGeometry.resolveSelect(trigger: trigger, bounds: bounds, width: 220, height: 700)
+                    let placed = SettingsMenuGeometry.resolveSelect(trigger: trigger, bounds: bounds, width: .inline(preferred: 220), height: 700)
                     let rect = placed.menuRect
                     precondition(bounds.rect.contains(rect) && placed.isScrollable && !rect.intersects(trigger))
                     precondition(placed.expandsUpward == (y >= 360))
@@ -25,9 +26,15 @@ extension SettingsInteractionRegression {
                     precondition(placed.expandsUpward ? rect.maxY == y - 6 : rect.minY == trigger.maxY + 6)
                 }
             }
+            for width in [CGFloat(144), 220, 260, 403.25] {
+                let field = CGRect(x: 32.25, y: 640, width: width, height: 32)
+                let menu = SettingsMenuGeometry.resolveSelect(trigger: field, bounds: bounds,
+                    width: .field(minimum: 220), height: 180).menuRect
+                precondition(menu.minX == field.minX && menu.width == max(width, 220) && menu.maxY == field.minY - 6)
+            }
             let small = SelectBounds(size: CGSize(width: 170, height: 200), topInset: 0, scale: scale)
             let cramped = SettingsMenuGeometry.resolveSelect(trigger: CGRect(x: 48, y: 80, width: 80, height: 32),
-                                                            bounds: small, width: 320, height: 410)
+                                                            bounds: small, width: .inline(preferred: 320), height: 410)
             precondition(cramped.menuRect.width == 146 && cramped.menuRect.height == 70 && cramped.isScrollable)
         }
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 480, height: 320),
@@ -35,7 +42,7 @@ extension SettingsInteractionRegression {
         window.isReleasedWhenClosed = false
         let host = NSHostingView(rootView: InlineChoice().padding(32).frame(width: 480, height: 320, alignment: .topTrailing))
         let picker = SettingsChoicePresenter.shared
-        var frames: [UUID: [(Double, Double)]] = [:]
+        var frames: [UUID: [(Double, CGFloat)]] = [:]
         var removals: [UUID: [Double]] = [:]
         var angles: [Double] = []
         var trigger: SettingsChoiceAnchorView?
@@ -49,9 +56,9 @@ extension SettingsInteractionRegression {
             }
         }
         SelectTransition.sampleAngle = { angles.append($0) }
-        SelectTransition.sample = { id, alpha, scale in
+        SelectTransition.sample = { id, alpha, offset in
             verifyTrigger()
-            frames[id, default: []].append((alpha, scale))
+            frames[id, default: []].append((alpha, offset))
         }
         SelectTransition.willUnmount = { id in
             verifyTrigger()
@@ -88,8 +95,8 @@ extension SettingsInteractionRegression {
             verifyTrigger()
             precondition(model.presentation == .anchoredSelect && !rect.intersects(model.triggerRect))
             precondition(rect.minY == model.triggerRect.maxY + 6 && rect.maxX == model.triggerRect.maxX)
-            precondition(angles.last == 180 && frames[id]?.last?.0 == 1 && frames[id]?.last?.1 == 1)
-            let intermediate: ((Double, Double)) -> Bool = { $0.0 > 0 && $0.0 < 1 && $0.1 > 0.96 && $0.1 < 1 }
+            precondition(angles.last == 180 && frames[id]?.last?.0 == 1 && frames[id]?.last?.1 == 0)
+            let intermediate: ((Double, CGFloat)) -> Bool = { $0.0 > 0 && $0.0 < 1 && $0.1 > -6 && $0.1 < 0 }
             if animated {
                 precondition(frames[id]!.contains(where: intermediate) && angles.contains { $0 > 0 && $0 < 180 })
             }
@@ -121,6 +128,84 @@ extension SettingsInteractionRegression {
                 precondition(step == "long" ? choice.bounds.width > oldWidth : choice.bounds.width < oldWidth)
             }
             print("PASS anchored Select \(step), gap=6 trigger=1 angle=180→0, removal=\(removals[id] ?? [])")
+        }
+    }
+
+    static func windowRoomSelect(_ app: AppModel) async throws {
+        let previousGlass = SurfaceCompatibility.state.liquidGlassEnabled
+        defer { SurfaceCompatibility.state.liquidGlassEnabled = previousGlass }
+        let room = WindowRoom(name: "Design", items: [
+            WindowRoomItem(bundleIdentifier: "com.stablyai.orca", applicationName: "Orca"),
+            WindowRoomItem(bundleIdentifier: "com.google.Chrome", applicationName: "Google Chrome",
+                           windowTitleHint: "Docs", placement: .preset(.rightHalf)),
+            WindowRoomItem(bundleIdentifier: "com.figma.Desktop", applicationName: "Figma",
+                           windowTitleHint: "Asky", placement: .preset(.topRightQuarter))
+        ])
+        for scheme in [ColorScheme.light, .dark] {
+            for glass in [true, false] {
+                SurfaceCompatibility.state.liquidGlassEnabled = glass
+                let form = WindowRoomCaptureForm(app: app, initial: room)
+                let menu = form.windowMenu
+                let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 708),
+                                      styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                var samples = [String: CGRect]()
+                DSSettingsMeasurement.record = { samples[$0] = $1 }
+                defer {
+                    DSSettingsMeasurement.record = nil
+                    menu.dismiss()
+                    window.close()
+                }
+                let host = NSHostingView(rootView: WindowRoomEditorDialog(app: app, form: form, onSave: { _ in }, close: {})
+                    .frame(width: 800, height: 708).background(SolidWindowPalette.settingsWindowBackground(scheme))
+                    .environment(\.displayScale, 2).environment(\.colorScheme, scheme))
+                // Match Settings: the form and overlay are siblings in an AppKit container.
+                let root = window.contentView!
+                root.wantsLayer = true
+                host.frame = root.bounds
+                root.addSubview(host)
+                root.layoutSubtreeIfNeeded()
+                try await pause(240)
+                guard let anchor = menu.anchor.view, let before = anchor.resolveWindowPlacement()?.rect else {
+                    throw Failure("Missing Window Room field")
+                }
+                anchor.openMenu()
+                try await pause(400)
+                let rect = menu.rect
+                guard menu.expanded, window.firstResponder is NSTextView,
+                      before == anchor.resolveWindowPlacement()?.rect, rect.minY == before.maxY + 6,
+                      rect.minX == before.minX, rect.width == before.width, rect.maxX == before.maxX,
+                      samples["listSearch"]?.width == rect.width, samples["listResults"]?.width == rect.width else {
+                    throw Failure("Window Room trigger \(before), menu \(rect), header \(String(describing: samples["listSearch"]))")
+                }
+                let name = "window-room-select-\(scheme == .dark ? "dark" : "light")-\(glass ? "on" : "off")"
+                if let path = ProcessInfo.processInfo.environment["ASKY_SELECT_IMAGES"] {
+                    let image = try OffscreenWindowRenderer.capture(window)
+                    try image.representation(using: .png, properties: [:])!.write(
+                        to: URL(filePath: path).appending(path: name + "@2x.png"))
+                }
+                func key(_ code: UInt16) {
+                    precondition(!window.isVisible && !NSApp.isActive)
+                    MenuMorphRegression.key(code, in: window)
+                }
+                key(126)
+                precondition(menu.highlighted == menu.items.first?.id)
+                key(125)
+                key(125)
+                let revision = menu.revision
+                key(125)
+                precondition(menu.highlighted == menu.items.last?.id && menu.revision == revision)
+                key(36)
+                try await wait("Window Room selection") { SettingsListMenu.activeOverlay(in: window) == nil }
+                precondition(form.selectedID == room.items.last?.id && anchor.showsKeyboardFocusRing)
+                anchor.openMenu()
+                try await pause(320)
+                key(53)
+                try await wait("Window Room Escape") { SettingsListMenu.activeOverlay(in: window) == nil }
+                precondition(form.room == room && anchor.showsKeyboardFocusRing)
+                print("PASS \(name) \(before) \(rect) Δx=0 Δwidth=0")
+            }
         }
     }
 

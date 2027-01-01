@@ -199,7 +199,7 @@ struct ModelPickerOverlay: View {
         )
         return SettingsMenuGeometry.resolveSelect(
             trigger: triggerRect, bounds: bounds ?? SelectBounds(size: containerSize, topInset: topInset),
-            width: max(triggerRect.width, AgentMenuLayout.width), height: height
+            width: .field(minimum: AgentMenuLayout.width), height: height
         )
     }
 

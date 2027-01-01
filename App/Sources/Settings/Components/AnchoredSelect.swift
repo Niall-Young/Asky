@@ -61,11 +61,16 @@ struct SelectBounds {
     }
 }
 
+enum SelectWidth {
+    case field(minimum: CGFloat)
+    case inline(preferred: CGFloat)
+}
+
 extension SettingsMenuGeometry {
-    static func resolveSelect(trigger: CGRect, bounds: SelectBounds, width: CGFloat,
+    static func resolveSelect(trigger: CGRect, bounds: SelectBounds, width: SelectWidth,
                               height: CGFloat, cap: CGFloat = SettingsChoiceLayout.maxMenuHeight) -> Self {
         let area = bounds.rect
-        let gap: CGFloat = 6
+        let gap = FormPickerOverlayMetrics.triggerGap
         let scale = bounds.scale
         func floorPixel(_ n: CGFloat) -> CGFloat { floor(n * scale) / scale }
         func ceilPixel(_ n: CGFloat) -> CGFloat { ceil(n * scale) / scale }
@@ -77,12 +82,21 @@ extension SettingsMenuGeometry {
         let desired = min(ceilPixel(height), cap)
         let up = desired > below && above > below
         let h = min(desired, floorPixel(up ? above : below))
-        let w = min(ceilPixel(width), floorPixel(area.width))
-        let trailing = trigger.minX + w > area.maxX
+        // Preserve both measured field edges, even at fractional coordinates.
+        // Only menus wider than their trigger need a choice of alignment.
+        let w: CGFloat
+        let trailing: Bool
+        switch width {
+        case .field(let minimum):
+            w = min(max(trigger.width, minimum), area.width)
+            trailing = trigger.minX + w > area.maxX
+        case .inline(let preferred):
+            w = min(ceilPixel(preferred), area.width)
+            trailing = trigger.maxX - w >= area.minX
+        }
         let x = trailing ? trigger.maxX - w : trigger.minX
         let y = up ? trigger.minY - gap - h : trigger.maxY + gap
-        let rect = CGRect(x: min(max(area.minX, (x * scale).rounded() / scale), area.maxX - w),
-                          y: y, width: w, height: h)
+        let rect = CGRect(x: min(max(area.minX, x), area.maxX - w), y: y, width: w, height: h)
         return Self(menuRect: rect, alignment: Alignment(horizontal: trailing ? .trailing : .leading,
                                                          vertical: up ? .bottom : .top),
                     expandsUpward: up, isScrollable: height > h + 0.5)
@@ -117,12 +131,12 @@ struct SelectChevron: View {
 
 struct SelectTransition: ViewModifier, Animatable {
     let id: UUID
-    let anchor: UnitPoint
+    let expandsUpward: Bool
     nonisolated var animatableData: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     #if DEBUG
-    static var sample: ((UUID, Double, Double) -> Void)?
+    static var sample: ((UUID, Double, CGFloat) -> Void)?
     static var sampleAngle: ((Double) -> Void)?
     static var willUnmount: ((UUID) -> Void)?
     static var sampleDismissal: ((UUID, Bool) -> Void)?
@@ -130,11 +144,13 @@ struct SelectTransition: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         let progress = min(1, max(0, animatableData))
-        let scale = reduceMotion ? 1 : 0.96 + 0.04 * progress
+        // Move only through the gap. Glass, content and shadow keep their final size.
+        let travel = reduceMotion ? 0 : FormPickerOverlayMetrics.triggerGap * CGFloat(1 - progress)
+        let offset = expandsUpward ? travel : -travel
         #if DEBUG
-        let _ = Self.sample?(id, progress, scale)
+        let _ = Self.sample?(id, progress, offset)
         #endif
-        content.scaleEffect(scale, anchor: anchor).opacity(progress)
+        content.offset(y: offset).opacity(progress)
     }
 }
 
@@ -147,14 +163,13 @@ struct AnchoredSelectSurface<Menu: View>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
-        let anchor = AnchoredPopoverMotion.anchor(for: trigger, menuOrigin: rect.origin, menuSize: rect.size,
-                                                  placedAbove: rect.maxY <= trigger.minY)
         menu()
             .frame(width: rect.width, height: rect.height, alignment: .top)
             .clipShape(shape)
             .nativeGlassBackground(in: shape)
             .legacyFloatingShadow()
-            .modifier(SelectTransition(id: id, anchor: anchor, animatableData: expanded ? 1 : 0))
+            .modifier(SelectTransition(id: id, expandsUpward: rect.maxY <= trigger.minY,
+                                       animatableData: expanded ? 1 : 0))
     }
 }
 

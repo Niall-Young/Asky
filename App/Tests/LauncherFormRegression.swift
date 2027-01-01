@@ -625,7 +625,7 @@ private enum LauncherFormRegression {
             try await Task.sleep(for: .milliseconds(300))
             let appPicker = FormPickerOverlayController.active!
             let appRect = appPicker.selectRect!, appAnchor = appPicker.anchorRect!
-            precondition(appRect.width == appAnchor.width && appAnchor.height == 32 && appRect.height <= 280)
+            precondition(appRect.minX == appAnchor.minX && appRect.width == appAnchor.width && appAnchor.height == 32 && appRect.height <= 280)
             precondition(appRect.minY == appAnchor.maxY + 6 || appRect.maxY == appAnchor.minY - 6)
             func childScroll(in root: NSView) -> NSScrollView? {
                 if let scroll = root as? NSScrollView { return scroll }
@@ -677,7 +677,8 @@ private enum LauncherFormRegression {
             guard let suggestions = FormPickerOverlayController.active, let listRect = suggestions.selectRect,
                   let comboRect = suggestions.anchorRect else { fatalError("Missing combo") }
             guard let comboPanel = suggestions.popover else { fatalError("Missing suggestions panel") }
-            precondition(listRect.width == comboRect.width && listRect.height == SettingsChoiceLayout.maxMenuHeight &&
+            precondition(listRect.minX == comboRect.minX && listRect.width == comboRect.width &&
+                         listRect.height == SettingsChoiceLayout.maxMenuHeight &&
                          comboPanel.frame.size == listRect.size && comboPanel.parent === panel)
             let comboScreen = panel.convertToScreen(CGRect(x: comboRect.minX, y: size.height - comboRect.maxY,
                                                          width: comboRect.width, height: comboRect.height))
