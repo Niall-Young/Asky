@@ -247,7 +247,8 @@ struct DSSelect<Value: Hashable>: View {
 
     var body: some View {
         SettingsChoice(selection: $selection, options: options, triggerSize: .compact,
-                       presentation: .anchoredSelect, allowsNoSelection: placeholder != nil, customTrigger: { expanded, focused in
+                       presentation: .anchoredSelect, fullWidth: style == .field,
+                       allowsNoSelection: placeholder != nil, customTrigger: { expanded, focused in
             AnyView(trigger(expanded: expanded, focused: focused))
         })
         .onHover { hovered = $0 }
@@ -265,7 +266,7 @@ struct DSSelect<Value: Hashable>: View {
         }.padding(.leading, DSSpacing.sm)
             .padding(.trailing, style == .field ? DSSpacing.sm : DSSpacing.none).contentShape(Rectangle())
         if style == .field {
-            label.frame(height: fieldHeight).fieldChrome(variant, focused: focused, hovered: hovered && enabled)
+            label.frame(height: fieldHeight).fieldChrome(variant, focused: focused, hovered: (hovered || expanded) && enabled)
         } else {
             let shape = DSRadius.shape(DSRadius.sm)
             label.frame(height: DSSizing.buttonHeight).dsGeometrySample("select")

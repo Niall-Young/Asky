@@ -113,7 +113,8 @@ final class FormPickerOverlayController {
         let bounds = SelectBounds(content: placement.contentView, trigger: placement.rect,
                                   topInset: placement.topInset, form: shell.view)
         let menu = SettingsMenuGeometry.resolveSelect(trigger: placement.rect, bounds: bounds,
-                                                       width: placement.rect.width, height: height)
+                                                       width: .field(minimum: MenuRowMetrics.launcher.minimumWidth),
+                                                       height: height)
         let rect = menu.menuRect
         guard rect.height >= minimum else {
             if isOpen(id) { dismiss(animated: false) }

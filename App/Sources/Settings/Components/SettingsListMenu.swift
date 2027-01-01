@@ -18,7 +18,7 @@ final class SettingsListMenu {
     let anchor = SettingsChoiceAnchorBox()
     let presentation: ChoicePresentation
     @ObservationIgnored var headerWidth: CGFloat = 0
-    private(set) var triggerSize = CGSize.zero
+    private(set) var triggerRect = CGRect.zero
     private let sessions = SettingsMenuSessionController<NSHostingView<SettingsListOptions>>()
     private(set) var items: [Item] = []
     private(set) var selected: Set<String>?
@@ -52,7 +52,7 @@ final class SettingsListMenu {
         open([], load: load) { _ in }
     }
 
-    func open(_ options: [Item], selected: Set<String>? = nil,
+    func open(_ options: [Item], selected: Set<String>? = nil, fullWidth: Bool = false,
               load: (@MainActor () async -> [Item])? = nil, apply: @escaping (String?) -> Void) {
         guard let placement = anchor.view?.resolveSettingsMenuWindowPlacement(), load != nil || !options.isEmpty else { return }
         sessions.teardownImmediately()
@@ -61,6 +61,28 @@ final class SettingsListMenu {
         self.apply = apply
         closing = false
         query = ""
+        let trigger = placement.rect
+        triggerRect = trigger
+        let width = load != nil ? SettingsChoiceLayout.maxMenuWidth : SettingsChoiceLayout.searchableMinMenuWidth
+        let height = load != nil ? SettingsChoiceLayout.maxMenuHeight : min(SettingsChoiceLayout.maxMenuHeight,
+            CGFloat(options.count) * SettingsChoiceLayout.rowHeight + 2 * SettingsChoiceLayout.menuPadding
+                + (searchable ? SettingsChoiceLayout.searchHeaderTotalHeight : SettingsChoiceLayout.dividerHeight))
+        switch presentation {
+        case .morph:
+            // Like Launcher More, grow over the adjacent action without reflowing the header.
+            let surfaceWidth = max(width, headerWidth)
+            rect = CGRect(x: trigger.maxX - surfaceWidth, y: trigger.minY, width: surfaceWidth, height: height)
+        case .anchoredSelect:
+            let bounds = SelectBounds(content: placement.contentView, trigger: trigger, topInset: placement.topInset)
+            rect = SettingsMenuGeometry.resolveSelect(
+                trigger: trigger, bounds: bounds,
+                width: fullWidth ? .field(minimum: width) : .inline(preferred: width), height: height
+            ).menuRect
+            guard rect.height >= SettingsChoiceLayout.searchHeaderTotalHeight + SettingsChoiceLayout.rowHeight else {
+                self.apply = nil
+                return
+            }
+        }
         if let load {
             loading = Task {
                 let rows = await load()
@@ -70,29 +92,11 @@ final class SettingsListMenu {
                 loading = nil
             }
         }
-        let trigger = placement.rect
-        let baseWidth = max(SettingsChoiceLayout.searchableMinMenuWidth, AgentMenuLayout.width)
-        let width = load != nil ? SettingsChoiceLayout.maxMenuWidth : min(SettingsChoiceLayout.maxMenuWidth, baseWidth)
-        let height = load != nil ? SettingsChoiceLayout.maxMenuHeight : min(SettingsChoiceLayout.maxMenuHeight,
-            CGFloat(options.count) * SettingsChoiceLayout.rowHeight + 2 * SettingsChoiceLayout.menuPadding
-                + (searchable ? SettingsChoiceLayout.searchHeaderTotalHeight : SettingsChoiceLayout.dividerHeight))
-        switch presentation {
-        case .morph:
-            // Like Launcher More, grow over the adjacent action without reflowing the header.
-            triggerSize = trigger.size
-            let surfaceWidth = max(width, headerWidth)
-            rect = CGRect(x: trigger.maxX - surfaceWidth, y: trigger.minY, width: surfaceWidth, height: height)
-        case .anchoredSelect:
-            let bounds = placement.contentView.bounds
-            let margin = SettingsChoiceLayout.edgeMargin
-            let top = trigger.maxY + DSSpacing.xs
-            let y = top + height <= bounds.height - margin ? top : max(margin, trigger.minY - height - DSSpacing.xs)
-            rect = CGRect(x: max(margin, trigger.maxX - width), y: y, width: width, height: height)
-        }
-        let overlay = SettingsListMenuHost(rootView: SettingsListOptions(menu: self))
+        let id = UUID()
+        let overlay = SettingsListMenuHost(rootView: SettingsListOptions(id: id, menu: self))
         overlay.safeAreaRegions = []
         let session = SettingsMenuSessionController<NSHostingView<SettingsListOptions>>.Session(
-            id: UUID(), window: placement.window, overlay: overlay,
+            id: id, window: placement.window, overlay: overlay,
             motion: presentation == .morph ? .standard : .anchoredSelect,
             isClosing: { self.closing }, setClosing: { self.closing = $0 },
             setExpanded: { self.expanded = $0 },
@@ -102,7 +106,7 @@ final class SettingsListMenu {
                 (window?.firstResponder as? NSTextView)?.hasMarkedText() == true
             }, onMoveHighlight: { self.move($0) }, onConfirm: { space in
                 if space && self.searchable { return false }
-                if let id = self.highlighted { self.choose(id) }
+                if let id = self.highlighted { self.choose(id, keyboard: true) }
                 return true
             }, onDismissed: {
                 self.loading?.cancel()
@@ -129,12 +133,12 @@ final class SettingsListMenu {
         sessions.dismiss(animated: true)
     }
 
-    func choose(_ id: String) {
+    func choose(_ id: String, keyboard: Bool = false) {
         guard !closing, let item = matches.first(where: { $0.id == id }) else { return }
         if searchable {
             item.insert?()
             apply?(id)
-            sessions.dismiss(animated: true)
+            sessions.dismiss(animated: true, restoringKeyboardFocus: keyboard && anchor.view?.canFocus == true)
         } else if id == "reset" {
             selected = []
             apply?(nil)
@@ -166,51 +170,65 @@ private final class SettingsListMenuHost: NSHostingView<SettingsListOptions> {
 }
 
 private struct SettingsListOptions: View {
+    let id: UUID
     @Bindable var menu: SettingsListMenu
 
     var body: some View {
-        let morph = menu.presentation == .morph
-        SettingsChoiceSurface(isExpanded: menu.expanded, triggerSize: menu.triggerSize, menuSize: menu.rect.size,
-                              alignment: .topTrailing, collapsedCornerRadius: morph ? menu.triggerSize.height / 2 : nil) {
-            VStack(spacing: DSSpacing.none) {
-                if menu.searchable {
-                    SettingsChoiceSearchHeader(query: $menu.query, placeholder: L10n.text("搜索…"),
-                                               identifier: "settings-list-search") {
-                        menu.expanded && !menu.closing
-                    }
-                    .dsGeometrySample("listSearch")
+        Group {
+            switch menu.presentation {
+            case .anchoredSelect:
+                AnchoredSelectSurface(id: id, expanded: menu.expanded, trigger: menu.triggerRect, rect: menu.rect) {
+                    options
                 }
-                ScrollViewReader { proxy in
-                    AskyScrollView {
-                        let rows = menu.matches
-                        LazyVStack(spacing: DSSpacing.none) {
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
-                                if let group = item.group, index == 0 || rows[index - 1].group != group {
-                                    if index > 0 { SettingsChoiceMenuDivider().padding(.horizontal, DSSpacing.sm) }
-                                    DSLabel(group).dsTextStyle(.caption, color: DSColor.Text.tertiary)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
-                                        .padding(.vertical, DSSpacing.xs)
-                                }
-                                if item.id == "reset" { SettingsChoiceMenuDivider().padding(.horizontal, DSSpacing.sm) }
-                                option(item).id(item.id)
-                            }
-                            if menu.isLoading {
-                                DSLoadingIndicator(ink: DSColor.Text.tertiary)
-                                    .frame(width: DSSizing.glyph, height: DSSizing.glyph).padding(DSSpacing.md)
-                            } else if rows.isEmpty { SettingsCommandSearch.emptyMessage }
-                        }.padding(SettingsChoiceLayout.menuPadding)
-                    }
-                    .dsGeometrySample("listResults")
-                    .onChange(of: menu.revision) { _, _ in
-                        if let id = menu.highlighted { proxy.scrollTo(id) }
-                    }
+            case .morph:
+                SettingsChoiceSurface(isExpanded: menu.expanded, triggerSize: menu.triggerRect.size,
+                                      menuSize: menu.rect.size, alignment: .topTrailing,
+                                      collapsedCornerRadius: menu.triggerRect.height / 2) {
+                    options
                 }
-            }.frame(width: menu.rect.width, height: menu.rect.height)
+            }
         }
         .environment(\.dsGlassOverride, menu.anchor.view?.glassOverride)
         .position(x: menu.rect.midX, y: menu.rect.midY)
         .allowsHitTesting(!menu.closing)
+    }
+
+    private var options: some View {
+        VStack(spacing: DSSpacing.none) {
+            if menu.searchable {
+                SettingsChoiceSearchHeader(query: $menu.query, placeholder: L10n.text("搜索…"),
+                                           identifier: "settings-list-search") {
+                    menu.expanded && !menu.closing
+                }
+                .dsGeometrySample("listSearch")
+            }
+            ScrollViewReader { proxy in
+                AskyScrollView {
+                    let rows = menu.matches
+                    LazyVStack(spacing: DSSpacing.none) {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
+                            if let group = item.group, index == 0 || rows[index - 1].group != group {
+                                if index > 0 { SettingsChoiceMenuDivider().padding(.horizontal, DSSpacing.sm) }
+                                DSLabel(group).dsTextStyle(.caption, color: DSColor.Text.tertiary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
+                                    .padding(.vertical, DSSpacing.xs)
+                            }
+                            if item.id == "reset" { SettingsChoiceMenuDivider().padding(.horizontal, DSSpacing.sm) }
+                            option(item).id(item.id)
+                        }
+                        if menu.isLoading {
+                            DSLoadingIndicator(ink: DSColor.Text.tertiary)
+                                .frame(width: DSSizing.glyph, height: DSSizing.glyph).padding(DSSpacing.md)
+                        } else if rows.isEmpty { SettingsCommandSearch.emptyMessage }
+                    }.padding(SettingsChoiceLayout.menuPadding)
+                }
+                .dsGeometrySample("listResults")
+                .onChange(of: menu.revision) { _, _ in
+                    if let id = menu.highlighted { proxy.scrollTo(id) }
+                }
+            }
+        }.frame(width: menu.rect.width, height: menu.rect.height)
     }
 
     private func option(_ item: SettingsListMenu.Item) -> some View {

@@ -4068,7 +4068,7 @@ enum SettingsRegression {
             optionCount: menu.results.count, searchable: true, menuRows: AgentMenuLayout.rows
         )
         let triggerRect = overlay.rootView.triggerRect
-        precondition(rect.minY == triggerRect.maxY + 6 && rect.width == anchor.bounds.width)
+        precondition(rect.minY == triggerRect.maxY + 6 && rect.width == anchor.bounds.width && rect.minX == triggerRect.minX)
         precondition(abs(rect.height - expectedHeight) < 1 / window.backingScaleFactor)
         let rowY = rect.minY + SettingsChoiceLayout.searchHeaderTotalHeight + 4 + SettingsChoiceLayout.rowHeight / 2
         let rowPoint = overlay.convert(CGPoint(x: rect.midX, y: rowY), to: nil)

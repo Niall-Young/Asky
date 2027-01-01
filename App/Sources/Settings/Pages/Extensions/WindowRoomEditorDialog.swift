@@ -191,7 +191,7 @@ struct WindowRoomEditor: View {
         let index = items.firstIndex { $0.id == selected?.id }
         let label = index.map { choices[$0].title } ?? L10n.text("暂无窗口")
         let open = { [weak form] in
-            menu.open(choices) { [weak form] id in
+            menu.open(choices, fullWidth: true) { [weak form] id in
                 guard let id, let uuid = UUID(uuidString: id),
                       form?.room.items.contains(where: { $0.id == uuid }) == true else { return }
                 form?.selectedID = uuid

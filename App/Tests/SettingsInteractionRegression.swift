@@ -110,6 +110,7 @@ enum SettingsInteractionRegression {
         let only = ProcessInfo.processInfo.environment["ASKY_INTERACTION_GROUP"]
         if only == nil || only == "select" {
             try await anchoredSelect()
+            try await windowRoomSelect(app)
             try await menuMorph()
             try await selectFocus(app)
             guard Keychain.systemOperationCount == 0 else { throw Failure("Live credentials") }
@@ -935,8 +936,11 @@ enum SettingsInteractionRegression {
                 guard aliases().contains(alias) else { throw Failure("Alias \(term) -> \(aliases())") }
             }
             try await filter("Space")
-            guard Set(recorders().map(\.label)) == [app.preferences.launcherHotKey.label, app.preferences.voiceInputHotKey.label]
-            else { throw Failure("Space filter") }
+            // The English titles of the four desktop Space commands also match this query.
+            let spaceCommands: [WindowTilingCommandID] = [.previousSpace, .nextSpace, .moveToPreviousSpace, .moveToNextSpace]
+            let spaceLabels = [app.preferences.launcherHotKey.label, app.preferences.voiceInputHotKey.label]
+                + spaceCommands.map { app.preferences.windowHotKey(for: $0)?.label ?? "" }
+            guard recorders().map(\.label).sorted() == spaceLabels.sorted() else { throw Failure("Space filter") }
             try await filter("⌃⇧ W")
             guard aliases() == ["sw"] else { throw Failure("Window binding") }
             try await click("shortcut-search-clear", root)
