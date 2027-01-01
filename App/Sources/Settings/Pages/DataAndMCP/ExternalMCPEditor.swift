@@ -266,7 +266,7 @@ struct ExternalMCPEditor: View {
                 HStack(spacing: DSSpacing.sm) {
                     if let keyLabel {
                         DSInput(text: field.key, placeholder: keyLabel)
-                        MCPSecretInput(text: field.value)
+                        DSSecureField(title: L10n.text("值"), text: field.value, placeholder: L10n.text("值"))
                     } else {
                         DSInput(text: field.value, placeholder: title)
                     }
@@ -373,20 +373,5 @@ struct ExternalMCPJSONDialog: View {
                 try await save(entries)
             } catch { toast?.showError(error.localizedDescription) }
         }
-    }
-}
-
-private struct MCPSecretInput: View {
-    @Binding var text: String
-    @FocusState private var focused: Bool
-    @State private var hovered = false
-
-    var body: some View {
-        SecureField(L10n.text("值"), text: $text, prompt: Text(L10n.text("值")).foregroundColor(DSColor.Text.placeholder))
-            .labelsHidden().textFieldStyle(.plain).focused($focused)
-            .focusEffectDisabled().font(Font(DSTypography.Token.control.font)).foregroundStyle(DSColor.Text.primary)
-            .offset(y: DSTypography.editorOffset).padding(.horizontal, DSSpacing.sm)
-            .frame(height: DSSizing.formInputHeight)
-            .fieldChrome(focused: focused, hovered: hovered).onHover { hovered = $0 }
     }
 }

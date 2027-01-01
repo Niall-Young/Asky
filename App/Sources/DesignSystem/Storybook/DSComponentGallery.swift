@@ -6,6 +6,7 @@ struct DSComponentGallery: View {
     @State private var alternate = false
     @State private var busy = false
     @State private var search = ""
+    @State private var secret = ""
     @State private var pattern = ""
     @State private var launcherName = "Asky"
     @State private var name = "Asky"
@@ -151,11 +152,15 @@ struct DSComponentGallery: View {
                     DSInput(text: $pattern, placeholder: "Add pattern…", size: .compact)
                 }.frame(width: DSSizing.addField * 2)
             }
-            DSCell(title: "Regular", subtitle: "32 pt") {
+            DSCell(title: "Name") {
                 DSInput(text: $name, placeholder: "Name").frame(width: DSSizing.addField * 2)
             }
             DSCell(title: "Launcher field (bordered)") {
                 DSInput(text: $launcherName, placeholder: "Name", variant: .launcher).frame(width: DSSizing.addField * 2)
+            }
+            DSCell(title: "API Key") {
+                DSSecureField(title: "API Key", text: $secret, placeholder: "")
+                    .frame(width: DSSizing.addField * 2)
             }
             DSCell(title: "Path") {
                 DSPathField(path: $path, placeholder: "Directory") {

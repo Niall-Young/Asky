@@ -173,7 +173,7 @@ private struct SettingsInputFillKey: EnvironmentKey {
 }
 
 private struct SettingsInputHeightKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 32
+    static let defaultValue: CGFloat = DSSizing.formInputHeight
 }
 
 private struct SettingsInputCornerRadiusKey: EnvironmentKey {

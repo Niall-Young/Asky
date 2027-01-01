@@ -32,7 +32,11 @@ extension SettingsInteractionRegression {
                         .settingsCardSurface()
                     }
                     section {
-                        ExternalMCPToolsHeader(app: app, state: MCPServerState(), id: "offline")
+                        HStack {
+                            Spacer()
+                            ExternalMCPToolsHeader(app: app, state: MCPServerState(), id: "offline")
+                                .padding(.trailing, DSSpacing.sm)
+                        }
                     } rows: {
                         ExternalMCPToolsSection(app: app, state: MCPServerState(), id: "offline")
                             .settingsCardRow().settingsCardSurface()
@@ -164,13 +168,13 @@ extension SettingsInteractionRegression {
             let fields = views(NSTextField.self, host).filter(\.isEditable)
             let recorders = views(HotKeyRecorderField.self, host)
             guard fields.count == 2, recorders.count == 2,
-                  SettingsMetrics.commandFieldFont == NSFont.systemFont(ofSize: 13, weight: .regular),
+                  SettingsMetrics.commandFieldFont == NSFont.systemFont(ofSize: 14, weight: .regular),
                   SettingsMetrics.rowActionGlyphSize == 16, SettingsMetrics.rowActionSize == DSSizing.iconButtonSize
             else { throw Failure("Command controls or action sizes") }
             for (field, recorder) in zip(fields, recorders) {
                 let alias = field.convert(field.bounds, to: host)
                 let shortcut = recorder.convert(recorder.bounds, to: host)
-                guard field.font?.pointSize == 13, abs(alias.midY - shortcut.midY) <= 0.5 else {
+                guard field.font?.pointSize == 14, abs(alias.midY - shortcut.midY) <= 0.5 else {
                     throw Failure("Alias \(alias) \(String(describing: field.font)) vs recorder \(shortcut)")
                 }
                 try checkPrecisionInk(image, alias: alias, shortcut: shortcut)
@@ -194,8 +198,8 @@ extension SettingsInteractionRegression {
         }
         let base: CGFloat = alias.midX > 520 ? 520 : 0
         let center = base + 472
-        let arrow = try ink(CGRect(x: center - 12, y: 304, width: 24, height: 32))
-        let trash = try ink(CGRect(x: center - 12, y: 360, width: 24, height: 32))
+        let arrow = try ink(CGRect(x: center - 12, y: 320, width: 24, height: 32))
+        let trash = try ink(CGRect(x: center - 12, y: 376, width: 24, height: 32))
         let notes = try ink(CGRect(x: base + 476, y: 18, width: 20, height: 20))
         let tools = try ink(CGRect(x: center - 12, y: 157, width: 24, height: 26))
         let name = try ink(CGRect(x: alias.minX, y: shortcut.midY - 10, width: alias.width, height: 20))
@@ -206,7 +210,7 @@ extension SettingsInteractionRegression {
             }
             return base == 0 ? pixels.min()! : pixels.max()!
         }
-        let divider = try ink(CGRect(x: center - 28, y: 345, width: 38, height: 6), threshold: 0.025)
+        let divider = try ink(CGRect(x: center - 28, y: 361, width: 38, height: 6), threshold: 0.025)
         let colors = (strongestRed(name), strongestRed(hotkey))
         print("INK arrow=\(arrow) trash=\(trash) divider=\(divider) notes=\(notes) tools=\(tools) alias=\(name) hotkey=\(hotkey) red=\(colors)")
         guard abs(divider.maxX - center - 8) <= 0.5, abs(colors.0 - colors.1) <= 0.05,

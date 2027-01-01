@@ -88,6 +88,7 @@ private struct ModelTags: View {
             Group {
                 if names.isEmpty {
                     DSLabel(L10n.text("选择模型")).dsTextStyle(.control, color: DSColor.Text.placeholder)
+                        .dsGeometrySample("tagPlaceholder")
                 } else {
                     ViewThatFits(in: .horizontal) {
                         ForEach((1..<min(names.count, 8)).reversed(), id: \.self) { index in
@@ -102,11 +103,9 @@ private struct ModelTags: View {
             SelectChevron(expanded: expanded, slot: 16)
                 .foregroundStyle(DSColor.Icon.secondary)
         }
-        .padding(.horizontal, DSSpacing.sm)
-        .frame(width: SettingsMetrics.standardInputWidth, height: DSSizing.formInputHeight)
-        .fieldChrome(focused: focused || expanded, hovered: hovered)
+        .modifier(DSTagFieldSurface(hasTags: !names.isEmpty, focused: focused || expanded, hovered: hovered))
+        .frame(width: SettingsMetrics.standardInputWidth)
         .onHover { hovered = $0 }
-        .contentShape(Rectangle())
     }
 
     private func tags(_ count: Int) -> some View {

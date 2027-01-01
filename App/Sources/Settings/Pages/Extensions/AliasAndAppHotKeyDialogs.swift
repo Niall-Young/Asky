@@ -69,6 +69,7 @@ private struct CatalogAliasInput: View {
     var body: some View {
         DSInput(text: $alias, placeholder: L10n.text("不能包含空格，不区分大小写。", table: .commands),
                 variant: .settings, submit: save)
+            .dsInlineFields()
             .accessibilityLabel(L10n.text("别名"))
             .padding(.horizontal, DSSpacing.cardRowHorizontalPadding).frame(height: DSSizing.cellSingleHeight).dsRowBoundary()
     }

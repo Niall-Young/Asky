@@ -192,27 +192,11 @@ struct ProviderAddressCell: View {
     let title: String
     @Binding var text: String
     let placeholder: String
-    @FocusState private var focused: Bool
-    @State private var hovered = false
-    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         DSCell(title: title) {
-            let display = text.isEmpty ? placeholder : text
-            TextField("", text: $text).accessibilityLabel(title)
-                .labelsHidden().textFieldStyle(.plain).focusEffectDisabled().focused($focused)
-                .font(Font(DSTypography.Token.control.font))
-                .foregroundStyle(focused ? DSColor.Text.primary : DSColor.Border.none)
-                .offset(y: DSTypography.editorOffset)
-                .overlay(alignment: .leading) {
-                    if !focused {
-                        DSLabel(display).dsTextStyle(.control, color: text.isEmpty ? DSColor.Text.placeholder : DSColor.Text.primary)
-                            .lineLimit(1).truncationMode(.middle).allowsHitTesting(false).accessibilityHidden(true)
-                    }
-                }
-                .padding(.horizontal, DSSpacing.sm)
-                .frame(width: SettingsMetrics.standardInputWidth, height: DSSizing.formInputHeight)
-                .fieldChrome(focused: focused, hovered: hovered && enabled).onHover { hovered = $0 }
+            DSAddressField(title: title, text: $text, placeholder: placeholder)
+                .frame(width: SettingsMetrics.standardInputWidth)
         }
     }
 }
@@ -221,18 +205,11 @@ struct ProviderCredentialCell: View {
     let title: String
     @Binding var text: String
     let placeholder: String
-    @FocusState private var focused: Bool
-    @State private var hovered = false
-    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         DSCell(title: title) {
-            SecureField(title, text: $text, prompt: Text(placeholder).foregroundColor(DSColor.Text.placeholder))
-                .labelsHidden().textFieldStyle(.plain).focusEffectDisabled().focused($focused)
-                .font(Font(DSTypography.Token.control.font)).foregroundStyle(DSColor.Text.primary)
-                .offset(y: DSTypography.editorOffset).padding(.horizontal, DSSpacing.sm)
-                .frame(width: SettingsMetrics.standardInputWidth, height: DSSizing.formInputHeight)
-                .fieldChrome(focused: focused, hovered: hovered && enabled).onHover { hovered = $0 }
+            DSSecureField(title: title, text: $text, placeholder: placeholder)
+                .frame(width: SettingsMetrics.standardInputWidth)
         }
     }
 }

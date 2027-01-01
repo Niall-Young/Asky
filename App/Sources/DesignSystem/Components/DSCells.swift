@@ -23,6 +23,11 @@ struct DSRowBounds: PreferenceKey {
 }
 
 extension View {
+    func dsInlineFields() -> some View {
+        environment(\.settingsInputHeight, DSSizing.inlineInputHeight)
+            .environment(\.settingsInputCornerRadius, DSRadius.md)
+    }
+
     // Launcher artwork has an intrinsic 20 pt tile inside a larger layout slot.
     func dsRowIcon(size: CGFloat = DSSizing.cellIconSize) -> some View {
         frame(width: LauncherIconTile.size, height: LauncherIconTile.size)
@@ -39,7 +44,6 @@ extension View {
 }
 
 extension EnvironmentValues {
-    @Entry var dsInlineField = false
     @Entry var dsSettingsDialog = false
     @Entry var dsDialogCellAccessory = false
 }
@@ -138,7 +142,7 @@ struct DSCellLayout<Artwork: View, Label: View, Accessory: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .modifier(DSCellLabelActions(helpText: helpText, edit: edit))
             HStack(spacing: DSSpacing.accessoryGap) { accessory() }
-                .environment(\.dsInlineField, true)
+                .dsInlineFields()
                 .environment(\.dsDialogCellAccessory, dialog)
                 .layoutPriority(1)
         }

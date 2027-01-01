@@ -630,7 +630,8 @@ enum SettingsCellRegression {
             let shortcuts = ShortcutsSettingsView(app: app).frame(width: width, height: 720)
             _ = try await snapshot("shortcuts-top", scheme, shortcuts)
             let bottom = try await snapshot("shortcuts-collapsed", scheme, shortcuts)
-            let cards = cardSpans(bottom, x: Int((SettingsMetrics.contentHorizontalPadding + 14) * 2))
+            // Sample the straight card edge clear of the leading artwork and its shadow.
+            let cards = cardSpans(bottom, x: bottom.pixelsWide * 3 / 4)
             let groups = Array(cards.suffix(5))
             precondition(groups.count == 5 && groups.allSatisfy { $0.count == 92 }, "Expected five collapsed command cards: \(cards)")
             precondition(zip(groups, groups.dropFirst()).allSatisfy { $1.lowerBound - $0.upperBound == 16 })
@@ -640,7 +641,65 @@ enum SettingsCellRegression {
         }
     }
 
+    private struct TagFields: View {
+        @FocusState private var focus: String?
+
+        var body: some View {
+            VStack(spacing: 12) {
+                DSSectionCard {
+                    DSCell(title: "名称") { DSInput(text: .constant("Asky"), placeholder: "").frame(width: 260) }
+                    ForEach([[], ["Asky"], ["Asky", "Local"]] as [[String]], id: \.self) { names in
+                        DSCell(title: "模型") {
+                            ModelPicker(title: "模型", names: .constant(names), preset: nil, load: { [] })
+                        }
+                    }
+                }
+                DSSectionCard {
+                    ForEach(["", "工作"], id: \.self) { value in
+                        HStack {
+                            DSLabel("分类").dsTextStyle(.cellTitle)
+                            Spacer()
+                            PluginComboField(title: "分类", prompt: "输入或选择标签", text: .constant(value),
+                                             options: ["工作"], focus: $focus, index: "category-" + value,
+                                             showsLabel: false, category: true)
+                                .frame(width: 260)
+                        }.padding(.horizontal, 16).frame(height: 52).dsRowBoundary()
+                    }
+                }
+            }.padding(16).frame(width: 410)
+        }
+    }
+
+    private static func assertTagFields(_ scheme: ColorScheme) async throws {
+        var frames: [String: [CGRect]] = [:]
+        DSSettingsMeasurement.record = { role, rect in frames[role, default: []].append(rect) }
+        defer { DSSettingsMeasurement.record = nil }
+        let image = try await snapshot(nil, scheme, TagFields())
+        let fields = frames["field", default: []].sorted { $0.minY < $1.minY }
+        precondition(fields.map(\.height) == [26, 26, 26, 26, 32, 32], "Unexpected fields: \(fields)")
+        let plain = frames["plainEditor"]!.first!.minX - fields[0].minX
+        precondition(plain == 8 && fields.allSatisfy { $0.maxX == fields[0].maxX })
+        for (i, count) in [0, 0, 1, 2, 0, 1].enumerated() {
+            let field = fields[i]
+            let tags = frames["tag", default: []].filter { field.contains($0) }.sorted { $0.minX < $1.minX }
+            precondition(tags.count == count, "Tag count in \(field): \(tags)")
+            if let tag = tags.first {
+                let inset = (field.height - 20) / 2
+                let gaps = [tag.minX - field.minX, tag.minY - field.minY, field.maxY - tag.maxY]
+                precondition(tag.height == 20 && gaps.allSatisfy { abs($0 - inset) <= 0.5 })
+                print("PASS \(scheme) \(count) tags in \(field.height) pt, leading/top/bottom=\(gaps)")
+            } else {
+                let role = i == 0 ? "plainEditor" : i == 1 ? "tagPlaceholder" : "comboEditor"
+                let editor = frames[role]!.first { field.contains($0) }!
+                precondition(abs(editor.minX - field.minX - plain) <= 0.5)
+            }
+        }
+        try image.representation(using: .png, properties: [:])!.write(
+            to: URL(filePath: "build/tag-field-inset-\(scheme)@2x.png"))
+    }
+
     private static func assertCardGeometry(_ app: AppModel, scheme: ColorScheme) async throws {
+        try await assertTagFields(scheme)
         var frames: [String: [CGRect]] = [:]
         DSSettingsMeasurement.record = { role, rect in frames[role, default: []].append(rect) }
         defer { DSSettingsMeasurement.record = nil }
@@ -698,6 +757,45 @@ enum SettingsCellRegression {
         print("PASS \(scheme) calendar and controls leading=trailing=16 ΔleadingX=0 ΔtrailingX=0 Δright=0")
 
         frames.removeAll()
+        let inputWidth = SettingsMetrics.standardInputWidth
+        let inputs = DSSectionCard {
+            DSCell(title: "保存位置") {
+                DSPathField(path: .constant("~/Downloads"), placeholder: "") {}.frame(width: inputWidth)
+            }
+            ProviderCredentialCell(title: "API Key", text: .constant("demo-key"), placeholder: "")
+            ProviderAddressCell(title: "API 地址", text: .constant("https://example.com/v1"), placeholder: "")
+            DSCell(title: "连接名称") {
+                DSInput(text: .constant("Asky"), placeholder: "", showsClear: true).frame(width: inputWidth)
+            }
+            DSCell(title: "端口") {
+                DSInput(text: .constant("8080"), placeholder: "").frame(width: inputWidth)
+            }
+            DSCell(title: "场景名称") {
+                DSIconInput(text: .constant("工作"), placeholder: "",
+                            picker: DSIconPicker(symbols: ["link"], selection: .constant("link")))
+                    .frame(width: inputWidth)
+            }
+            DSCell(title: "模型") {
+                ModelPicker(title: "模型", names: .constant(["Asky"]), preset: nil, load: { [] })
+            }
+            DSCell(title: "生成文件目录") {
+                FeatureDirectoryField(title: "生成文件目录", value: "~/Documents",
+                                      mode: .output(.downloadsDirectory), save: { _ in })
+            }
+        }.padding(left).frame(width: width)
+        for dialog in [false, true] {
+            frames.removeAll()
+            _ = try await snapshot(dialog ? nil : "cell-inputs", scheme, inputs.environment(\.dsSettingsDialog, dialog))
+            verify("field", leading: false, minimum: 8)
+            let rows = Set(frames["cell", default: []].map(\.midY))
+            let fields = frames["field", default: []]
+            precondition(rows.count == 8 && rows == Set(fields.map(\.midY)))
+            precondition(fields.allSatisfy { $0.height == 26 && $0.width == inputWidth })
+            precondition(frames["cell", default: []].allSatisfy { $0.height == 46 })
+            print("PASS \(scheme) dialog=\(dialog) 8 inputs Δh=0 ΔcenterY=0 ΔtrailingX=0")
+        }
+
+        frames.removeAll()
         let records = DSSectionCard {
             DSCell(title: "工作邮箱", subtitle: "hello@example.com") { DSSwitch(title: "Active", isOn: .constant(true)) }
             LauncherCatalogRow(app: app, title: "备用邮箱", detail: "other@example.com", icon: .snippets,
@@ -731,6 +829,14 @@ enum SettingsCellRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        if CommandLine.arguments.contains("--cell-inputs") {
+            for scheme in [ColorScheme.light, .dark] {
+                try await assertCardGeometry(app, scheme: scheme)
+            }
+            precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+            print("PASS cell inputs, isActive=false, Keychain.systemOperationCount=0")
+            return
+        }
         if CommandLine.arguments.contains("--spaces") {
             let defaults = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
             precondition(defaults.windowTilingOptions.createsSpaceAtEnd)

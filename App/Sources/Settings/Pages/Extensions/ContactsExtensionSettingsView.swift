@@ -56,7 +56,7 @@ struct ContactsExtensionSettingsView: View {
                                identifier: "command-keyword-" + id, initialValue: app.commandKeyword(id),
                                width: DSSizing.aliasColumn + DSSpacing.xxl, focus: $focused, focusValue: id,
                                onCommit: { app.commandCoordinator.saveLauncherKeyword($0, for: id) })
-                .environment(\.settingsInputHeight, DSSizing.inlineInputHeight)
+                .dsInlineFields()
                 .padding(.trailing, DSSpacing.sm)
             LauncherCatalogRecorder(app: app, title: title, icon: .searchCommand(id), shortcut: .command(shortcut))
                 .frame(width: shortcutWidth, alignment: .leading)
