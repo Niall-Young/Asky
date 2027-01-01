@@ -187,7 +187,7 @@ struct LauncherView: View {
                     LauncherBackButton(action: model.navigateBack)
                 } else if model.showsScopeIcon {
                     commandIcon
-                        .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+                        .frame(width: LauncherLayout.searchIconSize, height: LauncherLayout.searchIconSize)
                         .allowsHitTesting(false)
                         .accessibilityLabel(scopeAccessibilityLabel)
                 } else {

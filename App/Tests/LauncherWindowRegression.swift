@@ -1367,8 +1367,8 @@ enum LauncherWindowRegression {
                 let center = Int(LauncherLayout.rowHorizontalPadding + LauncherLayout.rowIconSize / 2)
                 let rowBounds = ink(result, center: center)
                 try require(rowBounds.count == 2 && rowBounds.allSatisfy {
-                    $0 == (-10 * scale)..<(10 * scale)
-                }, "Expected centered 20 pt \(name) in result row at \(scale)x, got \(rowBounds)")
+                    $0 == (-11 * scale)..<(11 * scale)
+                }, "Expected centered 22 pt \(name) in result row at \(scale)x, got \(rowBounds)")
             }
         }
         for rect in [CGRect(x: 0, y: 0, width: 64, height: 64), CGRect(x: 6, y: 16, width: 40, height: 40)] {
@@ -2203,7 +2203,7 @@ enum LauncherWindowRegression {
         guard let field = searchField else { throw CocoaError(.coderValueNotFound) }
         let textX = field.convert(field.bounds, to: nil).minX + field.alignmentRectInsets.left
         let titleX = LauncherLayout.listHorizontalPadding + LauncherLayout.rowHorizontalPadding
-            + LauncherLayout.rowIconSize + LauncherLayout.iconSpacing
+            + LauncherLayout.rowIconSize + LauncherLayout.rowIconSpacing
         try require(abs(textX - titleX) <= 1, "History search text must align with result titles")
         let trailingSpace = view.bounds.maxX - field.convert(field.bounds, to: view).maxX
         try require(trailingSpace <= GlassWindowLayout.contentInset + 2, "History must not reserve space for a filter")

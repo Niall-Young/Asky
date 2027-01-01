@@ -44,9 +44,9 @@ enum LauncherCommandArtworkRegression {
             precondition(MingCute.hasSymbol(kind.symbol), "Missing fallback for \(name)")
             names.insert(name)
         }
-        // Display moves now exist only in the tiling catalog.
-        precondition(names.count == 153 && names.count == kinds.count,
-                     "Expected 153 distinct command assets, got \(names.count) for \(kinds.count) commands")
+        // Include the four Space navigation and window move commands.
+        precondition(names.count == 157 && names.count == kinds.count,
+                     "Expected 157 distinct command assets, got \(names.count) for \(kinds.count) commands")
         precondition(names.contains("Launcher-screenshotPinFromClipboard"))
         precondition(ScreenshotCommand.allCommandIDs.count == 7)
         precondition(Kind.searchCommand("newChat").assetName == "Launcher-newChat")
@@ -265,7 +265,7 @@ enum LauncherCommandArtworkRegression {
         }
         if let dumpFlag = CommandLine.arguments.firstIndex(of: "--dump-preview"),
            CommandLine.arguments.indices.contains(dumpFlag + 1) {
-            try dumpRowPreview(to: URL(filePath: CommandLine.arguments[dumpFlag + 1]))
+            try await dumpRowPreview(to: URL(filePath: CommandLine.arguments[dumpFlag + 1]))
         }
         print("Verified \(names.count) command icons, \(sources.count) command sources, \(nativeIcons.count) native sources and custom window artwork at 1x and 2x in both appearances")
     }
@@ -460,9 +460,9 @@ enum LauncherCommandArtworkRegression {
             let row = ResultRow(result: result, selected: false, keyword: nil, pluginIcon: tile, category: .command)
                 .frame(width: 300)
             let image = NSBitmapImageRep(data: pixels(row, scheme, 2))!
-            for x in -4..<44 {
+            for x in -4..<48 {
                 let pixel = image.colorAt(x: Int(LauncherLayout.rowHorizontalPadding * 2) + x, y: image.pixelsHigh / 2)!
-                precondition((pixel.alphaComponent > 0.5) == (0..<40).contains(x))
+                precondition((pixel.alphaComponent > 0.5) == (0..<44).contains(x))
             }
             let strip = HStack(spacing: 12) {
                 LauncherFunctionIcon(kind: original)
@@ -709,16 +709,26 @@ enum LauncherCommandArtworkRegression {
                      "Expected creation commands to differentiate type label color")
     }
 
-    private static func dumpRowPreview(to directory: URL) throws {
+    private static func dumpRowPreview(to directory: URL) async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let appPath = "/System/Applications/Notes.app"
+        let filePath = URL(filePath: #filePath).path
+        for request in [LauncherArtworkRequest.file(path: appPath), .file(path: filePath, includeType: true)] {
+            let presentation = await ToolService.loadLauncherPresentation(for: request)
+            precondition(presentation?.icon != nil, "Missing preview artwork for \(request)")
+        }
         let sampleRows: [(section: String?, row: ResultRow)] = [
-            ("APP 应用", ResultRow(
-                result: SearchResult(source: .app, target: .init(kind: "app", identifier: "/Applications/Safari.app"),
-                                     title: "Orca", actions: []),
+            ("常用推荐", ResultRow(
+                result: SearchResult(source: .keyword, target: .init(kind: "search-command", identifier: "notepad"),
+                                     title: "记事本", actions: []),
+                selected: false, keyword: nil, commandTag: "note")),
+            (nil, ResultRow(
+                result: SearchResult(source: .app, target: .init(kind: "app", identifier: appPath),
+                                     title: "备忘录", actions: []),
                 selected: false, keyword: nil)),
-            ("文件文档", ResultRow(
-                result: SearchResult(source: .file, target: .init(kind: "file", identifier: NSHomeDirectory() + "/orca"),
-                                     title: "orca", actions: []),
+            ("最近文件", ResultRow(
+                result: SearchResult(source: .file, target: .init(kind: "file", identifier: filePath),
+                                     title: URL(filePath: filePath).lastPathComponent, actions: []),
                 selected: false, keyword: nil)),
             ("搜索指令", ResultRow(
                 result: SearchResult(source: .bookmark, target: .init(kind: LauncherModel.bookmarkSearchKind, identifier: "orca"),
@@ -786,9 +796,9 @@ enum LauncherCommandArtworkRegression {
         let image = NSBitmapImageRep(data: pixels(row, scheme, 2))!
         let start = Int(LauncherLayout.rowHorizontalPadding * 2)
         let mid = image.pixelsHigh / 2
-        for i in -4..<44 {
+        for i in -4..<48 {
             let visible = image.colorAt(x: start + i, y: mid)!.alphaComponent > 0.5
-            precondition(visible == (0..<40).contains(i), "Incorrect result icon bounds for \\(id) at pixel \\(i)")
+            precondition(visible == (0..<44).contains(i), "Incorrect result icon bounds for \\(id) at pixel \\(i)")
         }
     }
 

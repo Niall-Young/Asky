@@ -78,6 +78,8 @@ struct CommandIcon: View {
         }
     }
 
+    @Environment(\.launcherCommandIconScale) private var commandScale
+
     var body: some View {
         Group {
             switch content {
@@ -86,6 +88,7 @@ struct CommandIcon: View {
                 Image(asset).renderingMode(.original).resizable().scaledToFit()
                     .frame(width: LauncherIconTile.size, height: LauncherIconTile.size)
                     .launcherIconTile()
+                    .scaleEffect(commandScale)
             case .terminal(let nsImage):
                 // macOS application artwork also includes an inset around the app tile.
                 Image(nsImage: nsImage).resizable().scaledToFit()

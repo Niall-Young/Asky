@@ -95,6 +95,13 @@ struct DSLauncherAlias: View {
     }
 }
 
+extension View {
+    func launcherRowIcon() -> some View {
+        environment(\.launcherCommandIconScale, DSLauncherSizing.rowIcon / LauncherIconTile.size)
+            .frame(width: DSLauncherSizing.rowIcon, height: DSLauncherSizing.rowIcon)
+    }
+}
+
 /// The caller owns the row ID, activation, pointer eligibility and scroll target.
 struct DSLauncherCommandRow<Content: View>: View {
     let selected: Bool

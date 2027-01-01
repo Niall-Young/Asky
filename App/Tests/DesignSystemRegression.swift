@@ -1373,7 +1373,7 @@ enum DesignSystemRegression {
     private static func launcherListGeometry(_ scheme: ColorScheme) {
         check(LauncherLayout.inputHeight == 64 && LauncherLayout.rowHeight == 40 &&
               LauncherLayout.rowSpacing == 0 && LauncherLayout.rowCornerRadius == 8, "Launcher bar and row")
-        check(LauncherLayout.rowIconSize == 20 && LauncherLayout.searchIconSize == 20 &&
+        check(LauncherLayout.rowIconSize == 22 && LauncherLayout.rowIconSpacing == 8 && LauncherLayout.searchIconSize == 20 &&
               LauncherLayout.iconSpacing == 10 && DSLauncherSizing.contentRailInset == 18, "Launcher rail")
         let topGap = DSLauncherSizing.sectionTopGap, bottomGap = DSLauncherSizing.sectionToFirstRowGap
         let iconInset = (LauncherLayout.rowHeight - LauncherLayout.rowIconSize) / 2
@@ -1398,6 +1398,10 @@ enum DesignSystemRegression {
                                        category: .command)
                 .padding(.horizontal, LauncherLayout.listHorizontalPadding).frame(width: width), scheme)
             let rowIconLeft = firstInk(row)
+            let iconRows = (0..<row.pixelsHigh).filter { y in
+                (row.colorAt(x: 58, y: y)?.alphaComponent ?? 0) > 0.5
+            }
+            check(iconRows == Array(18..<62), "Centered 22 pt Launcher tile at 2x")
             let right = (0..<row.pixelsWide).last { x in
                 (row.colorAt(x: x, y: row.pixelsHigh / 2)?.alphaComponent ?? 0) > 0.04
             } ?? -1
