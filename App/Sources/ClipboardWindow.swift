@@ -1583,7 +1583,7 @@ private struct ClipboardHistoryRow: View, Equatable {
 
     var body: some View {
         let linkURL = self.linkURL
-        HStack(spacing: LauncherLayout.iconSpacing) {
+        HStack(spacing: LauncherLayout.rowIconSpacing) {
             Group {
                 if item.kind == .image {
                     if let image = displayImage {

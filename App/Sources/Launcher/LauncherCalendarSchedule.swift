@@ -143,7 +143,7 @@ struct LauncherCalendarSchedule: View {
         let event = item.event
         let selected = form.selection == index
         let color = tint(event)
-        return HStack(spacing: LauncherLayout.iconSpacing) {
+        return HStack(spacing: LauncherLayout.rowIconSpacing) {
             CalendarDayMarker(span: item.span, color: color)
                 .accessibilityLabel(event.calendar)
             when(item).monospacedDigit().minimumScaleFactor(0.8)

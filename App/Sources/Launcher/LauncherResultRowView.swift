@@ -90,8 +90,8 @@ struct MenuItemResultRow: View {
                         LauncherFunctionIcon(kind: .menuItems)
                     }
                 }
-                .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-                .padding(.trailing, DSLauncherSizing.iconGap)
+                .launcherRowIcon()
+                .padding(.trailing, LauncherLayout.rowIconSpacing)
                 .accessibilityHidden(true)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(title)
@@ -269,8 +269,8 @@ struct ResultRow: View {
     var body: some View {
         DSLauncherCommandRow(selected: selected, hovered: hovered) {
             HStack(spacing: 0) {
-                icon.frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-                    .padding(.trailing, DSLauncherSizing.iconGap)
+                icon.launcherRowIcon()
+                    .padding(.trailing, LauncherLayout.rowIconSpacing)
                 if category == .browser {
                     browserTitle
                 } else if compact {
@@ -412,7 +412,7 @@ struct ResultRow: View {
             if let url, let key = CommandIcon.siteKeyword(for: url) {
                 CommandIcon(keyword: key)
             } else if let image = loadedFavicon ?? cached {
-                Image(nsImage: image).resizable().scaledToFit().frame(width: 20, height: 20)
+                Image(nsImage: image).resizable().scaledToFit()
             } else {
                 LauncherFunctionIcon(kind: result.source == .browserHistory ? .browserHistory : (result.source == .bookmark ? .bookmark : .tabs))
             }

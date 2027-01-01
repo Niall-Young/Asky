@@ -5,6 +5,9 @@ enum DSLauncherSizing {
     static let width = WindowMetrics.launcherWidth
     static let expanded: CGFloat = 480, search: CGFloat = 64, footer: CGFloat = 56
     static let row: CGFloat = 40, icon = LauncherIconTile.size
+    static let rowIcon: CGFloat = 22
+    // Keep result titles on the search field's leading edge.
+    static let rowIconGap = icon + iconGap - rowIcon
     static let rowSpacing = DSSpacing.none
     static let rowHighlightOuterInset = GlassWindowLayout.edgeInset
     static let rowInnerHorizontalPadding: CGFloat = 10

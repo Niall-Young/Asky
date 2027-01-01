@@ -136,9 +136,9 @@ private struct LauncherPendingConfirmationRow: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius)
         Button(action: action) {
-            HStack(spacing: LauncherLayout.iconSpacing) {
+            HStack(spacing: LauncherLayout.rowIconSpacing) {
                 LauncherFunctionIcon(kind: iconKind)
-                    .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+                    .launcherRowIcon()
                     .accessibilityHidden(true)
 
                 HStack(alignment: .firstTextBaseline, spacing: 8) {

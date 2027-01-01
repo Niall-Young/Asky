@@ -303,7 +303,7 @@ private enum CalendarLauncherRegression {
         precondition(MingCute.hasSymbol("repeat") && MingCute.image("repeat").isTemplate)
         for scheme in [ColorScheme.light, .dark] {
             for span in [CalendarScheduleRow.Span.single, .start, .middle, .end] {
-                let view = HStack(spacing: LauncherLayout.iconSpacing) {
+                let view = HStack(spacing: LauncherLayout.rowIconSpacing) {
                     CalendarDayMarker(span: span, color: .purple)
                     Rectangle().fill(Color.black).frame(width: 1, height: 12)
                 }.padding(.horizontal, DSLauncherSizing.contentRailInset)
@@ -311,11 +311,11 @@ private enum CalendarLauncherRegression {
                 let renderer = ImageRenderer(content: view)
                 renderer.scale = 2
                 let image = NSBitmapImageRep(cgImage: renderer.cgImage!)
-                func alpha(_ x: Int) -> CGFloat { image.colorAt(x: x, y: 20)!.alphaComponent }
-                precondition(image.pixelsHigh == 40 && image.pixelsWide == 134)
-                precondition(alpha(36) > 0.9 && alpha(75) > 0.9 && (0.1...0.25).contains(alpha(56)))
+                func alpha(_ x: Int) -> CGFloat { image.colorAt(x: x, y: 22)!.alphaComponent }
+                precondition(image.pixelsHigh == 44 && image.pixelsWide == 134)
+                precondition(alpha(36) > 0.9 && alpha(79) > 0.9 && (0.1...0.25).contains(alpha(58)))
                 precondition((alpha(29) > 0.2) == (span == .middle || span == .end))
-                precondition((alpha(82) > 0.2) == (span == .middle || span == .start))
+                precondition((alpha(86) > 0.2) == (span == .middle || span == .start))
                 precondition(alpha(95) == 0 && alpha(96) > 0.9, "Time rail must remain at 48 pt, got \(alpha(95)) / \(alpha(96))")
             }
         }

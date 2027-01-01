@@ -96,14 +96,15 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
             : AnyLayout(HStackLayout(spacing: 0))
         return layout {
             if let icon = item.listIcon {
-                Image(mingCute: icon.symbol, size: 16)
-                    .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+                Image(mingCute: icon.symbol, size: stacked ? 16 : 18)
+                    .frame(width: stacked ? LauncherIconTile.size : LauncherLayout.rowIconSize,
+                           height: stacked ? LauncherIconTile.size : LauncherLayout.rowIconSize)
                     .foregroundStyle(ThemeColor.kIcon)
                     .accessibilityHidden(true)
-                    .padding(.trailing, stacked ? 0 : DSLauncherSizing.iconGap)
+                    .padding(.trailing, stacked ? 0 : LauncherLayout.rowIconSpacing)
             } else if let boxSymbol {
                 LauncherListGlyph(symbol: boxSymbol, failed: failed?(item) == true)
-                    .padding(.trailing, DSLauncherSizing.iconGap)
+                    .padding(.trailing, LauncherLayout.rowIconSpacing)
             }
             Text(item.listTitle)
                 .font(LauncherTypography.rowTitle)
