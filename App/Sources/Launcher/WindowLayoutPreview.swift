@@ -1,5 +1,6 @@
 import AppKit
 import Contracts
+import ScreenshotCore
 import SwiftUI
 import ToolService
 
@@ -72,25 +73,30 @@ struct WindowLayoutPreview: View {
                width: frame.width * scale, height: frame.height * scale)
     }
 
+    @State private var radialWallpaper: CGImage?
+
     private var wallpaper: some View {
-        LinearGradient(colors: [DSColor.Surface.desktopLake, DSColor.Surface.desktopRidge, DSColor.Surface.desktopSky],
-                       startPoint: .topTrailing, endPoint: .bottomLeading)
+        Color.clear
             .overlay {
-                GeometryReader { geometry in
-                    let width = geometry.size.width
-                    let height = geometry.size.height
-                    ForEach(0..<4, id: \.self) { index in
-                        let step = CGFloat(index)
-                        LinearGradient(colors: [DSColor.Surface.desktopSky.opacity(0.8),
-                                                DSColor.Surface.desktopRidge.opacity(0.4),
-                                                DSColor.Surface.desktopLake.opacity(0.8)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)
-                            .clipShape(Ellipse())
-                            .frame(width: width * 1.8, height: height * 0.78)
-                            .rotationEffect(.degrees(40 - Double(index) * 5))
-                            .offset(x: width * (0.1 - step * 0.31), y: height * (0.02 + step * 0.12))
+                if let radialWallpaper {
+                    Image(decorative: radialWallpaper, scale: 1)
+                        .resizable().scaledToFill().grayscale(1)
+                } else {
+                    Canvas(opaque: true) { context, size in
+                        context.withCGContext { ctx in
+                            ctx.translateBy(x: 0, y: size.height)
+                            ctx.scaleBy(x: 1, y: -1)
+                            ScreenshotBeautifyRenderer.drawArtisticWallpaper(
+                                .studioMono, in: ctx, rect: CGRect(origin: .zero, size: size))
+                        }
                     }
                 }
+            }
+            .allowsHitTesting(false)
+            .task {
+                radialWallpaper = await ScreenshotBackdropStore.shared.image(
+                    for: .systemWallpaper(path: "/System/Library/Desktop Pictures/Radial Sky Blue.heic"),
+                    screen: nil, preview: true)
             }
     }
 
