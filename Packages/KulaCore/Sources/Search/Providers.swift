@@ -577,6 +577,7 @@ public final class AppsProvider: SearchProvider {
 public final class SpotlightProvider: SearchProvider {
     public let source = SearchSource.file
     private let settings: @Sendable () -> (scopes: [URL], excluded: [String])
+    private let indexProtection: @Sendable () -> FileIndexProtection
     private let respectGitignore: @Sendable () -> Bool
     private let hasFullDiskAccess: @Sendable () -> Bool
     public let timeout: Duration
@@ -591,12 +592,14 @@ public final class SpotlightProvider: SearchProvider {
         localIndex: LocalFileIndex? = nil,
         usageStore: LauncherUsageStore? = nil,
         hasFullDiskAccess: @escaping @Sendable () -> Bool = { MessagesHistoryReader().isReadable },
+        indexProtection: @escaping @Sendable () -> FileIndexProtection = { .init() },
         respectGitignore: @escaping @Sendable () -> Bool = { true },
         settings: @escaping @Sendable () -> (scopes: [URL], excluded: [String]) = {
             ([FileManager.default.homeDirectoryForCurrentUser], [])
         }
     ) {
         self.settings = settings
+        self.indexProtection = indexProtection
         self.respectGitignore = respectGitignore
         self.timeout = timeout
         self.type = type
@@ -612,6 +615,7 @@ public final class SpotlightProvider: SearchProvider {
             localIndex: localIndex,
             usageStore: usageStore,
             hasFullDiskAccess: hasFullDiskAccess,
+            indexProtection: indexProtection,
             respectGitignore: respectGitignore,
             settings: settings
         )
@@ -656,7 +660,7 @@ public final class SpotlightProvider: SearchProvider {
             scopes: scopes,
             excluded: excluded,
             allowProtectedFolders: hasFullDiskAccess(),
-            respectGitignore: respectGitignore()
+            respectGitignore: respectGitignore(), protection: indexProtection()
         )
     }
 

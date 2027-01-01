@@ -400,9 +400,8 @@ final class LauncherModel {
                 ? app.store.root.appendingPathComponent("Caches/FileIndex", isDirectory: true)
                 : nil,
             usageStore: searchProviders == nil ? app.launcherUsage : nil,
-            respectGitignore: {
-                reader.load().respectsGitignore
-            },
+            indexProtection: { reader.load().indexProtection },
+            respectGitignore: { reader.load().respectsGitignore },
             settings: {
                 let s = reader.load()
                 return (s.fileScopes.map { URL(filePath: $0) }, s.excludedDirectories)

@@ -33,6 +33,7 @@ public final class LocalFileIndex: @unchecked Sendable {
         let mask: UInt64
         let mtime: UInt32
         let tier: UInt8
+        let isSymlink: Bool
         let isDirectory: Bool
         let isTraverseableDirectory: Bool
     }
@@ -71,6 +72,33 @@ public final class LocalFileIndex: @unchecked Sendable {
         var status: Status = .idle
         var buildStatus: BuildStatus = .idle
         var completedAt: Date?
+        var manifest: IndexManifest?
+
+        func retainedChildren(of path: String, policy: LocalFileCrawlPolicy) -> [LocalFileCrawler.DiskChild] {
+            guard let snapshot, policy.volumes.offline.contains(where: {
+                IndexVolumes.contains($0, path) || Self.parentPath(of: $0) == path
+            }) else { return [] }
+            var children = [LocalFileCrawler.DiskChild]()
+            if let row = snapshot.findEntryIndex(forPath: path) {
+                for child in snapshot.childrenRange(of: row) where !isDead(child) {
+                    children.append(.init(name: snapshot.nameString(at: child), isDirectory: snapshot.isDirectory(at: child),
+                                          isTraverseableDirectory: snapshot.isTraverseableDirectory(at: child),
+                                          mtime: snapshot.mtime[child], isSymlink: snapshot.isSymlink(at: child)))
+                }
+            }
+            for name in overlayChildren[path] ?? [] {
+                if let item = overlayEntries[LocalFileCrawler.joinPath(path, name)] {
+                    children.append(.init(name: name, isDirectory: item.isDirectory,
+                                          isTraverseableDirectory: item.isTraverseableDirectory,
+                                          mtime: item.mtime, isSymlink: item.isSymlink))
+                }
+            }
+            return children.filter {
+                let full = LocalFileCrawler.joinPath(path, $0.name)
+                return policy.volumes.isOffline(full) && !policy.shouldExclude(name: $0.name, fullPath: full, isDirectory: $0.isDirectory)
+            }
+        }
+
         var generation: UInt64 = 0
 
         @inline(__always)
@@ -118,7 +146,7 @@ public final class LocalFileIndex: @unchecked Sendable {
                 mask: LocalFileNameMask.compute(child.name),
                 mtime: child.mtime,
                 tier: policy.priorityTier(for: path, depth: depth),
-                isDirectory: child.isDirectory,
+                isSymlink: child.isSymlink, isDirectory: child.isDirectory,
                 isTraverseableDirectory: child.isTraverseableDirectory
             )
             if overlayEntries[path] == nil {
@@ -184,6 +212,8 @@ public final class LocalFileIndex: @unchecked Sendable {
     public static let rootSearchMinimumASCIILength = 3
     private static let recentCacheTTL: Duration = .seconds(10)
 
+    private let capacity: any FileIndexCapacityProvider
+    private let mounts: @Sendable ([URL]) -> Set<String>
     private let cacheDirectory: URL?
     private let usageStore: LauncherUsageStore?
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -205,13 +235,18 @@ public final class LocalFileIndex: @unchecked Sendable {
         set { changeHandler.withLock { $0 = newValue } }
     }
 
-    public convenience init(cacheDirectory: URL?, usageStore: LauncherUsageStore? = nil) {
+    public convenience init(cacheDirectory: URL?, usageStore: LauncherUsageStore? = nil,
+                            capacity: any FileIndexCapacityProvider = SystemIndexCapacity()) {
         self.init(cacheDirectory: cacheDirectory, usageStore: usageStore,
-                  compactionThreshold: 25_000, delayForCompaction: Self.compactionDelay)
+                  compactionThreshold: 25_000, capacity: capacity, delayForCompaction: Self.compactionDelay)
     }
 
     init(cacheDirectory: URL?, usageStore: LauncherUsageStore? = nil, compactionThreshold: Int,
+         capacity: any FileIndexCapacityProvider = SystemIndexCapacity(),
+         mounts: @escaping @Sendable ([URL]) -> Set<String> = IndexVolumes.current,
          delayForCompaction: @escaping @Sendable (Duration) -> Duration) {
+        self.capacity = capacity
+        self.mounts = mounts
         self.cacheDirectory = cacheDirectory
         self.usageStore = usageStore
         self.compactionThreshold = compactionThreshold
@@ -245,6 +280,27 @@ public final class LocalFileIndex: @unchecked Sendable {
         if changed { onBuildStatusChanged?() }
     }
 
+    /// Call on a utility queue. Count the same live rows that search sees, including pending deltas.
+    public func statistics() -> FileIndexStats {
+        let current = state.withLock { $0 }
+        var stats = FileIndexStats()
+        if let cacheDirectory { stats.diskBytes = FileIndexStats.usage(in: cacheDirectory) }
+        guard let snapshot = current.snapshot, let policy = current.policy else { return stats }
+        stats.durationMS = current.manifest?.durationMS
+        func add(directory: Bool, link: Bool, path: @autoclosure () -> String) {
+            if link { stats.symlinks += 1 } else if directory { stats.directories += 1 } else { stats.files += 1 }
+            if (!policy.volumes.offline.isEmpty && policy.volumes.isOffline(path()))
+                || (link && !FileManager.default.fileExists(atPath: path())) { stats.invalid += 1 }
+        }
+        for row in snapshot.rootCount..<snapshot.entryCount where !current.isDead(row) {
+            add(directory: snapshot.isDirectory(at: row), link: snapshot.isSymlink(at: row), path: snapshot.fullPath(at: row))
+        }
+        for (path, entry) in current.overlayEntries.entries {
+            add(directory: entry.isDirectory, link: entry.isSymlink, path: path)
+        }
+        return stats
+    }
+
     public var currentStatus: Status {
         state.withLock { $0.status }
     }
@@ -259,12 +315,21 @@ public final class LocalFileIndex: @unchecked Sendable {
 
     /// Configures or updates the index scopes/exclusions and starts `mmap` loading or background crawling.
     public func configure(scopes: [URL], excluded: [String], allowProtectedFolders: Bool,
-                          respectGitignore: Bool = true) {
+                          respectGitignore: Bool = true, protection: FileIndexProtection = .init()) {
+        let current = state.withLock { $0 }
+        let previous = current.snapshot ?? snapshotURL.flatMap(LocalFileSnapshot.init(contentsOf:))
+        let manifest = current.manifest ?? previous.flatMap { snap in
+            cacheDirectory.flatMap { IndexManifest.read(in: $0, snapshot: snap) }
+        }
+        let mounted = mounts(scopes)
+        let missing = (manifest?.volumes ?? []).subtracting(mounted).filter { path in
+            scopes.contains { IndexVolumes.contains($0.path, path) || IndexVolumes.contains(path, $0.path) }
+        }
         let newPolicy = LocalFileCrawlPolicy(
             scopes: scopes,
             excluded: excluded,
             allowProtectedFolders: allowProtectedFolders,
-            respectGitignore: respectGitignore
+            respectGitignore: respectGitignore, protection: protection, mounted: mounted, offline: missing
         )
         let shouldStart: (needed: Bool, generation: UInt64, tryDiskCache: Bool) = state.withLock { s in
             if s.policy == newPolicy, (s.snapshot?.configFingerprint == newPolicy.configFingerprint || s.status == .indexing) {
@@ -306,8 +371,7 @@ public final class LocalFileIndex: @unchecked Sendable {
         // Map a matching disk snapshot and validate the tables before publishing,
         // then replay FSEvents from snapshot.eventID so anything modified while Asky was closed lands immediately.
         if shouldStart.tryDiskCache,
-           let url = snapshotURL,
-           let cached = LocalFileSnapshot(contentsOf: url),
+           let cached = current.snapshot == nil ? previous : snapshotURL.flatMap(LocalFileSnapshot.init(contentsOf:)),
            cached.configFingerprint == newPolicy.configFingerprint {
             // Never warm Mandarin ICU on the caller. ASCII-only snapshots retain
             // the synchronous mmap fast path, including startup before first use.
@@ -324,8 +388,20 @@ public final class LocalFileIndex: @unchecked Sendable {
         scheduleBuild(policy: newPolicy, generation: shouldStart.generation)
     }
 
+    // A filesystem event can beat the workspace unmount notification. Reconcile
+    // the mount table before a parent diff can mistake an offline subtree for deletions.
+    private func refreshVolumes(_ policy: LocalFileCrawlPolicy) -> Bool {
+        guard mounts(policy.configuredScopes) != policy.volumes.mounted else { return false }
+        guard state.withLock({ $0.policy == policy }) else { return true }
+        configure(scopes: policy.configuredScopes, excluded: policy.configuredExclusions,
+                  allowProtectedFolders: policy.allowProtectedFolders, respectGitignore: policy.respectGitignore,
+                  protection: policy.protection)
+        return true
+    }
+
     /// Forces an immediate full crawl and atomic snapshot swap while keeping the existing snapshot searchable.
     public func rebuild() {
+        if let policy = state.withLock({ $0.policy }), refreshVolumes(policy) { return }
         let info: (policy: LocalFileCrawlPolicy, generation: UInt64)? = state.withLock { s in
             guard let policy = s.policy, !policy.roots.isEmpty, !s.buildStatus.isIndexing else { return nil }
             // Keep the live watcher's generation valid until the atomic swap.
@@ -415,8 +491,21 @@ public final class LocalFileIndex: @unchecked Sendable {
                 self.installSnapshot(cached, policy: policy, generation: generation, cached: true)
                 return
             }
-            var lastUpdate = ContinuousClock.now
-            let built = LocalFileCrawler.buildSnapshotFile(policy: policy, outputURL: targetURL) { count in
+            let start = ContinuousClock.now
+            var lastUpdate = start
+            var history = self.state.withLock { $0 }
+            if history.snapshot == nil, !policy.volumes.offline.isEmpty, let url = self.snapshotURL,
+               let saved = LocalFileSnapshot(contentsOf: url) {
+                history.snapshot = saved
+                history.deadBits = Array(repeating: Array(repeating: 0, count: 512), count: (saved.entryCount + 32767) >> 15)
+            }
+            let budget = IndexWriteBudget(directory: targetURL.deletingLastPathComponent(),
+                                          provider: policy.protection.enforceLowDiskSpaceBlock ? self.capacity : nil)
+            let estimate = max(4096, (history.snapshot?.entryCount ?? 0) * 64)
+            let built = budget.permits(estimate) && LocalFileCrawler.buildSnapshotFile(
+                policy: policy, outputURL: targetURL, budget: budget,
+                retained: { history.retainedChildren(of: $0, policy: policy) }
+            ) { count in
                 guard count == 256 || lastUpdate.duration(to: .now) >= .milliseconds(80) else { return }
                 lastUpdate = .now
                 self.report(.indexing(indexedCount: count, progress: nil), generation: generation)
@@ -427,11 +516,11 @@ public final class LocalFileIndex: @unchecked Sendable {
             guard built, !Task.isCancelled,
                   let mapped = LocalFileSnapshot(contentsOf: targetURL) else {
                 if !Task.isCancelled {
-                    self.report(.failed(message: "索引重建失败"), generation: generation)
+                    self.report(.failed(message: budget.full ? "磁盘空间不足，索引已停止" : "索引重建失败"), generation: generation)
                 }
                 return
             }
-            self.installSnapshot(mapped, policy: policy, generation: generation, staged: targetURL)
+            self.installSnapshot(mapped, policy: policy, generation: generation, staged: targetURL, start: start, budget: budget)
         }
         buildTask = (id, task)
         watcherLock.unlock()
@@ -459,7 +548,8 @@ public final class LocalFileIndex: @unchecked Sendable {
     }
 
     private func installSnapshot(_ snapshot: LocalFileSnapshot, policy: LocalFileCrawlPolicy,
-                                 generation: UInt64, cached: Bool = false, staged: URL? = nil) {
+                                 generation: UInt64, cached: Bool = false, staged: URL? = nil,
+                                 start: ContinuousClock.Instant = .now, budget: IndexWriteBudget? = nil) {
         let count = max(0, snapshot.entryCount - snapshot.rootCount)
         var lastUpdate: ContinuousClock.Instant?
         // The complete name table gives a real denominator only after enumeration.
@@ -470,23 +560,40 @@ public final class LocalFileIndex: @unchecked Sendable {
         }
         guard !Task.isCancelled else { return }
         let completedAt = cached ? snapshot.builtAt : Date()
+        let elapsed = start.duration(to: .now).components
+        let volumes = policy.volumes.mounted.union(policy.protection.keepFilesFromRemovedVolumes ? policy.volumes.offline : [])
+        let manifest = cached ? cacheDirectory.flatMap { IndexManifest.read(in: $0, snapshot: snapshot) }
+            : IndexManifest(volumes: volumes, durationMS: Int(elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000))
         let next = State(
             snapshot: snapshot, pinyin: pinyin, policy: policy,
             deadBits: Array(repeating: Array(repeating: 0, count: 512), count: (snapshot.entryCount + 32767) >> 15),
             status: .ready(itemCount: max(0, snapshot.entryCount - snapshot.rootCount),
                            includesProtectedFolders: snapshot.includesProtectedFolders,
                            builtAt: snapshot.builtAt),
-            buildStatus: .completed(indexedCount: count, completedAt: completedAt), completedAt: completedAt,
+            buildStatus: .completed(indexedCount: count, completedAt: completedAt), completedAt: completedAt, manifest: manifest,
             generation: generation
         )
         let installed = watcherLock.withLock { () -> Bool? in
             guard !Task.isCancelled, state.withLock({ $0.generation == generation }) else { return nil }
-            if let staged, let snapshotURL, rename(staged.path, snapshotURL.path) != 0 { return false }
+            if let staged, let snapshotURL, let cacheDirectory, let manifest {
+                guard budget?.permits(0) != false else { return false }
+                do {
+                    let prior = state.withLock { $0.snapshot?.builtAt } ?? LocalFileSnapshot(contentsOf: snapshotURL)?.builtAt
+                    try manifest.save(in: cacheDirectory, stamp: snapshot.builtAt, previous: prior)
+                } catch {
+                    budget?.failed(error)
+                    return false
+                }
+                guard rename(staged.path, snapshotURL.path) == 0 else {
+                    if errno == ENOSPC { budget?.failed(POSIXError(.ENOSPC)) }
+                    return false
+                }
+            }
             return publish(next) ? true : nil
         }
         guard let installed else { return }
         guard installed else {
-            report(.failed(message: "索引重建失败"), generation: generation)
+            report(.failed(message: budget?.full == true ? "磁盘空间不足，索引已停止" : "索引重建失败"), generation: generation)
             return
         }
         onBuildStatusChanged?()
@@ -499,7 +606,7 @@ public final class LocalFileIndex: @unchecked Sendable {
         lastInstall = .now
         let pending = LocalFileEventBatch(replayingCache: cached)
         watcher = LocalDirectoryWatcher(
-            paths: snapshot.roots,
+            paths: snapshot.roots.filter { !policy.blocked($0) },
             since: snapshot.eventID,
             exclusionPaths: policy.watcherExclusions,
             queue: eventQueue
@@ -530,6 +637,7 @@ public final class LocalFileIndex: @unchecked Sendable {
         }
         let (policy, snapshot, generation) = state.withLock { ($0.policy, $0.snapshot, $0.generation) }
         guard let policy, let snapshot else { return }
+        if refreshVolumes(policy) { return }
         let batch = LocalFileEventBatch()
         batch.append(events, policy: policy)
         guard !batch.isEmpty else { return }
@@ -557,11 +665,13 @@ public final class LocalFileIndex: @unchecked Sendable {
             if let next { scheduleBuild(policy: policy, generation: next) }
             return
         }
+        if (!policy.volumes.mounted.isEmpty || !policy.volumes.offline.isEmpty) && refreshVolumes(policy) { return }
         var canonical: [String: Bool] = [:]
         for (path, recursive) in folders {
             guard isCurrent() else { return }
+            guard !policy.blocked(path) else { continue }
             let resolved = LocalFileCrawlPolicy.canonicalPath(path) ?? path
-            guard policy.containsInScope(resolved), resolved == path || !policy.excludesEventPath(resolved) else { continue }
+            guard !policy.blocked(resolved), policy.containsInScope(resolved), resolved == path || !policy.excludesEventPath(resolved) else { continue }
             canonical[resolved] = recursive || canonical[resolved] == true
         }
         var working = state.withLock { $0 }
@@ -637,6 +747,7 @@ public final class LocalFileIndex: @unchecked Sendable {
         var changed = false
         while let folder = pending.popLast() {
             guard isCurrent() else { return false }
+            guard !policy.blocked(folder.path) else { continue }
             guard visited.insert(folder.path).inserted else { continue }
             guard let listed = LocalFileCrawler.listImmediateChildrenWithIgnoreStack(
                 of: folder.path, policy: policy, parentIgnoreStack: folder.ignore, scratchBuffer: buffer, sorted: false
@@ -660,7 +771,8 @@ public final class LocalFileIndex: @unchecked Sendable {
             if let row = folder.row {
                 for child in snapshot.childrenRange(of: row) where !s.isDead(child) {
                     let name = snapshot.nameString(at: child)
-                    if let item = disk[name], item.isDirectory == snapshot.isDirectory(at: child),
+                    if policy.protection.keepFilesFromRemovedVolumes && policy.volumes.isOffline(LocalFileCrawler.joinPath(folder.path, name)) { continue }
+                    if let item = disk[name], item.isSymlink == snapshot.isSymlink(at: child), item.isDirectory == snapshot.isDirectory(at: child),
                        item.isTraverseableDirectory == snapshot.isTraverseableDirectory(at: child) {
                         if !item.isTraverseableDirectory && item.mtime != snapshot.mtime[child] {
                             // Existing regular file or package was modified in place: move its fresh mtime to overlay.
@@ -679,13 +791,14 @@ public final class LocalFileIndex: @unchecked Sendable {
                 }
             }
             for name in s.overlayChildren[folder.path] ?? [] where disk[name] == nil {
+                if policy.protection.keepFilesFromRemovedVolumes && policy.volumes.isOffline(LocalFileCrawler.joinPath(folder.path, name)) { continue }
                 s.removeOverlaySubtree(path: LocalFileCrawler.joinPath(folder.path, name))
                 changed = true
             }
             for (name, item) in disk {
                 let childPath = LocalFileCrawler.joinPath(folder.path, name)
                 let old = s.overlayEntries[childPath]
-                if old?.isDirectory != item.isDirectory || old?.isTraverseableDirectory != item.isTraverseableDirectory
+                if old?.isSymlink != item.isSymlink || old?.isDirectory != item.isDirectory || old?.isTraverseableDirectory != item.isTraverseableDirectory
                     || old?.mtime != item.mtime {
                     if old?.isTraverseableDirectory == true && !item.isTraverseableDirectory {
                         s.removeOverlaySubtree(path: childPath)

@@ -466,6 +466,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task { @MainActor in
                 guard let index else { return }
                 model?.fileIndexStatus = index.buildStatus
+                if !index.buildStatus.isIndexing { model?.fileIndexRevision &+= 1 }
+            }
+        }
+        model.fileIndex = files.localIndex
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: nil) { [weak files] _ in
+                files?.refreshIndex()
             }
         }
         model.fileIndexStatus = files.localIndex.buildStatus

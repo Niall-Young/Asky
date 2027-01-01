@@ -287,6 +287,8 @@ final class AppModel {
     @ObservationIgnored var onNotepadMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onSystemActionsMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onDockIconVisibilityChange: ((Bool) -> Void)?
+    @ObservationIgnored weak var fileIndex: LocalFileIndex?
+    var fileIndexRevision = 0
     var fileIndexStatus: LocalFileIndex.BuildStatus = .idle
     @ObservationIgnored var onCancelFileIndex: (() -> Void)?
     @ObservationIgnored var onRebuildFileIndex: (() -> Void)?

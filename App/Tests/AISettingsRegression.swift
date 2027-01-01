@@ -816,6 +816,49 @@ enum AISettingsRegression {
         }
     }
 
+    static func fileSearch(_ app: AppModel, output: URL) async throws {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let scope = home.appending(path: "Files")
+        try FileManager.default.createDirectory(at: scope.appending(path: "Docs"), withIntermediateDirectories: true)
+        for i in 0..<128 {
+            try Data().write(to: scope.appending(path: "Docs/Document-\(i).txt"))
+        }
+        try FileManager.default.createSymbolicLink(atPath: scope.appending(path: "Latest").path,
+                                                  withDestinationPath: "Docs/Document-0.txt")
+        let index = LocalFileIndex(cacheDirectory: home.appending(path: "cache"))
+        index.configure(scopes: [scope], excluded: [], allowProtectedFolders: true)
+        for _ in 0..<500 where index.buildStatus.isIndexing { try await Task.sleep(for: .milliseconds(20)) }
+        precondition(index.statistics().total == 130)
+        app.fileIndex = index
+        app.fileIndexStatus = index.buildStatus
+        app.settings.indexProtection.indexNetworkAndRemovableDrives = true
+        app.settings.excludedDirectories = []
+        app.settings.fileScopes = []
+        app.settings.respectsGitignore = false
+        app.settings.resetFileSearch()
+        precondition(app.settings.fileScopes == AppSettings().fileScopes && app.settings.respectsGitignore
+                     && app.settings.indexProtection == FileIndexProtection()
+                     && app.settings.excludedDirectories == AppSettings.defaultExcludedDirectories)
+        app.settings.fileScopes = [scope.path]
+        for dark in [false, true] {
+            NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            app.preferences.appearance = dark ? "dark" : "light"
+            app.settingsRouter.selectTab(.search)
+            let window = SettingsWindow.make(app: app)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.appearance = NSApp.appearance
+            window.setContentSize(NSSize(width: SettingsMetrics.windowWidth, height: 2280))
+            try await settle(window.contentView!, 900)
+            let image = try OffscreenWindowRenderer.capture(window)
+            let name = dark ? "files-dark@2x.png" : "files-light@2x.png"
+            try image.representation(using: .png, properties: [:])!.write(to: output.appending(path: name))
+            precondition(!window.isVisible && !NSApp.isActive && Keychain.systemOperationCount == 0)
+        }
+        withExtendedLifetime(index) {}
+        print("PASS file search reset and statistics isActive=false Keychain.systemOperationCount=0")
+    }
+
     static func main() async throws {
         let home = FileManager.default.homeDirectoryForCurrentUser
         precondition(home.lastPathComponent.hasPrefix("asky-ai-settings-") && NSApplication.shared.setActivationPolicy(.prohibited))
@@ -825,6 +868,10 @@ enum AISettingsRegression {
         let app = try AppModel(root: root, permissionSettings: PermissionSettingsModel(readState: { _ in .denied }))
         precondition(app.keychain.isIsolated && !app.cloudSync.preferences.isEnabled)
         CommandsAndAliasesSettingsView.shortcutNamesForTesting = ["Make QR Code", "Shazam shortcut", "Text Last Image"]
+        if let path = ProcessInfo.processInfo.environment["ASKY_FILE_INDEX_IMAGES"] {
+            try await fileSearch(app, output: URL(filePath: path))
+            return
+        }
         if let path = ProcessInfo.processInfo.environment["ASKY_QUICKBU_IMAGES"] {
             try await QuickBURegression.run(app, output: URL(filePath: path))
             return
