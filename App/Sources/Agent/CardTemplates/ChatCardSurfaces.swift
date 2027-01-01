@@ -47,7 +47,7 @@ struct ChatCardFormField<Control: View>: View {
         VStack(alignment: .leading, spacing: ChatFormMetrics.labelControlSpacing) {
             if let label {
                 HStack(spacing: ChatCardTokens.detailSpacing) {
-                    Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(ThemeColor.kTextSubtle)
+                    Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(DSColor.Text.formLabel)
                     if required {
                         Text(verbatim: "*")
                             .font(.system(size: 13, weight: .medium))

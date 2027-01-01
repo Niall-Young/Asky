@@ -134,7 +134,7 @@ struct DSStorybook: View {
 
     private func inspector(_ label: String, _ value: Binding<Bool>) -> some View {
         HStack(spacing: DSSpacing.sm) {
-            DSLabel(label).dsTextStyle(.control)
+            DSFormLabel(label)
             DSSwitch(title: label, isOn: value)
         }
     }

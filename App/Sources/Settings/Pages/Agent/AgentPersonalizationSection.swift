@@ -70,7 +70,7 @@ struct AgentPersonalizationSection: View {
                 ]).fixedSize()
             }
             VStack(alignment: .leading, spacing: DSSpacing.sm) {
-                DSLabel(NSLocalizedString("自定义提示词", comment: "")).dsTextStyle(.body)
+                DSFormLabel(NSLocalizedString("自定义提示词", comment: ""))
                 SettingsMultilineTextEditor(
                     text: $draft,
                     isFocused: $editorFocused,
@@ -121,7 +121,7 @@ struct AgentPersonalizationSection: View {
             if let legacyPrompt = app.settings.preservedLegacySystemPrompt {
                 VStack(alignment: .leading, spacing: DSSpacing.sm) {
                     VStack(alignment: .leading, spacing: DSSpacing.xs) {
-                        DSLabel(NSLocalizedString("旧版系统提示词", comment: "")).dsTextStyle(.body)
+                        DSFormLabel(NSLocalizedString("旧版系统提示词", comment: ""))
                         DSLabel(NSLocalizedString("不会自动生效，可复制后移除", comment: "")).dsTextStyle(.caption, color: DSColor.Text.secondary)
                     }
                     SettingsScrollView {

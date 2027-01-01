@@ -156,7 +156,7 @@ struct ScreenshotBeautifyInspector: View {
                 }
             }
             ColorPicker(selection: customColor, supportsOpacity: false) {
-                DSLabel(L10n.text("自定义颜色")).dsTextStyle(.body)
+                DSFormLabel(L10n.text("自定义颜色"))
             }
         case .custom:
             DSButton(title: L10n.text("上传图片"), action: chooseImage)
@@ -342,7 +342,7 @@ private struct BeautifySlider: View {
             set: { value = min(maximum, max(0, Double($0) * step)) }
         )
         HStack(spacing: DSSpacing.sm) {
-            DSLabel(title).dsTextStyle(.body).fixedSize(horizontal: false, vertical: true)
+            DSFormLabel(title).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             DSSlider(value: steps, range: 0...Int((maximum / step).rounded()), unit: step == 1 ? "" : "%")
                 .frame(width: 156)

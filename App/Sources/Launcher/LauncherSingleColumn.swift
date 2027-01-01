@@ -37,7 +37,7 @@ struct LauncherCheckboxStyle: ToggleStyle {
                 DSCheckboxGlyph(value: configuration.isOn ? .on : .off, size: DSLauncherSizing.checkbox,
                                 fill: DSColor.Surface.controlFill, border: DSColor.Border.strong)
                     .launcherFormProbe("launcher-check")
-                configuration.label.launcherText(.form).foregroundStyle(DSColor.Text.primary)
+                configuration.label.launcherText(.form).foregroundStyle(DSColor.Text.formLabel)
                     .launcherFormProbe("launcher-check-title")
             }
             .contentShape(Rectangle())

@@ -80,7 +80,7 @@ private struct DSDialogPane: View {
                 Spacer()
                 if scene == .delete || scene == .input || (scene == .form && selection == 1) {
                     let label = scene == .delete ? "Disabled" : "Busy"
-                    DSLabel(label).dsTextStyle(.control)
+                    DSFormLabel(label)
                     DSSwitch(title: label, isOn: $disabled)
                 }
                 DSButton(title: "Reset", action: reset)

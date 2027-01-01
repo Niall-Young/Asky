@@ -93,7 +93,7 @@ private struct AlignedLabeledContentStyle: LabeledContentStyle {
             // LauncherFormLabel already applies its own 14/22 baseline.
             configuration.label
         } else {
-            configuration.label.dsTextStyle(.cellTitle)
+            configuration.label.dsTextStyle(.cellTitle, color: DSColor.Text.formLabel)
         }
     }
 }

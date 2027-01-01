@@ -1,5 +1,15 @@
 import SwiftUI
 
+/// Standalone fields use a lighter label than the title of a Settings cell.
+struct DSFormLabel: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        DSLabel(title).dsTextStyle(.body, color: DSColor.Text.formLabel)
+    }
+}
+
 enum DSFieldVariant {
     case settings, launcher
 

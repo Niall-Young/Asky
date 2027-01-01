@@ -23,8 +23,8 @@ enum DSColor {
     }
 
     enum Text {
-        static let launcherLabel = pair(0x515153, 0xc0c0c1)
         static let primary = ink(0.90), secondary = ink(0.70), tertiary = ink(0.60)
+        static let formLabel = tertiary
         static let quaternary = ink(0.50), disabled = ink(0.30)
         static let placeholder = neutral(0.42, 0.40)
         static let alertDestructive = pair(0xa32024, 0xff9d99)

@@ -1009,6 +1009,47 @@ extension ScriptCommandsRegression {
         }
     }
 
+    private static func formLabelSamples(_ app: AppModel, scheme: ColorScheme, target: URL) async throws {
+        let mode = scheme == .dark ? "dark" : "light"
+        let link = QuicklinkForm(app.preferences.quicklinks.first)
+        link.tag = "工作"
+        let snippet = SnippetForm(editing: Snippet(name: "工作邮箱", content: "hello@example.com", keyword: ";mail"))
+        var editors = [[NSBitmapImageRep]]()
+        for form in [LauncherForm.quicklink(link), .snippet(snippet)] {
+            let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false,
+                                      clipboardTextProvider: { "" })
+            model.activeForm = form
+            let state = LauncherPresentationState()
+            state.isPresented = true
+            state.hasExpanded = true
+            model.isPresented = true
+            let view = LauncherView(model: model, presentation: state)
+                .frame(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+                .background(SolidWindowPalette.settingsDialogBackground(scheme),
+                            in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius))
+            let window = mount(view, scheme, width: LauncherLayout.toolbarWidth + 48, height: LauncherLayout.expandedHeight + 48)
+            defer { window.close() }
+            editors.append([try await snapshot(window)])
+        }
+        try save(editors, to: target.appending(path: "launcher-form-labels-\(mode)@2x.png"))
+
+        let room = WindowRoom(name: "设计评审", items: [
+            WindowRoomItem(bundleIdentifier: "com.apple.Safari", applicationName: "Safari", placement: .preset(.leftHalf)),
+            WindowRoomItem(bundleIdentifier: "com.apple.TextEdit", applicationName: "TextEdit", placement: .preset(.rightHalf))
+        ])
+        let draft = WindowRoomCaptureForm(app: app, initial: room, captureOnOpen: false)
+        let scene = mount(WindowRoomEditorDialog(app: app, form: draft, onSave: { _ in }, close: {}),
+                          scheme, width: 800, height: 708)
+        defer { scene.close() }
+        ModelProfileEditorDialog.offlineFixture = ("model-demo", "example")
+        defer { ModelProfileEditorDialog.offlineFixture = nil }
+        let provider = mount(ModelProfileEditorDialog(app: app, initialProfileID: nil, onSaved: { _ in }, close: {}),
+                             scheme, width: 800, height: 420)
+        defer { provider.close() }
+        let samples = [[try await snapshot(provider)], [try await snapshot(scene)]]
+        try save(samples, to: target.appending(path: "settings-dialog-labels-\(mode)@2x.png"))
+    }
+
     static func polishChecks(_ app: AppModel) async throws {
         NSApp.finishLaunching()
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
@@ -1048,6 +1089,7 @@ extension ScriptCommandsRegression {
             print("GEOMETRY", language, scheme, dialogX, resize)
             try await checkOtherColumns(model, scheme: scheme)
             if language == "zh-Hans" {
+                try await formLabelSamples(app, scheme: scheme, target: target)
                 try await checkNativeFade(scheme)
                 try await checkSharedEdges(app, scheme: scheme)
                 try await checkDialogKeys(app)
