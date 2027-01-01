@@ -332,7 +332,27 @@ private struct WindowPlacementPicker: View {
     }
 
     var body: some View {
-        DSSelect(selection: Binding(get: { choice }, set: choose), options: options, style: .field, variant: variant)
+        positionGrid
+            .contextMenu {
+                ForEach(options, id: \.0) { option, title in
+                    Button(title) { choose(option) }
+                }
+            }
+            .dsActionProbe("room-grid") { choose(.grid) }
+            .dsActionProbe("room-relative") { choose(.relative) }
+        if let rect = coordinates {
+            HStack(spacing: DSSpacing.lg) {
+                percent("W", \.width, rect)
+                percent("H", \.height, rect)
+            }
+            HStack(spacing: DSSpacing.lg) {
+                percent("X", \.x, rect)
+                percent("Y", \.y, rect)
+            }
+        }
+    }
+
+    @ViewBuilder private var positionGrid: some View {
         if choice == .grid {
             DSPositionGrid(selectedIndex: coordinates.flatMap { Self.ninths.firstIndex(of: $0) },
                            title: { Self.ninths[$0].percentSummary }, probe: { "room-ninth-\($0)" }) {
@@ -343,16 +363,6 @@ private struct WindowPlacementPicker: View {
                            title: { L10n.text(WindowTilingCatalog.command(Self.quickTiles[$0]).titleKey, table: .windowManagement) },
                            probe: { "room-tile-" + Self.quickTiles[$0].rawValue }) {
                 choose(.preset(Self.quickTiles[$0]))
-            }
-        }
-        if let rect = coordinates {
-            HStack(spacing: DSSpacing.lg) {
-                percent("W", \.width, rect)
-                percent("H", \.height, rect)
-            }
-            HStack(spacing: DSSpacing.lg) {
-                percent("X", \.x, rect)
-                percent("Y", \.y, rect)
             }
         }
     }
@@ -388,8 +398,9 @@ private struct WindowPercentInput: View {
     @State private var draft: String?
 
     var body: some View {
-        HStack(spacing: DSSpacing.xs) {
+        HStack(spacing: DSSpacing.sm) {
             DSLabel(axis).dsTextStyle(.body, color: DSColor.Text.secondary)
+                .frame(width: 16, alignment: .leading)
             DSInput(text: Binding(get: { draft ?? String(Int((value * 100).rounded())) }, set: { text in
                 if text.isEmpty { draft = ""; return }
                 guard let number = Int(text), (0...100).contains(number) else { return }

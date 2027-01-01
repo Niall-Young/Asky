@@ -5011,6 +5011,8 @@ extension LauncherWindowRegression {
                         guard let value = Int(field.stringValue) else { return nil }
                         return (field.convert(field.bounds, to: host), value)
                     }.sorted { a, b in a.0.minY == b.0.minY ? a.0.minX < b.0.minX : a.0.minY < b.0.minY }
+                    try require(values.count == 4 && abs(values[0].0.minX - values[2].0.minX) < 0.5 &&
+                                abs(values[1].0.minX - values[3].0.minX) < 0.5, "unaligned W/X or H/Y fields")
                     let column = index % 3, row = index / 3
                     let expected = [column == 1 ? 100 : 50, row == 1 ? 100 : 50, column == 2 ? 50 : 0, row == 2 ? 50 : 0]
                     try require(values.map { $0.1 } == expected, "live W/H/X/Y for \(command): \(values)")
@@ -5019,10 +5021,8 @@ extension LauncherWindowRegression {
                 try require(half.width < maximum.width && rightHalf.minX > half.minX && rightHalf.height == half.height,
                             "half tile did not update preview \(maximum) \(half) \(rightHalf)")
                 let grid = L10n.text("九宫格", table: .windowManagement)
-                guard let placement = choices.first(where: { $0.itemTitles.contains(grid) }),
-                      let index = placement.itemTitles.firstIndex(of: grid) else { throw CocoaError(.coderValueNotFound) }
-                placement.selectItem(at: index)
-                try await settle()
+                try require(!choices.contains { $0.itemTitles.contains(grid) }, "redundant placement selector")
+                _ = try await press("room-grid")
                 var positions: [CGRect] = []
                 for index in 0..<9 {
                     let frame = try await press("room-ninth-" + String(index))
@@ -5030,8 +5030,7 @@ extension LauncherWindowRegression {
                     if !positions.contains(frame) { positions.append(frame) }
                 }
                 try require(positions.count == 9, "nine positions must be distinct")
-                placement.selectItem(at: 0)
-                try await settle()
+                _ = try await press("room-relative")
                 let fields = tree(host).compactMap { $0 as? NSTextField }.filter { $0.isEditable && $0.stringValue == "33" }
                 guard let width = fields.min(by: { $0.convert($0.bounds, to: host).minX < $1.convert($1.bounds, to: host).minX }),
                       panel.makeFirstResponder(width), let editor = width.currentEditor() as? NSTextView else {
