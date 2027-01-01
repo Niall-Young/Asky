@@ -116,6 +116,7 @@ final class AgentWindowController: NSObject {
     private(set) var window: AgentWindow?
     private var lastFrame: NSRect?
     private var pendingTeardown: UUID?
+    private var initialPresentation: Task<Void, Never>?
     private var idleTeardownTask: Task<Void, Never>?
     private let idleTeardownDelay: Duration
     private let presentation: WindowPresentation
@@ -198,11 +199,13 @@ final class AgentWindowController: NSObject {
         guard let window else { return }
         switch notification.name {
         case NSWindow.willCloseNotification:
+            initialPresentation?.cancel()
             lastFrame = window.frame
             model.setReplyPresentationVisible(false)
             model.voice.cancelIfInWindow()
             scheduleIdleTeardown()
         case NSWindow.willMiniaturizeNotification, NSApplication.didHideNotification:
+            initialPresentation?.cancel()
             model.setReplyPresentationVisible(false)
         default:
             if window.isVisible && !window.isMiniaturized && !NSApp.isHidden { windowDidPresent() }
@@ -282,8 +285,7 @@ final class AgentWindowController: NSObject {
         cancelIdleTeardown()
         guard window == nil else { return }
         if !model.isRunning && model.items.isEmpty {
-            model.reloadConversations()
-            model.resumeTimeline()
+            model.refreshWindowHistory(resume: true)
         }
         let w = ensureWindow()
         w.contentView?.layoutSubtreeIfNeeded()
@@ -298,14 +300,9 @@ final class AgentWindowController: NSObject {
     func show(prompt: String? = nil) {
         cancelIdleTeardown()
         let wasVisible = window?.isVisible == true
-        // Restore history before the hosting view's first layout, rather than
-        // animating from an empty greeting after the window is already visible.
-        // An already visible window keeps the conversation it is showing, so re-invoking it
-        // never throws away the view the user is working in or an unsubmitted form draft.
-        model.reloadConversations()
-        if !wasVisible {
-            model.resumeTimeline()
-        }
+        // A visible window keeps the current page and its unsent answers.
+        initialPresentation?.cancel()
+        let history = model.refreshWindowHistory(resume: !wasVisible)
         if !wasVisible {
             model.clearToast()
         }
@@ -314,11 +311,20 @@ final class AgentWindowController: NSObject {
             w.resetToolbarPointerState()
             model.markWindowPresented()
         }
-        if model.pendingDeleteMessage == nil {
-            window?.requestComposerFocus()
+        if let history, prompt == nil {
+            // Keep the empty greeting offscreen while the initial snapshot is in flight.
+            initialPresentation = Task { [weak self, weak w] in
+                await history.value
+                guard !Task.isCancelled, let self, let w, window === w else { return }
+                w.contentView?.layoutSubtreeIfNeeded()
+                if model.pendingDeleteMessage == nil { w.requestComposerFocus() }
+                bringToFront()
+            }
+        } else {
+            if model.pendingDeleteMessage == nil { w.requestComposerFocus() }
+            bringToFront()
+            if let prompt { model.submitPrompt(prompt) }
         }
-        bringToFront()
-        if let prompt { model.submitPrompt(prompt) }
     }
 
     var isVisible: Bool { window?.isVisible == true }
@@ -331,7 +337,7 @@ final class AgentWindowController: NSObject {
         let wasVisible = window?.isVisible == true
         show()
         if wasVisible {
-            model.resumeTimeline()
+            model.refreshWindowHistory(resume: true)
         }
     }
 
@@ -341,7 +347,7 @@ final class AgentWindowController: NSObject {
         let wasVisible = window?.isVisible == true
         show()
         if startNewConversation, wasVisible, !model.isRunning {
-            model.resumeTimeline()
+            model.refreshWindowHistory(resume: true)
         }
         if let prompt {
             model.prefillDraft(prompt)

@@ -312,6 +312,9 @@ final class AppModel {
 
     var preferences: SettingsPreferences {
         didSet {
+            if preferences.quicklinks != oldValue.quicklinks || preferences.disabledRecords != oldValue.disabledRecords {
+                cachedQuicklinks = nil
+            }
             if preferences.showMenuBarIcon != oldValue.showMenuBarIcon {
                 onMenuBarIconVisibilityChange?(preferences.showMenuBarIcon)
             }
@@ -738,7 +741,7 @@ final class AppModel {
     @ObservationIgnored private var activeHistoryMaintenance: Task<Void, Never>?
     @ObservationIgnored var activeConversationIDs: Set<String> = []
     @ObservationIgnored var conversationDraftPaths: (() -> Set<String>)?
-    @ObservationIgnored var onConversationHistoryDeleted: ((Set<String>) -> Void)?
+    @ObservationIgnored var onConversationHistoryDeleted: ((Set<String>) async -> Void)?
     private(set) var conversationCleanupError: String?
     var isCleaningConversationHistory: Bool { historyOperations > 0 }
     let conversationHistory: ConversationHistoryService
@@ -885,7 +888,7 @@ final class AppModel {
             _ = try? traceStore.deleteTraces(conversationID: id)
         }
         await agent?.forgetSessions(result.deletedIDs)
-        onConversationHistoryDeleted?(result.deletedIDs)
+        await onConversationHistoryDeleted?(result.deletedIDs)
         refreshMemoryMaintenanceHealth()
     }
 
@@ -950,8 +953,15 @@ final class AppModel {
         preferences.systemActionsEnabled && preferences.showSystemActionsMenuBarIcon
     }
 
+    @ObservationIgnored private var cachedQuicklinks: QuicklinkRegistry?
+
     var quicklinks: QuicklinkRegistry {
-        QuicklinkRegistry(quicklinks: preferences.activeQuicklinks)
+        // Keep Swift Observation tracking active even on cache hits.
+        _ = preferences
+        if let cachedQuicklinks { return cachedQuicklinks }
+        let registry = QuicklinkRegistry(quicklinks: preferences.activeQuicklinks)
+        cachedQuicklinks = registry
+        return registry
     }
 
     nonisolated static let standaloneCommands = [

@@ -96,7 +96,11 @@ public final class LauncherUsageStore: Sendable {
         }
     }
 
+    private typealias Write = @Sendable (Database) -> Void
+    private typealias Mutation = @Sendable (inout CacheState) -> Write
+
     private struct CacheState: Sendable {
+        var pending: [Mutation] = []
         var items: [String: LauncherUsageRecord] = [:]
         var queryAffinity: [String: [String: AffinityRecord]] = [:]
         var affinityCount = 0
@@ -200,8 +204,15 @@ public final class LauncherUsageStore: Sendable {
         set { onChangedBox.withLock { $0 = newValue } }
     }
 
-    public init(database: Database?) {
+    private let beforePublish: (@Sendable () -> Void)?
+
+    public convenience init(database: Database?) {
+        self.init(database: database, beforePublish: nil)
+    }
+
+    init(database: Database?, beforePublish: (@Sendable () -> Void)?) {
         self.db = database
+        self.beforePublish = beforePublish
     }
 
     public static func normalizeTargetID(_ targetID: String, kind: LauncherUsageItemKind) -> String {
@@ -243,35 +254,43 @@ public final class LauncherUsageStore: Sendable {
             return true
         }
         guard shouldStart else { return }
-        Task.detached(priority: .userInitiated) { [self] in
-            self.loadFromDatabase()
+        writeQueue.async { [self] in
+            if loadFromDatabase(), let changed = onChanged {
+                DispatchQueue.global(qos: .userInitiated).async(execute: changed)
+            }
         }
     }
 
-    /// Synchronous load for tests and background initialization.
+    /// Joins an in-flight prewarm and retries a failed read. Never wait while holding the cache lock.
     public func loadSynchronously() {
-        guard db != nil else {
-            cache.withLock { $0.loaded = true }
-            return
-        }
-        loadFromDatabase()
+        if writeQueue.sync(execute: { loadFromDatabase() }) { onChanged?() }
     }
 
-    private func loadFromDatabase() {
-        guard let db else { return }
+    private func loadFromDatabase() -> Bool {
+        guard let db, !cache.withLock({ $0.loaded }) else { return false }
         let reader = db.isolatedReader() ?? db
-        let itemRows = (try? reader.query("""
-            SELECT item_key, item_kind, target_id, title, decayed_score, last_used_at, pinned, pinned_at
-            FROM launcher_item_usage
-            ORDER BY pinned DESC, decayed_score DESC, last_used_at DESC, item_key
-            LIMIT MAX(?, (SELECT COUNT(*) FROM launcher_item_usage WHERE pinned = 1))
-            """, [Self.maxItemUsageRows])) ?? []
-        let affinityRows = (try? reader.query("""
-            SELECT query_norm, item_key, decayed_score, last_used_at
-            FROM launcher_query_affinity
-            ORDER BY last_used_at DESC
-            LIMIT ?
-            """, [Self.maxQueryAffinityRows])) ?? []
+        let itemRows: [Row], affinityRows: [Row]
+        do {
+            (itemRows, affinityRows) = try reader.readSnapshot {
+                let itemRows = try reader.query("""
+                    SELECT item_key, item_kind, target_id, title, decayed_score, last_used_at, pinned, pinned_at
+                    FROM launcher_item_usage
+                    ORDER BY pinned DESC, decayed_score DESC, last_used_at DESC, item_key
+                    LIMIT MAX(?, (SELECT COUNT(*) FROM launcher_item_usage WHERE pinned = 1))
+                    """, [Self.maxItemUsageRows])
+                let affinityRows = try reader.query("""
+                    SELECT query_norm, item_key, decayed_score, last_used_at
+                    FROM launcher_query_affinity
+                    ORDER BY last_used_at DESC
+                    LIMIT ?
+                    """, [Self.maxQueryAffinityRows])
+                return (itemRows, affinityRows)
+            }
+        } catch {
+            cache.withLock { $0.loading = false }
+            Self.logger.error("Usage prewarm failed: \(error, privacy: .private)")
+            return false
+        }
 
         var loadedItems: [String: LauncherUsageRecord] = [:]
         loadedItems.reserveCapacity(itemRows.count)
@@ -302,41 +321,18 @@ public final class LauncherUsageStore: Sendable {
             loadedAffinity[queryNorm, default: [:]][itemKey] = AffinityRecord(decayedScore: score, lastUsedAt: date)
         }
 
-        let itemsFromDB = loadedItems
-        let affinityFromDB = loadedAffinity
-        let changed = cache.withLock { state -> Bool in
-            var mergedItems = itemsFromDB
-            var mergedAffinity = affinityFromDB
-            // Preserve any mutations recorded before prewarm finished.
-            for (key, existing) in state.items {
-                if let fromDB = mergedItems[key] {
-                    if existing.lastUsedAt >= fromDB.lastUsedAt || existing.pinned != fromDB.pinned {
-                        mergedItems[key] = existing
-                    }
-                } else {
-                    mergedItems[key] = existing
-                }
-            }
-            for (query, entries) in state.queryAffinity {
-                for (key, existing) in entries {
-                    if let fromDB = mergedAffinity[query]?[key], fromDB.lastUsedAt > existing.lastUsedAt {
-                        continue
-                    }
-                    mergedAffinity[query, default: [:]][key] = existing
-                }
-            }
-            let didChange = state.items != mergedItems || !state.loaded
-            state.items = mergedItems
-            state.queryAffinity = mergedAffinity
-            state.affinityCount = Self.recomputeAffinityCount(mergedAffinity)
+        beforePublish?()
+        let snapshot = CacheState(items: loadedItems, queryAffinity: loadedAffinity,
+                                  affinityCount: Self.recomputeAffinityCount(loadedAffinity), loaded: true)
+        let writes = cache.withLock { state -> [Write] in
+            let pending = state.pending
+            state = snapshot
             Self.trimInMemoryIfNeeded(&state, at: Date())
-            state.loaded = true
-            state.loading = false
-            return didChange
+            return pending.map { $0(&state) }
         }
-        if changed {
-            onChanged?()
-        }
+        // Already on writeQueue. Any mutation observing loaded=true must enqueue behind this replay.
+        for write in writes { write(db) }
+        return true
     }
 
     // MARK: - O(1) In-Memory Reads
@@ -513,7 +509,7 @@ public final class LauncherUsageStore: Sendable {
         let key = "\(kind.rawValue):\(normalizedTarget)"
         let normalizedQuery = Self.normalizeQuery(query)
 
-        let (updatedItem, updatedAffinity) = cache.withLock { state -> (LauncherUsageRecord, (String, AffinityRecord)?) in
+        mutate(synchronously: persistSynchronously) { state -> (LauncherUsageRecord, (String, AffinityRecord)?) in
             var item = state.items[key] ?? LauncherUsageRecord(
                 itemKey: key,
                 kind: kind,
@@ -544,9 +540,8 @@ public final class LauncherUsageStore: Sendable {
             }
             Self.trimInMemoryIfNeeded(&state, at: date)
             return (item, affinityUpdate)
-        }
-
-        persist(persistSynchronously: persistSynchronously) { db in
+        } persist: { db, change in
+            let (updatedItem, updatedAffinity) = change
             Self.write(db, """
                 INSERT INTO launcher_item_usage(item_key, item_kind, target_id, title, decayed_score, last_used_at, pinned, pinned_at)
                 VALUES(?, ?, ?, ?, ?, ?, ?, ?)
@@ -600,7 +595,7 @@ public final class LauncherUsageStore: Sendable {
         guard !normalizedTarget.isEmpty else { return }
         let key = "\(kind.rawValue):\(normalizedTarget)"
 
-        let updated = cache.withLock { state -> LauncherUsageRecord? in
+        mutate(synchronously: persistSynchronously) { state -> LauncherUsageRecord? in
             var item = state.items[key] ?? LauncherUsageRecord(
                 itemKey: key,
                 kind: kind,
@@ -621,9 +616,7 @@ public final class LauncherUsageStore: Sendable {
             state.items[key] = item
             Self.trimInMemoryIfNeeded(&state, at: date)
             return item
-        }
-
-        persist(persistSynchronously: persistSynchronously) { db in
+        } persist: { db, updated in
             if let updated {
                 Self.write(db, """
                     INSERT INTO launcher_item_usage(item_key, item_kind, target_id, title, decayed_score, last_used_at, pinned, pinned_at)
@@ -659,7 +652,7 @@ public final class LauncherUsageStore: Sendable {
         guard !normalizedTarget.isEmpty else { return }
         let key = "\(kind.rawValue):\(normalizedTarget)"
 
-        let remainingPinned = cache.withLock { state -> LauncherUsageRecord? in
+        mutate(synchronously: persistSynchronously) { state -> LauncherUsageRecord? in
             var removedAffinities = 0
             for query in Array(state.queryAffinity.keys) {
                 if state.queryAffinity[query]?.removeValue(forKey: key) != nil {
@@ -680,9 +673,7 @@ public final class LauncherUsageStore: Sendable {
                 state.items.removeValue(forKey: key)
                 return nil
             }
-        }
-
-        persist(persistSynchronously: persistSynchronously) { db in
+        } persist: { db, remainingPinned in
             Self.write(db, "DELETE FROM launcher_query_affinity WHERE item_key = ?", [key])
             if let remainingPinned {
                 Self.write(db, """
@@ -717,14 +708,28 @@ public final class LauncherUsageStore: Sendable {
         }
     }
 
-    private func persist(persistSynchronously: Bool, _ operation: @escaping @Sendable (Database) -> Void) {
-        guard let db else { return }
-        if persistSynchronously {
-            writeQueue.sync { operation(db) }
-            return
+    private func mutate<Value: Sendable>(
+        synchronously: Bool,
+        update: @escaping @Sendable (inout CacheState) -> Value,
+        persist: @escaping @Sendable (Database, Value) -> Void
+    ) {
+        let change: Mutation = { state in
+            let value = update(&state)
+            return { db in persist(db, value) }
         }
-        writeQueue.async {
-            operation(db)
+        if synchronously, db != nil, !cache.withLock({ $0.loaded }) { loadSynchronously() }
+        let needsLoad = cache.withLock { state in
+            // Keep immediate UI feedback, but never persist a provisional absolute score.
+            let write = change(&state)
+            guard let db else { return false }
+            guard state.loaded else {
+                state.pending.append(change)
+                return true
+            }
+            writeQueue.async { write(db) }
+            return false
         }
+        if needsLoad { prewarm() }
+        if synchronously { writeQueue.sync {} }
     }
 }

@@ -333,7 +333,7 @@ extension StressRun {
         }
         var window: NSPanel!
         try await sample("open", count: 1) { _ in
-            model.open(conversation)
+            await model.open(conversation)
             window = panel(view())
             try draw(window)
         }
@@ -341,13 +341,13 @@ extension StressRun {
             throw StressFailure("Missing transcript host")
         }
         try await sample("history", count: full ? 12 : 3) { _ in
-            model.loadOlder()
+            await model.loadOlder()
             host.rootView = view()
             try draw(window)
         }
         guard model.items.count == AgentModel.window else { throw StressFailure("Transcript window not full") }
         try await sample("scroll", count: full ? 60 : 10) { try scroll(window, step: $0) }
-        model.open(nil)
+        await model.open(nil)
         return teardown(window)
     }
 }
@@ -443,12 +443,12 @@ extension StressRun {
         _ = teardown(search)
 
         let agent = AgentModel(app: app)
-        agent.open(conversation)
+        await agent.open(conversation)
         let chat = panel(Transcript(model: agent, bottomInset: 0, bubblePopover: ChatBubblePopoverController(),
                                     composerCompact: ComposerCompactState()))
         try draw(chat)
         try scroll(chat, step: cycle)
-        agent.open(nil)
+        await agent.open(nil)
         _ = teardown(chat)
 
         let notes = NotepadModel(store: app.store)

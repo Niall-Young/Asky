@@ -244,4 +244,39 @@ import Testing
         #expect(registry.search("", includeAllWhenEmpty: false).isEmpty)
         #expect(registry.search("", includeAllWhenEmpty: true).count == 3)
     }
+
+    @Test func sharedClockSkipsStaticURLsAndRespectsDayAndZoneChanges() throws {
+        var context = QuicklinkContext(query: "{date}", date: Date(timeIntervalSince1970: 86_399), timeZone: Self.utc)
+        let links = (0..<40).map { Quicklink(name: "项目 \($0)", template: "https://example.org/\($0)") }
+        let registry = QuicklinkRegistry(quicklinks: links)
+        for hit in registry.search("xiangmu") { _ = try hit.quicklink.resolve(with: context).get() }
+        #expect(registry.search("xiangmu").count == 40)
+        _ = try Quicklink.resolve(template: "https://example.org/{query}", context: context).get()
+        _ = try Quicklink.resolve(template: "~/Docs", context: context).get()
+        #expect(context.clockFormatCount == 0)
+
+        let link = Quicklink(name: "Today", template: "https://example.org/{date}/{time}/{datetime}")
+        for _ in 0..<10 {
+            #expect(try link.resolve(with: context).get().url.path == "/1970-01-01/23:59:59/1970-01-01T23:59:59")
+        }
+        #expect(context.clockFormatCount == 1)
+        let prior = context
+        context.date.addTimeInterval(1)
+        #expect(try link.resolve(with: context).get().url.path == "/1970-01-02/00:00:00/1970-01-02T00:00:00")
+        context.timeZone = try #require(TimeZone(secondsFromGMT: -3600))
+        #expect(try link.resolve(with: context).get().url.path == "/1970-01-01/23:00:00/1970-01-01T23:00:00")
+        #expect(try link.resolve(with: prior).get().url.path == "/1970-01-01/23:59:59/1970-01-01T23:59:59")
+    }
+
+    @Test func cachedNamesAndTagsPreserveMixedLanguageRanking() {
+        let links = [Quicklink(name: "Xiangmu", template: "https://one.org"),
+                     Quicklink(name: "项目 Docs", template: "https://two.org"),
+                     Quicklink(name: "Docs", template: "https://three.org", tag: "项目")]
+        let registry = QuicklinkRegistry(quicklinks: links)
+        for query in ["xiangmu", "xm", "项目", "docs", "xm", "xiangmu"] {
+            let actual = registry.search(query)
+            #expect(actual == QuicklinkRegistry(quicklinks: links).search(query))
+            if query == "xiangmu" { #expect(actual.map(\.quicklink.id) == links.map(\.id)) }
+        }
+    }
 }

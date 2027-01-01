@@ -199,7 +199,7 @@ enum ParallelLanesRegression {
         await host.shutdown()
 
         let cid = try model.store.create(title: "Parallel wait")
-        model.open(cid)
+        await model.open(cid)
         if animated {
             // A tool narration and final answer can straddle a different lane's stored reply.
             let narration = "我先找一下相关的网页资料，然后整理成要点"
@@ -220,7 +220,7 @@ enum ParallelLanesRegression {
             guard let peerID = frame.last?.content.first?.id else { throw Failure(line: #line) }
             try check(model.revealReply(peerID))
             try check(model.finishingStreams.count == 1 && model.finishingStreams["lookup"] != nil)
-            model.open(cid)
+            await model.open(cid)
             try check(model.finishingStreams.isEmpty)
         }
 
@@ -287,7 +287,7 @@ enum ParallelLanesRegression {
         model.setFormAnswers(["title": ["Planning"]], for: formID)
         try await until { snapshots.snapshot(formMessageID: formID)?.draftAnswers?["title"] == ["Planning"] }
         model.formValues.removeAll()
-        model.resumeTimeline()
+        await model.resumeTimeline()
         try check(model.formAnswers(formID)["title"] == ["Planning"])
         model.submitPrompt("slow")
         try await until { await script.blocked.contains("slow") }
@@ -302,7 +302,7 @@ enum ParallelLanesRegression {
             model.submitPrompt("fast #\(index)")
             try await until { model.activeLanes.count == 1 }
         }
-        while model.hasOlder && !model.formIsActive(formID) { model.loadOlder() }
+        while model.hasOlder && !model.formIsActive(formID) { await model.loadOlder() }
         try check(model.hasNewer && model.formIsActive(formID))
         try check(model.submitForm(formID))
         try check(!model.hasNewer && model.items.last?.quotes.first?.sourceMessageID == formID)
@@ -389,7 +389,9 @@ enum ParallelLanesRegression {
         try check(afterSwitchFDs <= baselineFDs + 2)
 
         // Stress 2: 10 Suspended Muse `asky-form` Zero-Residency + #3 & #8 Cold Wake-Up Stress Test.
-        model.resumeTimeline()
+        await model.resumeTimeline()
+        // Cancellation schedules cleanup which may start while the snapshot is being read.
+        try await until { !model.isCleaningHistory }
         final class WeakLaneBox { weak var lane: ActiveTaskLane?; init(_ lane: ActiveTaskLane?) { self.lane = lane } }
         var weakLanes: [WeakLaneBox] = []
         var tenFormIDs: [String] = []

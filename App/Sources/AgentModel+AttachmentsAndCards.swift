@@ -162,20 +162,17 @@ extension AgentModel {
         linkedOCRFallbackTasks.removeAll()
     }
 
-    func hydrateToolDiffs(in loaded: inout [ChatItem]) {
+    func hydrateToolDiffs(in loaded: inout [ChatItem], records: [String: ExecutionRecord]) {
         let diffCapableTools: Set<String> = [
             "notes_append", "snippets_update", "notepad_update", "memory_correct", "memory_save"
         ]
-        var execStore: ExecutionStore?
         for index in loaded.indices {
             guard case .tool(.completed) = loaded[index].kind,
                   loaded[index].resultCard != nil,
                   loaded[index].diffBefore == nil,
                   let tool = loaded[index].toolName,
                   diffCapableTools.contains(tool) else { continue }
-            let store = execStore ?? ExecutionStore(app.store)
-            execStore = store
-            guard let result = store.record(requestID: loaded[index].id)?.result else { continue }
+            guard let result = records[loaded[index].id]?.result else { continue }
             let before = result.readback?["before"]?.stringValue ?? result.output?["before"]?.stringValue
             let after = result.readback?["after"]?.stringValue ?? result.output?["after"]?.stringValue
             if let before, let after, before != after {

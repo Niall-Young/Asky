@@ -34,6 +34,15 @@ public struct ExecutionStore: Sendable {
     let db: Database
     public init(_ store: LocalStore) { db = store.db }
 
+    init(database: Database) { db = database }
+
+    public func records(requestIDs: Set<String>) throws -> [String: ExecutionRecord] {
+        guard !requestIDs.isEmpty else { return [:] }
+        let rows = try db.query("SELECT * FROM executions WHERE request_id IN (SELECT value FROM json_each(?))",
+                                [JSONText.encode(requestIDs)])
+        return Dictionary(uniqueKeysWithValues: rows.map(Self.decode).map { ($0.requestID, $0) })
+    }
+
     public func record(requestID: String) -> ExecutionRecord? {
         (try? db.query("SELECT * FROM executions WHERE request_id = ?", [requestID]))?.first.map(Self.decode)
     }
@@ -499,7 +508,11 @@ public struct ConversationStore: Sendable {
                        [id, conversationID, seq, role, text, now, attachmentJSON, presentation.map(JSONText.encode)])
             try db.run("INSERT INTO messages_fts(rowid, id, conversation_id, text) SELECT rowid, id, conversation_id, text FROM messages WHERE id = ?", [id])
             try db.run("UPDATE conversations SET updated_at = ? WHERE id = ?", [now, conversationID])
-            return StoredMessage(id: id, conversationID: conversationID, seq: seq, role: role, text: text, createdAt: now, attachments: attachments, presentation: presentation)
+            // Match the precision of the persisted Unix timestamp, including when this
+            // message later reappears at a timeline page boundary.
+            return StoredMessage(id: id, conversationID: conversationID, seq: seq, role: role, text: text,
+                                 createdAt: Date(timeIntervalSince1970: now.timeIntervalSince1970),
+                                 attachments: attachments, presentation: presentation)
         }
     }
 
@@ -511,6 +524,22 @@ public struct ConversationStore: Sendable {
     /// Resolve a quoted message across the continuous timeline's storage segments.
     public func message(_ id: String) -> StoredMessage? {
         (try? db.query("SELECT * FROM messages WHERE id = ?", [id]))?.first.map(Self.decode)
+    }
+
+    public func messages(ids: Set<String>) throws -> [String: StoredMessage] {
+        try messages(ids: ids, edge: [], conversationID: nil)
+    }
+
+    func messages(ids: Set<String>, edge: [String], conversationID: String?) throws -> [String: StoredMessage] {
+        guard !ids.isEmpty || !edge.isEmpty else { return [:] }
+        let rows = try db.query("""
+            SELECT * FROM messages WHERE id IN (SELECT value FROM json_each(?))
+            OR id = (
+                SELECT e.value FROM json_each(?) e JOIN messages m ON m.id = e.value
+                WHERE (? IS NULL OR m.conversation_id = ?) ORDER BY e.key LIMIT 1
+            )
+            """, [JSONText.encode(ids), JSONText.encode(edge), conversationID, conversationID])
+        return Dictionary(uniqueKeysWithValues: rows.map(Self.decode).map { ($0.id, $0) })
     }
 
     public enum FormReplyError: Error { case unavailable, alreadySubmitted }
@@ -537,16 +566,48 @@ public struct ConversationStore: Sendable {
     /// Update a recorded step without changing its ordering or duplicating its search entry.
     public func updateMessage(_ id: String, conversationID: String, text: String, presentation: MessagePresentation,
                               attachments: [AttachmentRef]? = nil) throws {
+        try updateMessages([MessageUpdate(id: id, text: text, presentation: presentation, attachments: attachments)],
+                           conversationID: conversationID)
+    }
+
+    public struct MessageUpdate: Sendable {
+        let id: String
+        let text: String?
+        let presentation: MessagePresentation
+        let attachments: [AttachmentRef]?
+
+        /// nil leaves the original stored body (including protocol tags) or attachments intact.
+        public init(id: String, text: String? = nil, presentation: MessagePresentation, attachments: [AttachmentRef]? = nil) {
+            self.id = id
+            self.text = text
+            self.presentation = presentation
+            self.attachments = attachments
+        }
+    }
+
+    public func updateMessages(_ updates: [MessageUpdate], conversationID: String) throws {
+        guard !updates.isEmpty else { return }
+        let encoder = JSONEncoder()
+        let encoded = try updates.map { update in
+            let presentation = String(decoding: try encoder.encode(update.presentation), as: UTF8.self)
+            let attachments = try update.attachments.map { String(decoding: try encoder.encode($0), as: UTF8.self) }
+            return (update, presentation, attachments)
+        }
         try db.transaction {
-            if let attachments {
-                let attachmentJSON = String(decoding: try JSONEncoder().encode(attachments), as: UTF8.self)
-                try db.run("UPDATE messages SET text = ?, attachments_json = ?, presentation_json = ? WHERE id = ? AND conversation_id = ?",
-                           [text, attachmentJSON, JSONText.encode(presentation), id, conversationID])
-            } else {
-                try db.run("UPDATE messages SET text = ?, presentation_json = ? WHERE id = ? AND conversation_id = ?",
-                           [text, JSONText.encode(presentation), id, conversationID])
+            for (update, presentation, attachments) in encoded {
+                try db.run("""
+                    UPDATE messages SET presentation_json = ?, attachments_json = COALESCE(?, attachments_json)
+                    WHERE id = ? AND conversation_id = ?
+                    """, [presentation, attachments, update.id, conversationID])
+                if let text = update.text,
+                   try db.run("UPDATE messages SET text = ? WHERE id = ? AND conversation_id = ? AND text <> ?",
+                              [text, update.id, conversationID, text]) > 0 {
+                    try db.run("""
+                        UPDATE messages_fts SET text = ?
+                        WHERE rowid = (SELECT rowid FROM messages WHERE id = ? AND conversation_id = ?)
+                        """, [text, update.id, conversationID])
+                }
             }
-            try db.run("UPDATE messages_fts SET text = ? WHERE rowid = (SELECT rowid FROM messages WHERE id = ? AND conversation_id = ?)", [text, id, conversationID])
         }
     }
 
@@ -571,10 +632,14 @@ public struct ConversationStore: Sendable {
 
     /// Page of messages ending before `beforeSeq` (newest page when nil), returned in ascending order.
     public func messages(conversationID: String, limit: Int, beforeSeq: Int? = nil, dialogueOnly: Bool = false) -> [StoredMessage] {
+        (try? readMessages(conversationID: conversationID, limit: limit, beforeSeq: beforeSeq, dialogueOnly: dialogueOnly)) ?? []
+    }
+
+    func readMessages(conversationID: String, limit: Int, beforeSeq: Int? = nil, dialogueOnly: Bool = false) throws -> [StoredMessage] {
         let roleFilter = dialogueOnly ? "AND role IN ('user', 'assistant')" : ""
-        let rows = (try? db.query("""
+        let rows = try db.query("""
             SELECT * FROM messages WHERE conversation_id = ? AND seq < ? \(roleFilter) ORDER BY seq DESC LIMIT ?
-            """, [conversationID, beforeSeq ?? Int.max, limit])) ?? []
+            """, [conversationID, beforeSeq ?? Int.max, limit])
         return rows.reversed().map(Self.decode)
     }
 
@@ -636,11 +701,15 @@ public struct ConversationStore: Sendable {
 
     /// Global transcript projection; IDs remain owned by their original storage segment.
     public func timeline(limit: Int = 40, before: StoredMessage? = nil) -> [StoredMessage] {
-        let rows = (try? db.query("""
+        (try? readTimeline(limit: limit, before: before)) ?? []
+    }
+
+    func readTimeline(limit: Int = 40, before: StoredMessage? = nil) throws -> [StoredMessage] {
+        let rows = try db.query("""
             SELECT * FROM messages WHERE created_at < ? OR
               (created_at = ? AND id < ?) ORDER BY created_at DESC, id DESC LIMIT ?
             """, [before?.createdAt ?? .distantFuture, before?.createdAt ?? .distantFuture,
-                   before?.id ?? "", limit])) ?? []
+                   before?.id ?? "", limit])
         return rows.reversed().map(Self.decode)
     }
 
@@ -744,15 +813,23 @@ public struct ConversationStore: Sendable {
 
     /// Adjacent newer page, including presentation-only records, in transcript order.
     public func newerMessages(conversationID: String, afterSeq: Int, limit: Int) -> [StoredMessage] {
-        ((try? db.query("SELECT * FROM messages WHERE conversation_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?",
-                       [conversationID, afterSeq, limit])) ?? []).map(Self.decode)
+        (try? readNewerMessages(conversationID: conversationID, afterSeq: afterSeq, limit: limit)) ?? []
+    }
+
+    func readNewerMessages(conversationID: String, afterSeq: Int, limit: Int) throws -> [StoredMessage] {
+        try db.query("SELECT * FROM messages WHERE conversation_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?",
+                       [conversationID, afterSeq, limit]).map(Self.decode)
     }
 
     public func newerTimeline(after: StoredMessage, limit: Int = 40) -> [StoredMessage] {
-        ((try? db.query("""
+        (try? readNewerTimeline(after: after, limit: limit)) ?? []
+    }
+
+    func readNewerTimeline(after: StoredMessage, limit: Int = 40) throws -> [StoredMessage] {
+        try db.query("""
             SELECT * FROM messages WHERE created_at > ? OR
               (created_at = ? AND id > ?) ORDER BY created_at ASC, id ASC LIMIT ?
-            """, [after.createdAt, after.createdAt, after.id, limit])) ?? []).map(Self.decode)
+            """, [after.createdAt, after.createdAt, after.id, limit]).map(Self.decode)
     }
 
     public func after(conversationID: String, seq: Int, limit: Int) -> [StoredMessage] {

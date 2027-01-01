@@ -816,7 +816,7 @@ enum ComposerModelRegression {
         let message = prefix + "和的内容"
         _ = try store.append(conversationID: cid, role: "user", text: message,
                              presentation: MessagePresentation(capabilityTags: [first, second]))
-        chat.open(cid)
+        await chat.open(cid)
         try await settle()
         precondition(chat.items.first?.text == message)
         precondition(chat.items.first?.copyableText == prefix + "@" + first.title + "和@" + second.title + "的内容")

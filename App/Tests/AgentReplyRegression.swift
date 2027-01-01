@@ -147,7 +147,7 @@ enum AgentReplyRegression {
             _ = try store.append(conversationID: cid, role: "user", text: "第 \(i) 条提问，用于测试输入框自适应单多行、滚动收起与聚焦展开。")
             _ = try store.append(conversationID: cid, role: "assistant", text: "第 \(i) 条回复内容，长度足够撑满多行以便产生可滚动对话区域，验证滚动收起与聚焦展开行为稳定。")
         }
-        model.open(cid)
+        await model.open(cid)
         try await Task.sleep(for: .milliseconds(500))
 
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
@@ -693,7 +693,7 @@ enum AgentReplyRegression {
         _ = try store.append(conversationID: cid, role: "user", text: listMessage)
 
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         let window = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!
@@ -1112,7 +1112,7 @@ enum AgentReplyRegression {
         )
 
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         let window = NSApp.windows.first { $0.title == "Asky AI" }!
@@ -1819,7 +1819,7 @@ enum AgentReplyRegression {
         try store.append(conversationID: cid, role: "user", text: "[粘贴文本 1]", attachments: [], presentation: soloPresentation)
 
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         let window = NSApp.windows.first { $0.title == "Asky AI" }!
@@ -1844,7 +1844,7 @@ enum AgentReplyRegression {
         try store.append(conversationID: cid, role: "user", text: "发短信")
         try store.append(conversationID: cid, role: "assistant", text: sample)
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         let window = NSApplication.shared.windows.first { $0.title == "Asky AI" }!
@@ -2084,7 +2084,7 @@ enum AgentReplyRegression {
         try store.append(conversationID: cid, role: "user", text: "对比一下几个模型的价格")
         try store.append(conversationID: cid, role: "assistant", text: wideTable)
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         NSApplication.shared.activate(ignoringOtherApps: true)
         controller.show()
@@ -2112,7 +2112,7 @@ enum AgentReplyRegression {
         try store.append(conversationID: tallID, role: "user", text: "对比一下几个模型的价格")
         try store.append(conversationID: tallID, role: "assistant", text: fillerTop + wideTable + "\n\n" + fillerBottom)
         let tallModel = AgentModel(app: app)
-        tallModel.open(tallID)
+        await tallModel.open(tallID)
         let tallController = AgentWindowController(model: tallModel, presentation: WindowPresentation())
         NSApplication.shared.activate(ignoringOtherApps: true)
         tallController.show()
@@ -2892,7 +2892,7 @@ enum AgentReplyRegression {
         try store.append(conversationID: cid, role: "user", text: "看看公式")
         try store.append(conversationID: cid, role: "assistant", text: source)
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let item = model.items.last!
         precondition(item.text == source, "History must retain the original model output")
         let form = ChatFormParser.form(in: item.text)!
@@ -2940,7 +2940,7 @@ enum AgentReplyRegression {
         let cid = try store.create(title: "表单预填回归")
         let message = try store.append(conversationID: cid, role: "assistant", text: source)
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let defaults = model.formAnswers(message.id)
         precondition(defaults.count == 9 && defaults["time"] == ["15:00"] && defaults["meeting_at"] == ["2026-11-15 15:00"] && defaults["place"] == ["视频通话"])
         precondition(model.formValues[message.id] == nil, "Defaults must be usable without touching a control")
@@ -2952,7 +2952,7 @@ enum AgentReplyRegression {
         precondition(!form.accepts(model.formAnswers(message.id)) && !model.submitForm(message.id))
         model.setFormAnswers(["title": ["设计评审"], "topics": []], for: message.id)
         precondition(model.formAnswers(message.id)["title"] == ["设计评审"])
-        model.open(cid)
+        await model.open(cid)
         precondition(model.formAnswers(message.id) == defaults, "Reopening an unsubmitted form restores its schema defaults")
 
         let window = NSWindow(contentRect: NSRect(x: 100, y: 60, width: 540, height: 1000),
@@ -2993,14 +2993,14 @@ enum AgentReplyRegression {
         for _ in 0..<100 where model.isRunning { try await Task.sleep(for: .milliseconds(20)) }
         precondition(!model.isRunning && model.state == .failed, "The intentionally missing credential prevents a real model call")
         let reopened = AgentModel(app: app)
-        reopened.open(cid)
+        await reopened.open(cid)
         precondition(reopened.formAnswers(message.id) == defaults && !reopened.formIsActive(message.id))
         reopened.setFormAnswers(["title": ["覆盖"]], for: message.id)
         precondition(reopened.formAnswers(message.id) == defaults, "Submitted defaults must remain immutable")
         // A legacy submitted form with an omitted answer must not acquire a new schema default.
         let legacy = try store.append(conversationID: cid, role: "assistant", text: source,
             presentation: MessagePresentation(submittedFormValues: ["title": ["旧答案"]]))
-        reopened.open(cid)
+        await reopened.open(cid)
         precondition(reopened.formAnswers(legacy.id) == ["title": ["旧答案"]])
         print("Form prefill passed: native light/dark controls, untouched submission, edits/clearing, reopen, immutable snapshots and no automatic action")
     }
@@ -3014,7 +3014,7 @@ enum AgentReplyRegression {
         let model = AgentModel(app: app)
         let cid = try store.create(title: "表单生命周期")
         try store.append(conversationID: cid, role: "user", text: "帮我写公式")
-        model.open(cid)
+        await model.open(cid)
         model.beginResponse(taskID: "form-lifecycle")
         let schema = "```asky-form\n{\"title\":\"公式需求\"}\n{\"id\":\"goal\",\"type\":\"text\",\"label\":\"这个公式要算什么\",\"required\":true}\n```"
         model.handle(.message(taskID: "form-lifecycle", schema), conversationID: cid)
@@ -3025,7 +3025,7 @@ enum AgentReplyRegression {
         await app.maintainConversationHistory()
         precondition(model.formIsActive(messageID), "cleanup must not expire a just-completed form")
         precondition(model.formValues[messageID]?["goal"] == ["求和"], "cleanup must retain unsubmitted answers")
-        model.resumeTimeline()
+        await model.resumeTimeline()
         precondition(model.conversationID == nil && model.formIsActive(messageID), "timeline must resolve the form's original storage segment")
         model.formValues[messageID] = ["goal": ["求平均值"]]
         let unrelated = try store.create(title: "待删除的其他记录")
@@ -3035,12 +3035,12 @@ enum AgentReplyRegression {
         precondition(model.formIsActive(messageID) && model.formValues[messageID]?["goal"] == ["求平均值"], "unrelated deletion must preserve the active form and answers")
         let later = try store.create(title: "后续问题")
         try store.append(conversationID: later, role: "user", text: "改用文字回答")
-        model.resumeTimeline()
+        await model.resumeTimeline()
         precondition(model.formIsActive(messageID), "later messages must not expire an unsubmitted form")
         try store.append(conversationID: later, role: "assistant", text: "后续回答")
-        model.resumeTimeline()
+        await model.resumeTimeline()
         precondition(model.formIsActive(messageID), "later assistant replies must not expire an unsubmitted form")
-        model.open(cid)
+        await model.open(cid)
         precondition(model.formIsActive(messageID), "reopening the source history must keep an unsubmitted form available")
         let deletedForm = await app.deleteConversationHistory(cid)
         precondition(deletedForm)
@@ -3055,7 +3055,7 @@ enum AgentReplyRegression {
         let model = AgentModel(app: app)
         let cid = try store.create(title: "XML 表单回归")
         try store.append(conversationID: cid, role: "user", text: "帮我安排会议")
-        model.open(cid)
+        await model.open(cid)
         let schema = """
         请补充会议信息：
         <asky-form>
@@ -3088,11 +3088,11 @@ enum AgentReplyRegression {
         </asky-form>
         """
         try store.append(conversationID: invalidCID, role: "assistant", text: invalidSchema)
-        model.open(invalidCID)
+        await model.open(invalidCID)
         let invalidID = model.items.last!.id
         precondition(!ChatFormParser.hasForm(in: model.items.last!.text), "an invalid XML form must never bind")
         precondition(!model.submitForm(invalidID), "an invalid XML form must never submit")
-        model.open(cid)
+        await model.open(cid)
         precondition(model.formIsActive(messageID) && ChatFormParser.hasForm(in: model.items.last!.text),
                      "reopening the source history must keep the XML form available")
         // Switching conversations drops the in-memory draft, so re-enter the answers before submitting.
@@ -3118,7 +3118,7 @@ enum AgentReplyRegression {
         precondition(!model.formIsActive(messageID) && !model.submitForm(messageID),
                      "a submitted XML form must never unlock again")
         precondition(model.formAnswers(messageID) == answers)
-        model.open(cid)
+        await model.open(cid)
         precondition(!model.formIsActive(messageID) && model.formAnswers(messageID) == answers)
         print("XML form passed: terminator preserved, binding gate, answers, submit, double-submit rejection and invalid fallback")
     }
@@ -3163,18 +3163,18 @@ enum AgentReplyRegression {
         precondition(model.formValues[form.id]?["goal"] == ["求和"], "重新唤起窗口必须保留未提交草稿")
 
         // 3. A direct timeline reload keeps unsubmitted answers.
-        model.resumeTimeline()
+        await model.resumeTimeline()
         precondition(model.formValues[form.id]?["goal"] == ["求和"], "resumeTimeline 必须保留未提交草稿")
 
         // 4. Drafts whose form no longer exists are still dropped.
         model.formValues["missing-form"] = ["goal": ["过期草稿"]]
-        model.resumeTimeline()
+        await model.resumeTimeline()
         precondition(model.formValues["missing-form"] == nil, "不在页面上的表单草稿必须被清理")
 
         // 5. Deleting a conversation drops its form draft and never resurrects it.
         let doomed = try store.create(title: "待删除表单会话")
         let doomedForm = try store.append(conversationID: doomed, role: "assistant", text: schema)
-        model.resumeTimeline()
+        await model.resumeTimeline()
         model.setFormAnswers(["goal": ["待删除答案"]], for: doomedForm.id)
         precondition(model.formValues[doomedForm.id]?["goal"] == ["待删除答案"])
         let deletedDoomed = await app.deleteConversationHistory(doomed)
@@ -3182,7 +3182,7 @@ enum AgentReplyRegression {
         precondition(model.formValues[doomedForm.id] == nil, "删除会话必须清理其表单草稿")
         precondition(!model.formIsActive(doomedForm.id) && !model.submitForm(doomedForm.id), "已删除表单不得提交")
         controller.show()
-        model.resumeTimeline()
+        await model.resumeTimeline()
         precondition(model.formValues[doomedForm.id] == nil && !model.formIsActive(doomedForm.id),
                      "删除后再次唤起不得恢复已删除表单")
         precondition(model.formValues[form.id]?["goal"] == ["求和"], "删除其他会话必须保留当前未提交草稿")
@@ -3225,17 +3225,17 @@ enum AgentReplyRegression {
         for index in 0..<(AgentModel.firstPage + 12) {
             try store.append(conversationID: older, role: "user", text: "后续消息 \(index)")
         }
-        model.resumeTimeline()
+        await model.resumeTimeline()
         precondition(!model.items.contains { $0.id == olderForm.id }, "较旧表单必须落在已加载页面之外")
         var pages = 0
         while !model.items.contains(where: { $0.id == olderForm.id }), model.hasOlder, pages < 10 {
-            model.loadOlder()
+            await model.loadOlder()
             pages += 1
         }
         precondition(model.items.contains { $0.id == olderForm.id }, "翻回后必须能再次看到较旧表单")
         model.setFormAnswers(["goal": ["较旧答案"]], for: olderForm.id)
         precondition(model.formValues[olderForm.id]?["goal"] == ["较旧答案"])
-        model.resumeTimeline()
+        await model.resumeTimeline()
         precondition(!model.items.contains { $0.id == olderForm.id }, "重载后较旧表单仍在页面之外")
         precondition(model.formValues[olderForm.id]?["goal"] == ["较旧答案"], "页面之外的草稿必须在重载后保留")
         window.close()
@@ -3247,7 +3247,7 @@ enum AgentReplyRegression {
         precondition(model.formValues[olderForm.id]?["goal"] == ["较旧答案"], "showNewConversation 必须保留页面之外的草稿")
         pages = 0
         while !model.items.contains(where: { $0.id == olderForm.id }), model.hasOlder, pages < 10 {
-            model.loadOlder()
+            await model.loadOlder()
             pages += 1
         }
         precondition(model.items.contains { $0.id == olderForm.id }, "翻回后必须能再次看到较旧表单")
@@ -3262,10 +3262,10 @@ enum AgentReplyRegression {
         for _ in 0..<(AgentModel.formDraftLimit + 6) {
             boundedIDs.append(try store.append(conversationID: bounded, role: "assistant", text: schema).id)
         }
-        model.open(bounded)
+        await model.open(bounded)
         for id in boundedIDs { model.setFormAnswers(["goal": ["答案 \(id)"]], for: id) }
         precondition(model.formValues.count == boundedIDs.count)
-        model.resumeTimeline()
+        await model.resumeTimeline()
         precondition(model.formValues.count <= AgentModel.formDraftLimit, "保留的草稿必须受上限约束")
         precondition(Set(model.formValues.keys).isSubset(of: Set(boundedIDs)), "保留的草稿必须仍然有效")
         print("Agent form draft passed: visible re-show, close + re-show, timeline reload, invalidation, deletion, submitted state, off-page drafts and bounded retention")
@@ -3307,7 +3307,7 @@ enum AgentReplyRegression {
         let cid1 = try store.create(title: "单项单选回归")
         try store.append(conversationID: cid1, role: "user", text: "帮我排查一下")
         let radioMsg = try store.append(conversationID: cid1, role: "assistant", text: radioSource)
-        model.open(cid1)
+        await model.open(cid1)
         let window = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 460, height: 340),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.title = "Asky Single-Field Form Regression"
@@ -3346,7 +3346,7 @@ enum AgentReplyRegression {
         """
         let cid2 = try store.create(title: "单项多选回归")
         let multiMsg = try store.append(conversationID: cid2, role: "assistant", text: multiSource)
-        model.open(cid2)
+        await model.open(cid2)
         let multiView = NSHostingView(rootView: ChatReplyView(
             text: multiSource,
             values: Binding(get: { model.formAnswers(multiMsg.id) }, set: { model.setFormAnswers($0, for: multiMsg.id) }),
@@ -3377,7 +3377,7 @@ enum AgentReplyRegression {
         let store = ConversationStore(app.store)
         let cid = try store.create(title: "会议安排")
         try store.append(conversationID: cid, role: "user", text: "帮我安排会议，先让我选择时间和议题。")
-        model.open(cid)
+        await model.open(cid)
         let prefix = "请补充会议信息：\n\n```asky-form\n{\"title\":\"会议安排\"}\n{\"id\":\"title\",\"type\":\"text\",\"label\":\"会议名称\",\"required\":true}\n"
         var rest = """
         {"id":"duration","type":"radio","label":"会议时长","options":["30 分钟","60 分钟"],"required":true}
@@ -3425,7 +3425,7 @@ enum AgentReplyRegression {
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         // show() restores the global timeline; bind the simulated reply to its real segment.
-        model.open(cid)
+        await model.open(cid)
         let window = NSApplication.shared.windows.first { $0.title == "Asky AI" }!
         window.setContentSize(NSSize(width: 760, height: (testingCustom || testingRadio) ? 1020 : 840))
         defer { window.orderOut(nil) }
@@ -4030,7 +4030,7 @@ enum AgentReplyRegression {
         precondition(model.formAnswers(messageID) == submittedValues, "submitted answers must be immutable")
         for _ in 0..<100 where model.isRunning { try await Task.sleep(for: .milliseconds(20)) }
         precondition(!model.isRunning)
-        model.resumeTimeline()
+        await model.resumeTimeline()
         precondition(!model.formIsActive(messageID) && !model.submitForm(messageID))
         precondition(model.formAnswers(messageID) == submittedValues, "timeline restore must retain submitted answers")
         try await Task.sleep(for: .milliseconds(150))
@@ -4042,11 +4042,11 @@ enum AgentReplyRegression {
         let expectedFieldCount = (testingTime && !testingComponents) ? 6 : (testingComponents || testingRadio ? 5 : 4)
         precondition(ChatFormParser.form(in: model.items.first { $0.id == messageID }!.text)?.fields.count == expectedFieldCount)
         let restored = AgentModel(app: app)
-        restored.open(cid)
+        await restored.open(cid)
         precondition(!restored.formIsActive(messageID) && !restored.submitForm(messageID), "source-only history must never unlock a submitted form")
         precondition(restored.formAnswers(messageID) == submittedValues)
         try store.delete(submittedCID)
-        restored.resumeTimeline()
+        await restored.resumeTimeline()
         precondition(!restored.formIsActive(messageID) && restored.formAnswers(messageID) == submittedValues,
                      "deleting the later reply must not unlock or erase the original submitted form")
         let readonly = NSHostingView(rootView: ChatReplyView(text: prefix + rest,
@@ -4090,11 +4090,11 @@ enum AgentReplyRegression {
         print("Native form UI: hidden until completion, native typing, light/dark/narrow captures, history, replay prevention and cleanup passed")
     }
 
-    static func historyRegression(app: AppModel) throws {
+    static func historyRegression(app: AppModel) async throws {
         let store = ConversationStore(app.store)
         let cid = try store.create(title: "工具历史回归")
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let startedAt = Date()
         model.beginResponse(taskID: "history-turn", now: startedAt)
         model.handle(.message(taskID: "history-turn", "先检查日历"), conversationID: cid)
@@ -4107,14 +4107,15 @@ enum AgentReplyRegression {
             }
         }
         model.handle(.error(taskID: "history-turn", "执行已中断"), conversationID: cid)
-        model.handle(.taskState(taskID: "history-turn", .pendingVerification), conversationID: cid)
+        // Terminal events close the ledger to all subsequent message deltas.
         model.handle(.message(taskID: "history-turn", "请检查授权"), conversationID: cid)
+        model.handle(.taskState(taskID: "history-turn", .pendingVerification), conversationID: cid)
         model.finishTask(conversationID: cid, now: startedAt.addingTimeInterval(13))
         let expected = model.items
         let reopened = AgentModel(app: app)
-        reopened.open(cid)
+        await reopened.open(cid)
         precondition(reopened.items.count == AgentModel.firstPage)
-        reopened.loadOlder()
+        await reopened.loadOlder()
         precondition(reopened.items == expected, "Tool state, errors, ordering, response groups and elapsed time must survive paging/reopening")
         precondition(reopened.items.filter { if case .tool = $0.kind { true } else { false } }.count == 45)
         precondition(reopened.items.contains { $0.kind == .tool(.pendingVerification) })
@@ -4122,7 +4123,7 @@ enum AgentReplyRegression {
         precondition(reopened.items.last(where: { $0.kind == .assistant })?.workSeconds == 13)
         precondition(!reopened.isRunning)
         let longID = try store.create(title: "长工具历史")
-        reopened.open(longID)
+        await reopened.open(longID)
         reopened.beginResponse(taskID: "long-turn")
         for index in 0..<125 {
             let request = ActionRequest(requestID: "long-call-\(index)", tool: "calendar_search", arguments: .object([:]),
@@ -4133,7 +4134,7 @@ enum AgentReplyRegression {
         reopened.finishTask(conversationID: longID)
         precondition(store.message("long-call-0", conversationID: longID)?.presentation?.toolStatus == .failed)
         precondition(store.messages(conversationID: longID, limit: 200).count == 125, "Evicted tool results must update their original record")
-        reopened.loadOlder()
+        await reopened.loadOlder()
         precondition(reopened.items.first?.id == "long-call-0", "History must remain pageable after the live window is trimmed")
         print("Historical transcript regression passed: tools, failure/permission state, interrupted tool, notices, errors, grouping, timing and pagination")
     }
@@ -4318,7 +4319,7 @@ enum AgentReplyRegression {
         let model = AgentModel(app: app)
         let store = ConversationStore(app.store)
         let cid = try store.create(title: "连续回复")
-        model.open(cid)
+        await model.open(cid)
         model.beginResponse(taskID: "live")
         let parts = ["第一条消息", "第二条消息", "第三条消息"]
         let reply = parts.joined(separator: AgentMessageSplit.marker)
@@ -4446,7 +4447,7 @@ enum AgentReplyRegression {
         model.handle(.textDelta(taskID: "cancel", "未完成的内容"), conversationID: cid)
         model.handle(.taskState(taskID: "cancel", .cancelled), conversationID: cid)
         model.finishTask(conversationID: cid)
-        model.open(cid)
+        await model.open(cid)
         try await Task.sleep(for: .milliseconds(80))
         precondition(model.replyStream.visible.isEmpty
             && model.items.filter { $0.kind == .assistant }.map(\.text) == parts + [question, fastFinal])
@@ -4458,7 +4459,7 @@ enum AgentReplyRegression {
         let store = ConversationStore(app.store)
         let cid = try store.create(title: "打开 Claude Code")
         try store.append(conversationID: cid, role: "user", text: "帮我在 Orca 的 Asky 项目中打开 Claude Code")
-        model.open(cid)
+        await model.open(cid)
         model.beginResponse(taskID: "complete-reply", now: Date().addingTimeInterval(-8))
         model.handle(.taskState(taskID: "complete-reply", .running), conversationID: cid)
         let controller = capture ? AgentWindowController(model: model, presentation: WindowPresentation()) : nil
@@ -4548,7 +4549,7 @@ enum AgentReplyRegression {
         for _ in 0..<450 where !model.replyStream.visible.isEmpty || !model.replyStream.hiddenItemIDs.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         precondition(!group().showsThinkingIndicator && group().content.map(\.text) == narration + [final])
         try await snapshot("completed")
-        model.open(cid)
+        await model.open(cid)
         precondition(model.items.filter { $0.kind == .assistant }.count == 1, "Only the final answer is an assistant reply")
         precondition(model.items.filter { $0.kind == .toolNarration }.map(\.text) == ["先查看项目。", "已找到项目，继续查看工作区。"],
                      "Tool narration must survive reopening without becoming final-answer text")
@@ -4613,7 +4614,7 @@ enum AgentReplyRegression {
         app.settings.agentPromptStyle = .friendly
         let cid1 = try store.create(title: "Long wait transient rotation")
         _ = try store.append(conversationID: cid1, role: "user", text: "帮我做一份超长深度分析")
-        model.open(cid1)
+        await model.open(cid1)
         model.beginResponse(taskID: "lw-think")
         model.handle(.taskState(taskID: "lw-think", .running), conversationID: cid1)
         precondition(model.longWaitStatus == nil, "Status must stay hidden before initial delay")
@@ -4658,7 +4659,7 @@ enum AgentReplyRegression {
         precondition(model.longWaitStatus == nil, "Completed turn must leave no transient status")
         precondition(model.items.filter { $0.kind == .toolNarration }.isEmpty,
                      "Transient status must never remain in transcript after completion")
-        model.open(cid1)
+        await model.open(cid1)
         precondition(model.items.filter { $0.kind == .toolNarration }.isEmpty && model.items.filter { $0.kind == .assistant }.map(\.text) == ["这是最终分析结果"],
                      "Reopened history must contain only the real reply")
 
@@ -4669,7 +4670,7 @@ enum AgentReplyRegression {
         model.longWaitToolStallThreshold = 90
         let cid2 = try store.create(title: "Long wait phase transitions")
         _ = try store.append(conversationID: cid2, role: "user", text: "查一下最新财报")
-        model.open(cid2)
+        await model.open(cid2)
         model.beginResponse(taskID: "lw-web")
         model.handle(.taskState(taskID: "lw-web", .running), conversationID: cid2)
         model.handle(.toolCall(taskID: "lw-web", ActionRequest(
@@ -4698,7 +4699,7 @@ enum AgentReplyRegression {
         // 5. Quick reply finishing before delay never surfaces transient status.
         let cid3 = try store.create(title: "Long wait quick reply")
         _ = try store.append(conversationID: cid3, role: "user", text: "你好")
-        model.open(cid3)
+        await model.open(cid3)
         model.beginResponse(taskID: "lw-quick")
         model.handle(.message(taskID: "lw-quick", "你好呀"), conversationID: cid3)
         model.handle(.taskState(taskID: "lw-quick", .completed), conversationID: cid3)
@@ -4709,7 +4710,7 @@ enum AgentReplyRegression {
         // 6. Waiting on user confirmation clears & pauses transient status; resuming re-arms it.
         let cid4 = try store.create(title: "Long wait confirmation pause")
         _ = try store.append(conversationID: cid4, role: "user", text: "帮我删掉旧日程")
-        model.open(cid4)
+        await model.open(cid4)
         model.beginResponse(taskID: "lw-confirm")
         model.handle(.confirmationRequired(taskID: "lw-confirm", ConfirmationRequest(
             requestID: "lw-confirm-req", tool: "calendar_delete_event", target: "旧日程",
@@ -4782,7 +4783,75 @@ enum AgentReplyRegression {
         print("Long-wait narration regression passed: heartbeat liveness, honest stall warning & recovery, phase refresh, confirmation pause, single-candidate rotation, character transition, and clean dismissal")
     }
 
-    static func pagingRegression(app: AppModel) throws {
+    static func historySnapshotRegression(app: AppModel) async throws {
+        let store = ConversationStore(app.store)
+        let model = AgentModel(app: app)
+        let first = try store.create(title: "First")
+        let form = try store.append(conversationID: first, role: "assistant", text: "asky-form")
+        let other = try store.create(title: "Other")
+        let destination = try store.append(conversationID: other, role: "user", text: "stay here")
+        for n in 0..<60 {
+            try store.append(conversationID: first, role: "user", text: "history \(n)")
+        }
+        for n in 0..<4 {
+            let id = "snapshot-diff-\(n)"
+            let card = ToolResultCard(id: id, kind: .note, source: .notes, categoryTitle: "Note", headline: id)
+            try store.append(conversationID: first, role: "tool", text: id, id: id,
+                             presentation: .init(toolName: "notes_append", toolStatus: .completed, resultCard: card))
+            try ExecutionStore(app.store).upsert(.init(requestID: id, tool: "notes_append", argumentsDigest: id,
+                origin: first, taskID: "turn", status: .completed,
+                result: .init(requestID: id, status: .completed, output: .object(["before": .string("old"), "after": .string(id)])),
+                createdAt: Date(), updatedAt: Date()))
+        }
+        await model.refreshWindowHistory(resume: true)?.value
+        precondition(model.items.suffix(4).allSatisfy { $0.diffBefore == "old" && $0.diffAfter == $0.id })
+        await model.open(first)
+        model.formValues[form.id] = ["field": ["keep"]]
+        let original = model.items
+        try app.store.db.execute("ALTER TABLE messages RENAME TO unavailable_messages")
+        do {
+            defer { try? app.store.db.execute("ALTER TABLE unavailable_messages RENAME TO messages") }
+            await model.loadOlder()
+            await model.resumeTimeline()
+            precondition(model.items == original && model.hasOlder && model.conversationID == first)
+            precondition(model.formValues[form.id] == ["field": ["keep"]])
+        }
+        model.beforeHistoryMerge = {
+            model.beforeHistoryMerge = nil
+            await model.open(other)
+        }
+        await model.loadOlder()
+        precondition(model.conversationID == other && model.items.map(\.id) == [destination.id])
+        await model.open(first)
+        model.beforeHistoryMerge = {
+            model.beforeHistoryMerge = nil
+            await model.open(other)
+            await model.open(first)
+        }
+        await model.loadOlder()
+        precondition(model.conversationID == first && model.items == original)
+        precondition(model.formValues[form.id] == ["field": ["keep"]])
+        model.beforeHistoryMerge = {
+            model.beforeHistoryMerge = nil
+            model.formValues[form.id] = ["field": ["edited during read"]]
+        }
+        await model.loadOlder()
+        precondition(model.items.first?.id == form.id && model.formValues[form.id] == ["field": ["edited during read"]])
+        let turn = "cancel-storage"
+        model.beginResponse(taskID: turn)
+        let toolID = "cancel-tool"
+        // Use a persisted pending label with an ellipsis independent of the current locale.
+        model.appendTrimmed(ChatItem(id: toolID, kind: .tool(nil), text: "notes_append…", toolName: "notes_append"))
+        precondition(store.message(toolID)?.text == "notes_append…")
+        model.finishTask(conversationID: first)
+        let saved = store.message(toolID)!
+        precondition(saved.text == "notes_append")
+        precondition(saved.presentation?.toolStatus == .cancelled)
+        precondition(store.search("notes_append").contains { $0.id == toolID })
+        print("Snapshot passed: failed reads preserve drafts, stale pages discarded, cancelled tool saved")
+    }
+
+    static func pagingRegression(app: AppModel) async throws {
         let store = ConversationStore(app.store)
         let cid = try store.create(title: "Bidirectional pages")
         for index in 0..<205 {
@@ -4790,44 +4859,44 @@ enum AgentReplyRegression {
         }
         for timeline in [false, true] {
             let model = AgentModel(app: app)
-            if timeline { model.resumeTimeline() } else { model.open(cid) }
+            if timeline { await model.resumeTimeline() } else { await model.open(cid) }
             let expected = timeline ? store.timeline(limit: 1000) : store.messages(conversationID: cid, limit: 1000)
             let latest = model.items.map(\.id)
             while model.hasOlder {
-                model.loadOlder()
+                await model.loadOlder()
                 precondition(model.items.count <= AgentModel.window)
             }
             precondition(model.items.first?.id == expected.first?.id)
             precondition(model.hasNewer, "Evicting newer messages must leave a path back to them")
             var visited = Set(model.items.map(\.id))
             while model.hasNewer {
-                model.loadNewer()
+                await model.loadNewer()
                 visited.formUnion(model.items.map(\.id))
                 precondition(model.items.count <= AgentModel.window)
                 precondition(Set(model.items.map(\.id)).count == model.items.count)
             }
             precondition(visited == Set(expected.map(\.id)), "Paging back down must recover every record without gaps")
             precondition(Array(model.items.suffix(latest.count)).map(\.id) == latest)
-            model.loadOlder()
+            await model.loadOlder()
             precondition(model.hasNewer)
-            model.loadLatestMessages()
+            await model.loadLatestMessages()
             precondition(model.items.map(\.id) == latest && !model.hasNewer)
             model.beginResponse(taskID: "paging-active", request: AgentRequest(sessionID: cid, taskID: "paging-active", text: ""))
             let activeIDs = model.items.map(\.id)
-            model.loadOlder()
+            await model.loadOlder()
             precondition(model.items.suffix(activeIDs.count).map(\.id) == activeIDs && model.items.count > activeIDs.count, "History must remain accessible while a reply runs")
             model.finishTask(conversationID: cid)
         }
         // Live trimming must advance the older-page cursor to the actual window edge.
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         model.beginResponse(taskID: "trim-cursor")
         for index in 0..<130 {
             model.handle(.error(taskID: "trim-cursor", "Error \(index)"), conversationID: cid)
         }
         model.finishTask(conversationID: cid)
         let edge = model.items.first!.id
-        model.loadOlder()
+        await model.loadOlder()
         precondition(model.items.contains { $0.id == edge })
         precondition(Set(model.items.map(\.id)).count == model.items.count)
         print("Paging passed: both directions, latest jump, 120-record bound, active response and live-trim cursor")
@@ -4924,7 +4993,7 @@ enum AgentReplyRegression {
         precondition(model.items.map(\.id) == originalIDs)
         model.finishTask(conversationID: cid)
         // Conversation-scoped navigation also loads older messages without switching segments.
-        model.open(cid)
+        await model.open(cid)
         let oldReply = store.messages(conversationID: cid, limit: 1000).first { $0.role == "assistant" }!
         precondition(model.revealReply(oldReply.id))
         precondition(model.conversationID == cid && model.items.contains { $0.id == oldReply.id })
@@ -4957,7 +5026,7 @@ enum AgentReplyRegression {
         let fixedModel = AgentModel(app: app)
         let fixedController = AgentWindowController(model: fixedModel, presentation: WindowPresentation())
         fixedController.show()
-        fixedModel.open(fixedCID)
+        await fixedModel.open(fixedCID)
         let fixedWindow = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!
         func findScroll(_ view: NSView) -> NSScrollView? {
             if let scroll = view as? NSScrollView, scroll.contentSize.height > 200 { return scroll }
@@ -4999,7 +5068,7 @@ enum AgentReplyRegression {
         let model = AgentModel(app: app)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
-        model.open(cid)
+        await model.open(cid)
         let window = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!
         defer { window.orderOut(nil) }
         try await Task.sleep(for: .milliseconds(1000))
@@ -5107,7 +5176,7 @@ enum AgentReplyRegression {
         let model = AgentModel(app: app)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
-        model.open(cid)
+        await model.open(cid)
         let window = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!
         defer { window.orderOut(nil) }
 
@@ -5210,7 +5279,7 @@ enum AgentReplyRegression {
         let model = AgentModel(app: app)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
-        model.open(cid)
+        await model.open(cid)
         let window = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!
         defer { window.orderOut(nil) }
 
@@ -5330,7 +5399,7 @@ enum AgentReplyRegression {
         let model = AgentModel(app: app)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
-        model.open(cid)
+        await model.open(cid)
         var activeWindow = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!
         try await Task.sleep(for: .milliseconds(900))
 
@@ -5396,7 +5465,7 @@ enum AgentReplyRegression {
         precondition(ChatLinkCard.cachedBitmapCount == 0, "releaseIfIdle() must purge decoded link card bitmaps")
 
         controller.show()
-        model.open(cid)
+        await model.open(cid)
         activeWindow = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!
         defer {
             activeWindow.orderOut(nil)
@@ -5445,7 +5514,7 @@ enum AgentReplyRegression {
             try store.append(conversationID: concurrentCID, role: "assistant", text: reply)
         }
 
-        model.open(concurrentCID)
+        await model.open(concurrentCID)
         // Let native Markdown finish initial layout while the 4 above-viewport link cards are still in-flight at 0pt height.
         try await Task.sleep(for: .milliseconds(550))
         let midTargetY: CGFloat = 920
@@ -5521,9 +5590,9 @@ enum AgentReplyRegression {
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil) }
         try await Task.sleep(for: .milliseconds(800))
-        model.loadOlder()
+        await model.loadOlder()
         try await Task.sleep(for: .milliseconds(500))
-        model.loadOlder()
+        await model.loadOlder()
         try await Task.sleep(for: .milliseconds(1200))
 
         func allViews(_ root: NSView) -> [NSView] {
@@ -5681,7 +5750,7 @@ enum AgentReplyRegression {
             try store.append(conversationID: cid, role: index.isMultiple(of: 2) ? "user" : "assistant",
                 text: "历史消息 \(index)：" + String(repeating: "用于填充滚动高度的测试文案。", count: 6))
         }
-        model.open(cid)
+        await model.open(cid)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         let window = NSApplication.shared.windows.first { $0.title == "Asky AI" }!
@@ -5752,7 +5821,7 @@ enum AgentReplyRegression {
             try store.append(conversationID: cid, role: index.isMultiple(of: 2) ? "user" : "assistant",
                 text: "填充历史 \(index)：" + String(repeating: "用于达到120条窗口上限的长消息内容。", count: index.isMultiple(of: 2) ? 3 : 12))
         }
-        model.open(cid)
+        await model.open(cid)
         try await Task.sleep(for: .milliseconds(1000))
         try await measureSend("B1-120window", text: "窗口上限测试 B1")
         try await measureSend("B2-120window", text: "窗口上限测试 B2")
@@ -5776,7 +5845,7 @@ enum AgentReplyRegression {
         let cid = try store.create(title: "Bottom push")
         try store.append(conversationID: cid, role: "user", text: "你好")
         try store.append(conversationID: cid, role: "assistant", text: "晚上好，今天有什么要做的？")
-        model.open(cid)
+        await model.open(cid)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         let window = NSApplication.shared.windows.first { $0.title == "Asky AI" }!
@@ -5803,7 +5872,7 @@ enum AgentReplyRegression {
         precondition(scroll.documentView!.bounds.height >= scroll.contentSize.height - 1,
                      "The initial short conversation must occupy a top-aligned viewport")
         try store.append(conversationID: cid, role: "user", text: "晚上好")
-        model.open(cid)
+        await model.open(cid)
         model.beginResponse(taskID: "bottom-push")
         try await Task.sleep(for: .milliseconds(800))
         try capture("after")
@@ -5824,10 +5893,10 @@ enum AgentReplyRegression {
             try store.append(conversationID: cid, role: index.isMultiple(of: 2) ? "assistant" : "user",
                 text: String(repeating: "历史内容应该向上推。", count: 8))
         }
-        model.open(cid)
+        await model.open(cid)
         try await Task.sleep(for: .milliseconds(800))
         try store.append(conversationID: cid, role: "user", text: "新的消息")
-        model.open(cid)
+        await model.open(cid)
         model.beginResponse(taskID: "bottom-push-overflow")
         try await Task.sleep(for: .milliseconds(1400))
         gap = scroll.documentView!.bounds.maxY - scroll.documentVisibleRect.maxY
@@ -5837,7 +5906,7 @@ enum AgentReplyRegression {
         model.handle(.taskState(taskID: "bottom-push-overflow", .cancelled), conversationID: cid)
         model.finishTask(conversationID: cid)
         try store.append(conversationID: cid, role: "user", text: String(repeating: "这是很长的用户问题，回答出现后可以把它往上推。\n", count: 25))
-        model.open(cid)
+        await model.open(cid)
         model.beginResponse(taskID: "fast-reply")
         try await Task.sleep(for: .milliseconds(40))
         let answer = String(repeating: "回答应该从开头往下读，首次尽量填满可视区域，剩余内容向下阅读，完成时不能跳到结尾。", count: 80)
@@ -5871,7 +5940,7 @@ enum AgentReplyRegression {
         }
         window.appearance = NSAppearance(named: .aqua)
         try store.append(conversationID: cid, role: "user", text: "收到")
-        model.open(cid)
+        await model.open(cid)
         model.beginResponse(taskID: "short-reply")
         try await Task.sleep(for: .milliseconds(40))
         model.handle(.message(taskID: "short-reply", (1...7).map { "第 \($0) 行：这一屏能放下的回答应该完整展示。" }.joined(separator: "\n")), conversationID: cid)
@@ -5933,7 +6002,7 @@ enum AgentReplyRegression {
             }
         }
         try store.append(conversationID: cid, role: "user", text: "请给我一篇长回答")
-        model.open(cid)
+        await model.open(cid)
         model.beginResponse(taskID: "reading-scroll")
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
@@ -6043,7 +6112,7 @@ enum AgentReplyRegression {
         let cid = try store.create(title: "文字选区")
         let source = try store.append(conversationID: cid, role: "assistant", text: #"可以从最简单的例子开始理解：平方根和立方根是平方、立方的逆运算。平方根：`\sqrt{x}` → $\sqrt{x}$，立方根：$\sqrt[3]{x}$。先找到一个数，计算它的平方或立方，再对照原来的数，就容易理解这两个运算之间的关系。"#)
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         let window = NSApplication.shared.windows.first { $0.title == "Asky AI" }!
@@ -6186,7 +6255,7 @@ enum AgentReplyRegression {
         precondition(saved.presentation?.quotes == [quote])
         precondition(saved.text == "这里的立方根是什么意思？")
         for _ in 0..<100 where model.isRunning { try await Task.sleep(for: .milliseconds(20)) }
-        model.open(submittedCID)
+        await model.open(submittedCID)
         precondition(model.items.first { $0.id == saved.id }?.quotes == [quote])
         try await Task.sleep(for: .milliseconds(300))
         try capture("sent", window: window)
@@ -6625,7 +6694,7 @@ enum AgentReplyRegression {
         try store.append(conversationID: cid, role: "assistant",
             text: String(repeating: "这段正文需要滚动到顶部拖动区域下方，鼠标移动时仍应保持箭头。\n\n", count: 30))
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         let window = NSApp.windows.first { $0.title == "Asky AI" }!
@@ -6683,7 +6752,7 @@ enum AgentReplyRegression {
         try store.append(conversationID: cid, role: "assistant",
             text: String(repeating: "顶部拖动区域下方的对话正文，用于验证点击顶部区域时命中拖动视图而不是滚动内容。\n\n", count: 20))
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         let window = NSApp.windows.first { $0.title == "Asky AI" }!
@@ -6727,7 +6796,7 @@ enum AgentReplyRegression {
         let shortCID = try shortStore.create(title: "Short drag")
         try shortStore.append(conversationID: shortCID, role: "user", text: "短消息")
         let shortModel = AgentModel(app: shortApp)
-        shortModel.open(shortCID)
+        await shortModel.open(shortCID)
         let shortController = AgentWindowController(model: shortModel, presentation: WindowPresentation())
         shortController.show()
         let shortWindow = NSApp.windows.last { $0.title == "Asky AI" && $0 !== window }!
@@ -7007,7 +7076,7 @@ enum AgentReplyRegression {
         let store = ConversationStore(app.store)
         let cid = try store.create(title: "private prompt")
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         var notified: [String] = []
         model.onReplyCompleted = { notified.append($0) }
         func finish(_ state: AgentTaskState, text: String = "private reply") {
@@ -7051,7 +7120,7 @@ enum AgentReplyRegression {
         for _ in 0...AgentModel.firstPage {
             _ = try store.append(conversationID: other, role: "assistant", text: "newer")
         }
-        model.open(other)
+        await model.open(other)
         model.draft = "unsent"
         model.beginResponse(taskID: "active")
         model.revealNotifiedReply(replyID)
@@ -7124,7 +7193,7 @@ enum AgentReplyRegression {
         precondition(store.messages(conversationID: cid, limit: 10).map(\.role) == ["user", "notice"])
 
         for _ in 0..<100 where model.isCleaningHistory { try await Task.sleep(for: .milliseconds(10)) }
-        model.open(cid)
+        await model.open(cid)
         let start = Date()
         model.beginResponse(taskID: "failed", now: start)
         model.handle(.error(taskID: "failed", "error"), conversationID: cid)
@@ -7268,6 +7337,19 @@ enum AgentReplyRegression {
                 precondition(Keychain.systemOperationCount == 0)
             }
         }
+        if offscreen && CommandLine.arguments.contains("--paging") {
+            application.setActivationPolicy(.prohibited)
+            let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let app = try AppModel(root: root)
+            precondition(app.keychain.isIsolated)
+            try await historySnapshotRegression(app: app)
+            try await pagingRegression(app: app)
+            try await historyRegression(app: app)
+            try await formLifecycleRegression(app: app)
+            print("PASS history isActive=\(application.isActive) Keychain=\(Keychain.systemOperationCount)")
+            return
+        }
         if offscreen && CommandLine.arguments.contains("--text-selection") {
             application.setActivationPolicy(.prohibited)
             let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -7339,7 +7421,7 @@ enum AgentReplyRegression {
                 launcher: { throw AgentHostError.notConfigured }, configProvider: { nil },
                 toolsProvider: { [] }, toolHandler: { _ in preconditionFailure("Unexpected tool") }))
             try await xmlFormRegression(app: app)
-            try pagingRegression(app: app)
+            try await pagingRegression(app: app)
             precondition(Keychain.systemOperationCount == 0, "Offscreen regression accessed system credentials")
             print("PASS offscreen agent replies, system credential operations = 0")
             precondition(!application.isActive && !application.windows.contains(where: \.isVisible))
@@ -7598,7 +7680,7 @@ enum AgentReplyRegression {
             return
         }
         if CommandLine.arguments.contains("--paging") {
-            try pagingRegression(app: app)
+            try await pagingRegression(app: app)
             return
         }
         if CommandLine.arguments.contains("--scroll-stability") {
@@ -7646,7 +7728,7 @@ enum AgentReplyRegression {
         }
         try await toolRepliesRegression(app: app, capture: CommandLine.arguments.contains("--reply-activity-preview"))
         if CommandLine.arguments.contains("--reply-activity-preview") { return }
-        try historyRegression(app: app)
+        try await historyRegression(app: app)
         if CommandLine.arguments.contains("--forms-preview") {
             try await formPreview(app: app, model: model)
             return
@@ -7660,7 +7742,7 @@ enum AgentReplyRegression {
                     role: index.isMultiple(of: 2) ? "user" : "assistant",
                     text: "Message \(index): transcript scrolling compatibility")
             }
-            model.open(id)
+            await model.open(id)
             let controller = AgentWindowController(model: model, presentation: WindowPresentation())
             controller.show()
             let window = application.windows.first { $0.title == "Asky AI" }!
@@ -7747,7 +7829,7 @@ enum AgentReplyRegression {
             let store = ConversationStore(app.store)
             let cid = try store.create(title: "上下文压缩")
             try store.append(conversationID: cid, role: "user", text: "继续刚才的对话")
-            model.open(cid)
+            await model.open(cid)
             model.beginResponse(taskID: "compaction")
             model.handle(.taskState(taskID: "compaction", .compacting), conversationID: cid)
             precondition(model.state == .compacting && model.isRunning)
@@ -7778,7 +7860,7 @@ enum AgentReplyRegression {
         }
         let store = ConversationStore(app.store)
         let cid = try store.create(title: "回复回归")
-        model.open(cid)
+        await model.open(cid)
         model.beginResponse(taskID: "clarification", now: Date().addingTimeInterval(-13))
         model.handle(.textDelta(taskID: "clarification", "之前的流式说明"), conversationID: cid)
         model.handle(.clarification(taskID: "clarification", question: "「年后啊」这句我没接上上下文，能补充一下你的意思吗？"), conversationID: cid)
@@ -7790,7 +7872,7 @@ enum AgentReplyRegression {
         precondition(model.items.count == 1, "clarification must have only one reply/copy button")
         precondition(model.items[0].workSeconds == 13, "finished reply retains elapsed time")
         precondition(store.messages(conversationID: cid, limit: 40).count == 1)
-        model.open(cid)
+        await model.open(cid)
         precondition(model.items.count == 1, "clarification must survive reopening")
         model.beginResponse(taskID: "normal")
         model.handle(.textDelta(taskID: "normal", "增量"), conversationID: cid)
@@ -7827,10 +7909,10 @@ enum AgentReplyRegression {
             refs.insert(image.reference, at: 0)
         }
         try store.append(conversationID: attachmentID, role: "user", text: "请分析这些附件", attachments: refs)
-        model.open(attachmentID)
+        await model.open(attachmentID)
         precondition(model.items.first?.attachments == refs, "history must restore message attachments")
-        model.open(nil)
-        model.open(attachmentID)
+        await model.open(nil)
+        await model.open(attachmentID)
         precondition(model.items.first?.attachments == refs, "reopening retains the selected attachment order")
         print("Message attachment regression passed: history restoration and attachment order")
         model.draft = "旧草稿"
@@ -7846,7 +7928,7 @@ enum AgentReplyRegression {
         let continuous = AgentModel(app: app)
         let timelineID = try store.create(title: "持续对话回归")
         let timelineMessage = try store.append(conversationID: timelineID, role: "user", text: "持续历史搜索标记")
-        continuous.resumeTimeline()
+        await continuous.resumeTimeline()
         precondition(continuous.conversationID == nil)
         precondition(continuous.items.contains { $0.id == timelineMessage.id })
         precondition(store.search("持续历史搜索标记").contains { $0.id == timelineMessage.id })
@@ -7857,7 +7939,7 @@ enum AgentReplyRegression {
 
         if CommandLine.arguments.contains("--tool-preview") {
             let toolID = try store.create(title: "工具调用样式")
-            model.open(toolID)
+            await model.open(toolID)
             model.beginResponse(taskID: "tools", now: Date().addingTimeInterval(-13))
             for (id, tool, status, error) in [
                 ("calendar", "calendar_search_events", ExecutionStatus.completed, Optional<String>.none),
@@ -7898,7 +7980,7 @@ enum AgentReplyRegression {
             runPreview(controller, application: application)
         }
         if CommandLine.arguments.contains("--attachment-preview") {
-            model.open(attachmentID)
+            await model.open(attachmentID)
             let controller = AgentWindowController(model: model, presentation: WindowPresentation())
             controller.show()
             runPreview(controller, application: application)
@@ -7909,14 +7991,14 @@ enum AgentReplyRegression {
                 try store.append(conversationID: scrollID, role: index.isMultiple(of: 2) ? "assistant" : "user",
                                  text: "第 \(index) 条消息：用于检查向上滚动后的回到底部按钮。")
             }
-            model.open(scrollID)
+            await model.open(scrollID)
             let controller = AgentWindowController(model: model, presentation: WindowPresentation())
             controller.show()
             runPreview(controller, application: application)
         }
         if CommandLine.arguments.contains("--preview") {
             let previewID = try store.create(title: "澄清回复回归")
-            model.open(previewID)
+            await model.open(previewID)
             model.beginResponse(taskID: "preview", now: Date().addingTimeInterval(-13))
             model.handle(.textDelta(taskID: "preview", "不应成为第二条回复的文字"), conversationID: previewID)
             model.handle(.clarification(taskID: "preview", question: "「年后啊」这句我没接上上下文，能补充一下你的意思吗？"), conversationID: previewID)
@@ -8749,7 +8831,7 @@ enum AgentReplyRegression {
             presentation: MessagePresentation(responseID: "chain-r2", toolName: "messages_prepare_draft", toolStatus: .completed, resultCard: sampleCard1))
 
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         let window = NSApplication.shared.windows.last { $0.title == "Asky AI" && $0.isVisible }!
@@ -8894,7 +8976,7 @@ enum AgentReplyRegression {
             presentation: MessagePresentation(responseID: "trc-r3", toolName: "reminders_create", toolStatus: .completed, resultCard: legacyReminder))
 
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let loadedCards = model.items.compactMap(\.resultCard)
         precondition(loadedCards.count == 3, "Expected 3 loaded cards")
         precondition(loadedCards[0].headline == "11月28日 周六" && loadedCards[0].rows.first?.subtitle == nil,
@@ -8906,7 +8988,7 @@ enum AgentReplyRegression {
         // Verify silent (aiSuggested) memory updates never emit a card, while explicit user requests do.
         let memCid = try store.create(title: "Memory Intent Gate")
         let memModel = AgentModel(app: app)
-        memModel.open(memCid)
+        await memModel.open(memCid)
         memModel.beginResponse(taskID: "mem-t1")
         memModel.handle(.toolCall(taskID: "mem-t1", ActionRequest(
             requestID: "mem-silent",
@@ -9253,7 +9335,7 @@ enum AgentReplyRegression {
         let store = ConversationStore(app.store)
         let cid = try store.create(title: "气泡切换动画")
         try store.append(conversationID: cid, role: "user", text: "你好")
-        model.open(cid)
+        await model.open(cid)
         model.beginResponse(taskID: "reply-transition-1", now: Date())
         model.handle(.taskState(taskID: "reply-transition-1", .running), conversationID: cid)
 
@@ -9368,7 +9450,7 @@ enum AgentReplyRegression {
         window.appearance = NSAppearance(named: .darkAqua)
         let darkCid = try store.create(title: "暗色与多种回复形态")
         try store.append(conversationID: darkCid, role: "user", text: "帮我建一个备忘录和文件")
-        model.open(darkCid)
+        await model.open(darkCid)
         model.beginResponse(taskID: "reply-transition-dark", now: Date())
         model.handle(.taskState(taskID: "reply-transition-dark", .running), conversationID: darkCid)
         try await Task.sleep(for: .milliseconds(250))
@@ -9461,7 +9543,7 @@ enum AgentReplyRegression {
             try store.append(conversationID: longCid, role: "assistant", text: "历史回复 \(idx)：这是一段包含多行文字的历史内容，确保对话区域已经超出视口并处于可滚动状态。")
         }
         try store.append(conversationID: longCid, role: "user", text: "请给我一篇很长的回复")
-        model.open(longCid)
+        await model.open(longCid)
         model.beginResponse(taskID: "reply-transition-long", now: Date())
         model.handle(.taskState(taskID: "reply-transition-long", .running), conversationID: longCid)
         try await Task.sleep(for: .milliseconds(350))
@@ -9500,7 +9582,7 @@ enum AgentReplyRegression {
         // Settling back at the bottom while waiting for a reply (e.g., nudging at bottom or returning after
         // checking an earlier bubble) must resume following so the completed reply is revealed instead of hidden.
         try store.append(conversationID: longCid, role: "user", text: "503 是什么系统故障")
-        model.open(longCid)
+        await model.open(longCid)
         model.beginResponse(taskID: "reply-transition-bottom-resume", now: Date())
         model.handle(.taskState(taskID: "reply-transition-bottom-resume", .running), conversationID: longCid)
         try await Task.sleep(for: .milliseconds(350))
@@ -9524,7 +9606,7 @@ enum AgentReplyRegression {
 
         // Staying scrolled away from the bottom while waiting must still preserve reading position when the reply finishes.
         try store.append(conversationID: longCid, role: "user", text: "保持上翻阅读不抢滚动")
-        model.open(longCid)
+        await model.open(longCid)
         model.beginResponse(taskID: "reply-transition-stay-up", now: Date())
         model.handle(.taskState(taskID: "reply-transition-stay-up", .running), conversationID: longCid)
         try await Task.sleep(for: .milliseconds(350))
@@ -9559,7 +9641,7 @@ enum AgentReplyRegression {
 
         // 6. Reopening a historical conversation must NOT trigger the live arrival transition.
         window.appearance = NSAppearance(named: .aqua)
-        model.open(cid)
+        await model.open(cid)
         try await Task.sleep(for: .milliseconds(60))
         let reopenEarlyRep = snapshot()
         try await Task.sleep(for: .milliseconds(320))
@@ -9592,7 +9674,7 @@ enum AgentReplyRegression {
             presentation: MessagePresentation(responseID: "wl-r2"))
 
         let model = AgentModel(app: app)
-        model.open(cid)
+        await model.open(cid)
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.show()
         guard let window = NSApplication.shared.windows.last(where: { $0.title == "Asky AI" && $0.isVisible }),
@@ -9779,7 +9861,7 @@ enum AgentReplyRegression {
         let id = try ConversationStore(app.store).create(title: "Liquid Glass toggle regression")
         try ConversationStore(app.store).append(conversationID: id, role: "user", text: "测试关闭后再开启液态玻璃")
         try ConversationStore(app.store).append(conversationID: id, role: "assistant", text: "关闭液态玻璃时前景按钮仍应保持液态玻璃。")
-        model.open(id)
+        await model.open(id)
 
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
         controller.prewarmIfNeeded()
