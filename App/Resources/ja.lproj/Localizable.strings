@@ -1908,3 +1908,35 @@
 "该窗口没有可拖动的标题栏，无法移到其他空间" = "このウインドウにはドラッグできるタイトルバーがないため、ほかの操作スペースへ移動できません";
 "无法新建桌面空间，请打开调度中心手动添加" = "操作スペースを追加できません。Mission Control を開いて手動で追加してください";
 "无法将窗口移到其他空间" = "ウインドウをほかの操作スペースへ移動できません";
+
+/* Icon picker */
+"iconPicker.link" = "リンク";
+"iconPicker.globe" = "地球";
+"iconPicker.search" = "検索";
+"iconPicker.bookmark" = "ブックマーク";
+"iconPicker.star" = "星";
+"iconPicker.bolt" = "稲妻";
+"iconPicker.folder" = "フォルダ";
+"iconPicker.document" = "書類";
+"iconPicker.book" = "本";
+"iconPicker.calendar" = "カレンダー";
+"iconPicker.map" = "地図";
+"iconPicker.pin" = "画びょう";
+"iconPicker.terminal" = "ターミナル";
+"iconPicker.code" = "コード";
+"iconPicker.grid" = "グリッド";
+"iconPicker.layout" = "レイアウト";
+"iconPicker.window" = "ウィンドウ";
+"iconPicker.inbox" = "受信トレイ";
+"iconPicker.chat" = "チャット";
+"iconPicker.video" = "ビデオ";
+"iconPicker.music" = "音楽";
+"iconPicker.photo" = "写真";
+"iconPicker.paint" = "絵筆";
+"iconPicker.sparkles" = "きらめき";
+"iconPicker.note" = "メモ";
+"iconPicker.mail" = "メール";
+"iconPicker.cloud" = "クラウド";
+"iconPicker.workspace" = "ワークスペース";
+"iconPicker.split" = "分割表示";
+"iconPicker.idea" = "アイデア";

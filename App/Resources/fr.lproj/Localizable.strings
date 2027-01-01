@@ -1908,3 +1908,35 @@
 "该窗口没有可拖动的标题栏，无法移到其他空间" = "Cette fenêtre n'a pas de barre de titre déplaçable et ne peut pas changer d'espace.";
 "无法新建桌面空间，请打开调度中心手动添加" = "Impossible d'ajouter un espace. Ouvrez Mission Control pour l'ajouter manuellement.";
 "无法将窗口移到其他空间" = "Impossible de déplacer la fenêtre vers un autre espace";
+
+/* Icon picker */
+"iconPicker.link" = "Lien";
+"iconPicker.globe" = "Globe terrestre";
+"iconPicker.search" = "Recherche";
+"iconPicker.bookmark" = "Marque-page";
+"iconPicker.star" = "Étoile";
+"iconPicker.bolt" = "Éclair";
+"iconPicker.folder" = "Dossier";
+"iconPicker.document" = "Document texte";
+"iconPicker.book" = "Livre";
+"iconPicker.calendar" = "Calendrier";
+"iconPicker.map" = "Carte";
+"iconPicker.pin" = "Punaise";
+"iconPicker.terminal" = "Ligne de commande";
+"iconPicker.code" = "Code source";
+"iconPicker.grid" = "Grille";
+"iconPicker.layout" = "Disposition";
+"iconPicker.window" = "Fenêtre";
+"iconPicker.inbox" = "Boîte de réception";
+"iconPicker.chat" = "Discussion";
+"iconPicker.video" = "Vidéo";
+"iconPicker.music" = "Musique";
+"iconPicker.photo" = "Photographie";
+"iconPicker.paint" = "Pinceau";
+"iconPicker.sparkles" = "Étincelles";
+"iconPicker.note" = "Bloc-notes";
+"iconPicker.mail" = "Courrier";
+"iconPicker.cloud" = "Stockage en ligne";
+"iconPicker.workspace" = "Espace de travail";
+"iconPicker.split" = "Vue partagée";
+"iconPicker.idea" = "Idée";

@@ -14,6 +14,36 @@ spec.loader.exec_module(rules)
 
 
 class DesignSystemTokenTests(unittest.TestCase):
+    def test_icon_fields_and_localized_catalog(self):
+        app = scripts.parent / "App"
+        source = app / "Sources"
+        picker = (source / "DesignSystem/Components/DSIconPicker.swift").read_text()
+        self.assertIn("menuRows: AgentMenuLayout.rows", picker)
+        self.assertIn("DSIconField(", (source / "Launcher/LauncherForm.swift").read_text())
+        self.assertIn("DSIconField(", (source / "DesignSystem/Components/DSFields.swift").read_text())
+        for path in ("Settings/Pages/Extensions/WindowRoomEditorDialog.swift",
+                     "DesignSystem/Storybook/DSComponentGallery.swift",
+                     "DesignSystem/Storybook/Launcher/DSLauncherDetailSample.swift"):
+            self.assertIn("DSIconInput(", (source / path).read_text())
+        self.assertIn("trailingAction: DSIconPicker(", (source / "Launcher/QuicklinkForm.swift").read_text())
+        keys = set(re.findall(r'key: "(iconPicker\.\w+)"', picker))
+        self.assertEqual(len(keys), 30)
+        glyphs = re.findall(r'glyph: "(picker-\w+)"', picker)
+        self.assertEqual(len(set(glyphs)), len(keys))
+        for glyph in glyphs:
+            asset = app / f"Assets.xcassets/MingCute-custom-{glyph}.imageset/icon.svg"
+            self.assertEqual(asset.read_bytes(), (app / f"Artwork/{glyph}.svg").read_bytes())
+            self.assertIn('stroke-width="1.75"', asset.read_text())
+        for language in ("en", "zh-Hans", "zh-Hant", "ja", "ko", "es", "fr", "pt"):
+            table = (app / f"Resources/{language}.lproj/Localizable.strings").read_text()
+            names = dict(re.findall(r'^"(iconPicker\.\w+)" = "([^"]+)";', table, re.M))
+            self.assertEqual(set(names), keys, language)
+            self.assertEqual(len(set(names.values())), len(keys), language)
+            if language == "en":
+                english = names
+            else:
+                self.assertFalse(names.items() & english.items(), language)
+
     def check(self, code, directory="DesignSystem/Components"):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

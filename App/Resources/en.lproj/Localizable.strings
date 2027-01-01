@@ -1908,3 +1908,35 @@
 "该窗口没有可拖动的标题栏，无法移到其他空间" = "This window has no draggable title bar and can't move to another Space.";
 "无法新建桌面空间，请打开调度中心手动添加" = "Couldn't add a Space. Open Mission Control to add one manually.";
 "无法将窗口移到其他空间" = "Couldn't move the window to another Space";
+
+/* Icon picker */
+"iconPicker.link" = "Link";
+"iconPicker.globe" = "Globe";
+"iconPicker.search" = "Search";
+"iconPicker.bookmark" = "Bookmark";
+"iconPicker.star" = "Star";
+"iconPicker.bolt" = "Bolt";
+"iconPicker.folder" = "Folder";
+"iconPicker.document" = "Document";
+"iconPicker.book" = "Book";
+"iconPicker.calendar" = "Calendar";
+"iconPicker.map" = "Map";
+"iconPicker.pin" = "Pin";
+"iconPicker.terminal" = "Terminal";
+"iconPicker.code" = "Code";
+"iconPicker.grid" = "Grid";
+"iconPicker.layout" = "Layout";
+"iconPicker.window" = "Window";
+"iconPicker.inbox" = "Inbox";
+"iconPicker.chat" = "Chat";
+"iconPicker.video" = "Video";
+"iconPicker.music" = "Music";
+"iconPicker.photo" = "Photo";
+"iconPicker.paint" = "Paint";
+"iconPicker.sparkles" = "Sparkles";
+"iconPicker.note" = "Note";
+"iconPicker.mail" = "Mail";
+"iconPicker.cloud" = "Cloud";
+"iconPicker.workspace" = "Workspace";
+"iconPicker.split" = "Split view";
+"iconPicker.idea" = "Idea";

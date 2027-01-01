@@ -122,7 +122,7 @@ E41 pairs progressive blur with the Launcher opacity curve on every exposed vert
 
 Use one shell-wide `LauncherEditorScrollView` in `LauncherEditorColumns` for snippets, quicklinks, quick actions and plugin columns. Keep the left editor in a fixed overlay outside the clip, gradient and blur. Only the right half scrolls under the header and footer. Match their heights in the document padding. Keep the 640 pt group centered with a 24 pt gap. Align the thumb with single-column forms at 8 pt from the shell edge. Route wheel events to the page except over an overflowing text editor.
 
-For an editable field with a trailing action, use `LauncherEditorField` with `trailingAction` and `LauncherEditorAccessoryLabel`. The Quicklink icon picker uses a 1 × 18 pt divider and a 44 × 28 pt button.
+Keep name and icon selection inside one `DSIconField`. Use `DSIconInput` for window scenes and pass `DSIconPicker` as the Quicklink `LauncherEditorField` trailing action. Keep the 44 × 28 pt button after an inset, one-physical-pixel divider. Localize every catalog name in all eight languages and retain English search terms. Run `python3 App/Tests/run-settings-regression.py --form-polish --icon-picker` for the offscreen interaction and glass checks.
 
 Run `python3 App/Tests/run-launcher-window-regression.py --forms` for wheel routing, the focus loop and footer insets. Run `python3 App/Tests/run-settings-regression.py --form-polish` for fixed editor geometry, stroke pixels, progressive blur and the 2× comparison at three scroll positions.
 

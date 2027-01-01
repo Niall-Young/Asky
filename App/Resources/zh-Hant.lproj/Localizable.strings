@@ -1909,3 +1909,35 @@
 "该窗口没有可拖动的标题栏，无法移到其他空间" = "該視窗沒有可拖動的標題列，無法移到其他空間";
 "无法新建桌面空间，请打开调度中心手动添加" = "無法新增桌面空間，請打開指揮中心手動新增";
 "无法将窗口移到其他空间" = "無法將視窗移到其他空間";
+
+/* Icon picker */
+"iconPicker.link" = "連結";
+"iconPicker.globe" = "地球";
+"iconPicker.search" = "搜尋";
+"iconPicker.bookmark" = "書籤";
+"iconPicker.star" = "星號";
+"iconPicker.bolt" = "閃電";
+"iconPicker.folder" = "資料夾";
+"iconPicker.document" = "文件";
+"iconPicker.book" = "書籍";
+"iconPicker.calendar" = "行事曆";
+"iconPicker.map" = "地圖";
+"iconPicker.pin" = "圖釘";
+"iconPicker.terminal" = "終端機";
+"iconPicker.code" = "程式碼";
+"iconPicker.grid" = "格線";
+"iconPicker.layout" = "版面配置";
+"iconPicker.window" = "視窗";
+"iconPicker.inbox" = "收件匣";
+"iconPicker.chat" = "聊天";
+"iconPicker.video" = "影片";
+"iconPicker.music" = "音樂";
+"iconPicker.photo" = "相片";
+"iconPicker.paint" = "畫筆";
+"iconPicker.sparkles" = "星光";
+"iconPicker.note" = "筆記";
+"iconPicker.mail" = "郵件";
+"iconPicker.cloud" = "雲端硬碟";
+"iconPicker.workspace" = "工作區";
+"iconPicker.split" = "分割畫面";
+"iconPicker.idea" = "靈感";

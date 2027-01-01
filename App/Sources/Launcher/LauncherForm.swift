@@ -320,7 +320,7 @@ struct LauncherEditorField<Field: Hashable>: View {
     @Binding var text: String
     let focus: FocusState<Field?>.Binding
     let index: Field
-    var trailingAction: AnyView?
+    var trailingAction: DSIconPicker?
 
     var body: some View {
         LauncherField(title) {
@@ -331,12 +331,9 @@ struct LauncherEditorField<Field: Hashable>: View {
                 .launcherEditorText()
                 .accessibilityLabel(title)
             if let trailingAction {
-                HStack(spacing: 8) {
+                DSIconField(variant: .launcher, focused: focus.wrappedValue == index, picker: trailingAction) {
                     input
-                    Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 18)
-                    trailingAction
                 }
-                .launcherFieldSurface(focused: focus.wrappedValue == index)
             } else {
                 input.launcherFieldSurface(focused: focus.wrappedValue == index)
             }

@@ -24,6 +24,7 @@ struct SettingsSearchField: View {
     let identifier: String
     var accessibilityLabel: String? = nil
     let surface: Surface
+    var localizationBundle = Bundle.main
 
     private var glassTrailingInset: CGFloat {
         // Center the clear button on the capsule's trailing semicircle.
@@ -90,7 +91,7 @@ struct SettingsSearchField: View {
                         .glassHoverFeedback(in: Circle())
                 }
                 .buttonStyle(.pressScale)
-                .accessibilityLabel(L10n.text("清除搜索"))
+                .accessibilityLabel(L10n.text("清除搜索", bundle: localizationBundle))
                 .accessibilityIdentifier(identifier + "-clear")
             }
         }

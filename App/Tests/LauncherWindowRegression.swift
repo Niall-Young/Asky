@@ -4797,11 +4797,11 @@ extension LauncherWindowRegression {
         )
         // The pinned search field filters by Chinese alias, English name and keyword.
         model.searchQuery = "终端"
-        try require(model.filteredOptions.map(\.title) == ["Terminal"], "icon search by Chinese alias")
+        try require(model.filteredOptions.map(\.title) == [DSIconCatalog.name(for: "terminal")], "icon search by Chinese alias")
         model.searchQuery = "paint"
-        try require(model.filteredOptions.map(\.title) == ["Paint"], "icon search by English name")
+        try require(model.filteredOptions.map(\.title) == [DSIconCatalog.name(for: "paintbrush")], "icon search by English name")
         model.searchQuery = "video movie"
-        try require(model.filteredOptions.map(\.title) == ["Video"], "icon search by keyword")
+        try require(model.filteredOptions.map(\.title) == [DSIconCatalog.name(for: "video")], "icon search by keyword")
         model.searchQuery = ""
         try require(model.filteredOptions.count == symbols.count, "clearing the query restores every icon")
 

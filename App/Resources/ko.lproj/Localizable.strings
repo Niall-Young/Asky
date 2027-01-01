@@ -1908,3 +1908,35 @@
 "该窗口没有可拖动的标题栏，无法移到其他空间" = "이 윈도우에는 드래그할 수 있는 제목 막대가 없어 다른 공간으로 옮길 수 없습니다";
 "无法新建桌面空间，请打开调度中心手动添加" = "공간을 추가할 수 없습니다. Mission Control을 열어 직접 추가하세요";
 "无法将窗口移到其他空间" = "윈도우를 다른 공간으로 옮길 수 없습니다";
+
+/* Icon picker */
+"iconPicker.link" = "링크";
+"iconPicker.globe" = "지구본";
+"iconPicker.search" = "검색";
+"iconPicker.bookmark" = "북마크";
+"iconPicker.star" = "별";
+"iconPicker.bolt" = "번개";
+"iconPicker.folder" = "폴더";
+"iconPicker.document" = "문서";
+"iconPicker.book" = "책";
+"iconPicker.calendar" = "달력";
+"iconPicker.map" = "지도";
+"iconPicker.pin" = "압정";
+"iconPicker.terminal" = "터미널";
+"iconPicker.code" = "코드";
+"iconPicker.grid" = "격자";
+"iconPicker.layout" = "레이아웃";
+"iconPicker.window" = "창";
+"iconPicker.inbox" = "받은편지함";
+"iconPicker.chat" = "채팅";
+"iconPicker.video" = "동영상";
+"iconPicker.music" = "음악";
+"iconPicker.photo" = "사진";
+"iconPicker.paint" = "붓";
+"iconPicker.sparkles" = "반짝임";
+"iconPicker.note" = "메모";
+"iconPicker.mail" = "메일";
+"iconPicker.cloud" = "클라우드";
+"iconPicker.workspace" = "작업 공간";
+"iconPicker.split" = "화면 분할";
+"iconPicker.idea" = "아이디어";
