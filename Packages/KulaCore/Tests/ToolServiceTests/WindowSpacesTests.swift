@@ -52,17 +52,17 @@ struct WindowSpacesTests {
         #expect(WindowSpaceLayout.parse([["Display Identifier": "X"]]).isEmpty)
     }
 
-    @Test func switchDisplayFallsBackFromASingleSpaceDisplay() {
+    @Test func switchDisplayRespectsPointerBoundaries() {
         let displays = WindowSpaceLayout.parse(raw([
             ("A", current: 5, spaces: [(1, 0), (5, 0)]),
             ("B", current: 7, spaces: [(7, 0)]),
         ]))
         // The pointer's display wins when it has Spaces to switch between.
         #expect(WindowSpaceLayout.switchDisplay(pointerIdentifier: "a", activeSpaceID: 7, displays: displays)?.displayIdentifier == "A")
-        // A single-Space pointer display falls back to the active display, then to any display with Spaces.
-        #expect(WindowSpaceLayout.switchDisplay(pointerIdentifier: "B", activeSpaceID: 5, displays: displays)?.displayIdentifier == "A")
-        #expect(WindowSpaceLayout.switchDisplay(pointerIdentifier: "B", activeSpaceID: 7, displays: displays)?.displayIdentifier == "A")
-        #expect(WindowSpaceLayout.switchDisplay(pointerIdentifier: "missing", activeSpaceID: 5, displays: displays)?.displayIdentifier == "A")
+        // A single-Space pointer display stays at its own boundary.
+        #expect(WindowSpaceLayout.switchDisplay(pointerIdentifier: "B", activeSpaceID: 5, displays: displays)?.displayIdentifier == "B")
+        #expect(WindowSpaceLayout.switchDisplay(pointerIdentifier: "B", activeSpaceID: 7, displays: displays)?.displayIdentifier == "B")
+        #expect(WindowSpaceLayout.switchDisplay(pointerIdentifier: "missing", activeSpaceID: 5, displays: displays)?.displayIdentifier == nil)
         // A single display stays the target so the boundary error is reported.
         let single = WindowSpaceLayout.parse(raw([("A", current: 1, spaces: [(1, 0)])]))
         #expect(WindowSpaceLayout.switchDisplay(pointerIdentifier: "A", activeSpaceID: 1, displays: single)?.displayIdentifier == "A")
@@ -102,6 +102,54 @@ struct WindowSpacesTests {
         }
     }
 
+    @Test func movingNeverEntersFullscreenOrCreatesOnTheLeft() throws {
+        let layout = WindowSpaceLayout.parse(raw([("A", current: 1, spaces: [(1, 0), (2, 4), (3, 0)])]))[0]
+        #expect(throws: WindowSpaceError.moveBeforeFirst) {
+            try WindowSpaceLayout.moveStep(on: layout, direction: -1, createsAtEnd: true)
+        }
+        #expect(throws: WindowSpaceError.targetSpaceFullScreen) {
+            try WindowSpaceLayout.moveStep(on: layout, direction: 1, createsAtEnd: true)
+        }
+        let full = DisplaySpaces(displayIdentifier: "A", spaces: layout.spaces, currentID: 2)
+        #expect(throws: WindowSpaceError.fullScreenWindow) {
+            try WindowSpaceLayout.moveStep(on: full, direction: -1, createsAtEnd: false)
+        }
+        #expect(try WindowSpaceLayout.step(on: layout, direction: 1, createsAtEnd: false) == .neighbor(layout.spaces[1]))
+    }
+
+    @Test func onlyAcceptVerifiedAppendOnSameDisplay() throws {
+        let before = WindowSpaceLayout.parse(raw([("Main", current: 3, spaces: [(1, 0), (3, 0)])]))[0]
+        #expect(try WindowSpaceLayout.moveStep(on: before, direction: 1, createsAtEnd: true) == .createSpace)
+        #expect(throws: WindowSpaceError.lastSpace) {
+            try WindowSpaceLayout.moveStep(on: before, direction: 1, createsAtEnd: false)
+        }
+        let after = WindowSpaceLayout.parse(raw([
+            ("Main", current: 3, spaces: [(1, 0), (3, 0), (9, 0)]),
+            ("B", current: 3, spaces: [(1, 0), (3, 0), (9, 0)]),
+            ("Main", current: 3, spaces: [(3, 0), (1, 0), (9, 0)]),
+            ("Main", current: 3, spaces: [(1, 0), (3, 0), (9, 4)]),
+        ]))
+        #expect(WindowSpaceLayout.appendedDesktop(before: before, after: after[0])?.id == 9)
+        for invalid in after.dropFirst() {
+            #expect(WindowSpaceLayout.appendedDesktop(before: before, after: invalid) == nil)
+        }
+    }
+
+    @Test func requiresStableWindowMembershipAndMenuOwner() {
+        var state = SpaceTransition(destination: 4, owner: 42)
+        func observe(current: UInt64, membership: [UInt64]?, frontmost: pid_t) -> Bool {
+            state.observe(current: current, membership: membership, frontmost: frontmost)
+        }
+        for membership: [UInt64]? in [nil, [1], [1, 4], [4]] {
+            #expect(!observe(current: 4, membership: membership, frontmost: 42))
+        }
+        #expect(!observe(current: 4, membership: [4], frontmost: 7))
+        #expect(!observe(current: 3, membership: [4], frontmost: 42))
+        #expect(!observe(current: 4, membership: [4], frontmost: 42))
+        #expect(!observe(current: 4, membership: [4], frontmost: 42))
+        #expect(observe(current: 4, membership: [4], frontmost: 42))
+    }
+
     @Test func readsMissionControlShortcuts() {
         let defaultFlags = CGEventFlags.maskControl.rawValue | CGEventFlags.maskSecondaryFn.rawValue
         #expect(WindowSpaceLayout.shortcut(direction: -1, symbolicHotKeys: nil)
@@ -128,7 +176,7 @@ struct WindowSpacesTests {
     @Test func everySpaceErrorHasCopyWithoutFullStop() {
         let errors: [WindowSpaceError] = [
             .accessibility, .spacesUnavailable, .shortcutDisabled(direction: -1), .shortcutDisabled(direction: 1),
-            .firstSpace, .lastSpace, .fullScreenWindow, .targetSpaceFullScreen, .noDragHandle, .spaceCreationFailed, .moveFailed,
+            .firstSpace, .moveBeforeFirst, .busy, .lastSpace, .fullScreenWindow, .targetSpaceFullScreen, .noDragHandle, .spaceCreationFailed, .moveFailed,
         ]
         #expect(Set(errors.map(\.messageKey)).count == errors.count)
         #expect(errors.allSatisfy { !$0.messageKey.isEmpty && !$0.messageKey.hasSuffix("。") })

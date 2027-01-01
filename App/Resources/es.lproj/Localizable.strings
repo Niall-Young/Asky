@@ -1901,6 +1901,8 @@
 "无法读取桌面空间信息，请稍后重试" = "No se pudieron leer los espacios. Inténtalo de nuevo más tarde.";
 "请在系统设置 › 键盘 › 键盘快捷键 › 调度中心中启用「向左移动一个空间」" = "Activa “Mover un espacio a la izquierda” en Ajustes del Sistema › Teclado › Funciones rápidas de teclado › Mission Control.";
 "请在系统设置 › 键盘 › 键盘快捷键 › 调度中心中启用「向右移动一个空间」" = "Activa “Mover un espacio a la derecha” en Ajustes del Sistema › Teclado › Funciones rápidas de teclado › Mission Control.";
+"已在第一个空间，如需左侧空间，请在调度中心新建桌面并拖到最左侧" = "Ya estás en el primer espacio. Para añadir otro a la izquierda, crea un escritorio en Mission Control y arrástralo al extremo izquierdo";
+"请等空间切换或拖拽结束后重试" = "Inténtalo de nuevo cuando termine el cambio de espacio o el arrastre";
 "已是第一个桌面空间" = "Ya estás en el primer espacio";
 "已是最后一个桌面空间" = "Ya estás en el último espacio";
 "请先退出全屏，再将窗口移到其他空间" = "Sal de la pantalla completa antes de mover la ventana a otro espacio.";

@@ -71,8 +71,6 @@ final class WindowTilingController {
                 return .init(pid: pid, window: ax.window, windowID: windowID, frame: frame,
                              trafficLights: lights, isFullScreen: isFullScreen)
             case .own(let window):
-                NSApp.activate()
-                window.makeKeyAndOrderFront(nil)
                 let lights = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
                     .compactMap { type -> CGRect? in
                         guard let button = window.standardWindowButton(type), !button.isHidden else { return nil }
