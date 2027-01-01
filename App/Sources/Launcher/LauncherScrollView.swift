@@ -8,7 +8,6 @@ struct LauncherScrollView<Content: View>: View {
     var headerHeight = LauncherLayout.inputHeight
     var topInset: CGFloat = 0
     var footerHeight: CGFloat = 0
-    var fadeEnd: CGFloat = ScrollEdgeFade.footerClearFraction
     var origin: String?
     var continuousText = false
     var indicatorTrailingInset: CGFloat = 0
@@ -19,21 +18,26 @@ struct LauncherScrollView<Content: View>: View {
 
     var body: some View {
         let overlap = headerHeight + topInset
+        // PreviewDetailPane reserves a divider inset outside the stage. Scroll
+        // through it, keeping the same spacing only at the end of the document.
+        let dividerInset = continuousText && footerHeight == 0 ? topInset : 0
         ScrollView {
             content
                 .padding(.top, overlap)
+                .padding(.bottom, dividerInset)
                 .overlay(alignment: .top) {
                     if let origin { Color.clear.frame(height: 0).id(origin) }
                 }
                 .background(ScrollIndicatorProbe(target: indicatorTarget))
-                .onGeometryChange(for: ScrollViewportMetrics.self) { [headerHeight, footerHeight, fadeEnd] geometry in
-                    ScrollViewportMetrics(geometry, header: headerHeight, footer: footerHeight, fadeEnd: fadeEnd)
+                .onGeometryChange(for: ScrollViewportMetrics.self) { [headerHeight, footerHeight] geometry in
+                    ScrollViewportMetrics(geometry, header: headerHeight, footer: footerHeight)
                 } action: { metrics = $0 }
         }
         .scrollIndicators(.never)
         .scrollEdgeFade(metrics.fade, leadingInset: fadeLeadingInset)
         // Keep the covered band outside the scroll view's interactive bounds.
         .padding(.top, -overlap)
+        .padding(.bottom, -dividerInset)
         .contentShape(Rectangle())
         .overlay {
             // Exclude the fixed chrome from both the content and its visible portion.

@@ -4749,7 +4749,7 @@ enum SettingsRegression {
         let bar = SettingsPageLayout.headerHeight
         let band = SettingsPageLayout.topFadeHeight
         for offset: CGFloat in [-10, 0, 80] {
-            let fade = ScrollEdgeFade(offset: offset, viewport: 480, total: 640, header: bar)
+            let fade = ScrollEdgeFade(offset: offset, viewport: 480, total: 640, header: bar, fadesBottom: false)
             precondition(fade.top == (offset > 0 ? bar + bar * 0.125 : 0))
             precondition(fade.blurSpec.isTopActive == (offset > 0))
         }

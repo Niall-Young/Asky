@@ -360,11 +360,23 @@ class ScrollEdgeFadeTests(unittest.TestCase):
                     '.scrollEdgeFade(fade)', '')
         self.reject('Agent/TranscriptView.swift', '.scrollEdgeFade(fade)', '')
 
-    def test_storybook_only_disables_the_outer_bottom_fade(self):
-        self.reject('DesignSystem/Storybook/Storybook.swift', 'AskyScrollView(fadesBottom: false)', 'AskyScrollView')
+    def test_storybook_preserves_bottom_fade(self):
+        self.reject('DesignSystem/Storybook/Storybook.swift', 'AskyScrollView { pages }', 'AskyScrollView(fadesBottom: false) { pages }')
         self.reject('FadingScrollIndicator.swift', 'fadesBottom: Bool = true', 'fadesBottom: Bool = false')
         self.reject('Launcher/LauncherForm.swift', 'LauncherScrollView(headerHeight:',
                     'LauncherScrollView(fadesBottom: false, headerHeight:')
+
+    def test_viewports_reach_the_divider(self):
+        self.reject('LauncherActions.swift', 'rows: rows)\n            LauncherActionsSearchFooter', 'rows: rows).padding(.bottom, 8) LauncherActionsSearchFooter')
+        self.reject('ClipboardDetailView.swift', '.padding(.bottom, -GlassWindowLayout.contentInset)', '')
+        self.reject('Launcher/LauncherScrollView.swift', '.padding(.bottom, -dividerInset)', '')
+
+    def test_open_and_overlapping_edges_fade_to_the_rim(self):
+        name = 'ScrollEdgeBlur.swift'
+        self.reject(name, 'footer > 0 ? footer : exposed', 'footer')
+        self.reject(name, '1 - strength * ramp(t)', '1 - strength * t')
+        self.reject(name, '(height - fadeStartY) * t', '(height - fadeStartY) * 0.2 * t')
+        self.reject('Agent/TranscriptView.swift', 'preserveHeader: true', 'preserveHeader: false')
 
     def test_settings_only_fade_under_header(self):
         settings = 'Settings/Components/SettingsForm.swift'
@@ -379,7 +391,7 @@ class ScrollEdgeFadeTests(unittest.TestCase):
         self.reject('ScrollEdgeBlur.swift', 'fadesBottom && bottomProgress', 'bottomProgress')
         self.reject('ScrollEdgeBlur.swift', 'fadesBottom: Bool = true', 'fadesBottom: Bool = false')
         self.reject(settings, '.scrollEdgeFade(fade)', '.scrollEdgeFade(fade, clearTop: topInset)')
-        self.reject('ScrollEdgeBlur.swift', 'clearEnd: min(end, blurSpec.topFadeEnd * 0.06)',
+        self.reject('ScrollEdgeBlur.swift', 'clearEnd: min(end, headerRim)',
                     'clearEnd: 88')
 
     def test_nested_or_adjacent_viewports_cannot_borrow_a_mask(self):

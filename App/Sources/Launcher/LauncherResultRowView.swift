@@ -805,10 +805,11 @@ struct SnippetPreviewCard: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(ThemeColor.kText)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 8)
             }
         }
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-        .padding(.vertical, 8)
+        .padding(.top, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: 84)
         .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

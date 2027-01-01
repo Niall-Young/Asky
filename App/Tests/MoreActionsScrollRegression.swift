@@ -12,6 +12,7 @@ enum MoreActionsScrollRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        checkEdgeProfiles()
         let wheelDelivery = await syntheticWheelDeliveryAvailable()
         print("synthetic wheel delivery=\(wheelDelivery)")
         for dark in [false, true] { try await checkFocus(app, dark: dark, wheelDelivery: wheelDelivery) }
@@ -25,6 +26,38 @@ enum MoreActionsScrollRegression {
         precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
         precondition(Keychain.systemOperationCount == 0)
         print("PASS More actions scroll, system Keychain operations=0")
+    }
+
+    static func checkEdgeProfiles() {
+        for (compact, footer, span) in [(true, CGFloat(0), CGFloat(24)), (false, 0, 28),
+                                        (false, 56, 56), (false, 152, 152), (false, 220, 220)] {
+            var previous: CGFloat = 0
+            for remaining: CGFloat in [80, 24, 18, 10, 5, 2, 1, 0] {
+                let fade = ScrollEdgeFade(offset: 320 - remaining, viewport: 480, total: 800,
+                                          footer: footer, compact: compact)
+                let stops = fade.stops(height: 480)
+                let top = stops.prefix(25).map { NSColor($0.color).alphaComponent }
+                precondition(top.first == 0 && top.last == 1)
+                precondition(zip(top, top.dropFirst()).allSatisfy { $0 < $1 && $1 - $0 < 0.07 })
+                if remaining <= 1 {
+                    precondition(fade.bottom == 0 && !fade.blurSpec.isBottomActive)
+                    precondition(NSColor(stops.last!.color).alphaComponent == 1)
+                    continue
+                }
+                let lower = stops.suffix(25)
+                let alpha = lower.map { NSColor($0.color).alphaComponent }
+                precondition(fade.bottom == span && fade.blurSpec.bottomFadeHeight == span)
+                precondition(lower.last!.location == 1 && alpha.first == 1)
+                for (index, stop) in lower.enumerated() {
+                    let distance = (1 - stop.location) * 480
+                    precondition(abs(distance - span * CGFloat(24 - index) / 24) < 0.001)
+                }
+                precondition(zip(alpha, alpha.dropFirst()).allSatisfy { $0 > $1 && $0 - $1 < 0.07 })
+                let edge = alpha.last!
+                precondition(remaining >= 24 ? edge == 0 : edge > previous && edge < 1)
+                previous = edge
+            }
+        }
     }
 
     /// A locked display session stops WindowServer from delivering synthetic scrollWheel events.

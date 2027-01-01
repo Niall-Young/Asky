@@ -646,6 +646,13 @@ extension ScriptCommandsRegression {
             precondition(mask.frame == clip.layer!.bounds && scroll.layer?.mask == nil)
             precondition(colors.first?.alpha == (offset > 0 ? 0 : 1))
             precondition(colors.last?.alpha == (end - offset > 1 ? 0 : 1))
+            if end - offset > 21 {
+                let locations = mask.locations!.suffix(25)
+                precondition(locations.last!.doubleValue == 1)
+                precondition((1 - locations.first!.doubleValue) * clip.bounds.height >= 24)
+                let alpha = colors.suffix(25).map(\.alpha)
+                precondition(zip(alpha, alpha.dropFirst()).allSatisfy { $0 > $1 && $0 - $1 < 0.07 })
+            }
         }
         print("PASS native preview fade", scheme)
     }
@@ -699,10 +706,12 @@ extension ScriptCommandsRegression {
 
     static func settingsScrollSamples(_ app: AppModel, target: URL) async throws {
         var backup = [NSBitmapImageRep](), scrolled = [NSBitmapImageRep]()
-        app.settingsRouter.selectTab(.backup)
         for scheme in [ColorScheme.light, .dark] {
             NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             app.preferences.appearance = scheme == .dark ? "dark" : "light"
+            try await checkNativeFade(scheme)
+            try await checkSharedEdges(app, scheme: scheme)
+            app.settingsRouter.selectTab(.backup)
             let window = SettingsWindow.make(app: app)
             window.isReleasedWhenClosed = false
             defer { window.close() }
@@ -711,6 +720,10 @@ extension ScriptCommandsRegression {
             root.layoutSubtreeIfNeeded()
             _ = try await snapshot(window)
             backup.append(try compositedSnapshot(window, includeChrome: true))
+            // Backup fits at the default window height. Use the longer page catalog
+            // for the two-position comparison of identical icons.
+            app.settingsRouter.selectTab(.settingsPages)
+            _ = try await snapshot(window)
             window.setContentSize(SettingsWindow.initialSize)
             _ = try await snapshot(window)
             guard let split = window.contentViewController?.children.first as? NSSplitViewController else {
@@ -725,7 +738,7 @@ extension ScriptCommandsRegression {
                 return pane
             }
             precondition(panes.count == 2, "Expected sidebar and detail")
-            let offsets: [CGFloat] = [130, 142]
+            let offsets: [CGFloat] = [100, 142]
             for (pane, offset) in zip(panes, offsets) {
                 pane.contentView.scroll(to: CGPoint(x: 0, y: offset))
                 pane.reflectScrolledClipView(pane.contentView)

@@ -3169,6 +3169,10 @@ _FADE_WRAPPERS = {
 }
 
 _FADE_CONTRACTS = {
+    'LauncherActions.swift': {'SearchableActionsMenu': ('VStack(spacing:0){MoreActionsList(', 'rows:rows)LauncherActionsSearchFooter(')},
+    'ClipboardDetailView.swift': {'ClipboardListDetail': ('clipboardID:item.id).padding(.bottom,-GlassWindowLayout.contentInset)',)},
+    'Launcher/LauncherResultRowView.swift': {'SnippetPreviewCard': ('AskyScrollView{', '.padding(.bottom,8)}', '.padding(.top,8)')},
+
     'Launcher/PluginFields.swift': {'PluginFields': ('LauncherEditorColumns{',)},
     'Launcher/QuicklinkForm.swift': {'QuicklinkEditor': ('LauncherEditorColumns{',)},
     'Launcher/QuickActionForm.swift': {'QuickActionEditor': ('LauncherEditorColumns{',)},
@@ -3181,7 +3185,7 @@ _FADE_CONTRACTS = {
     'Settings/Chrome/SettingsSidebar.swift': {'SettingsSidebar': (
         '.settingsScrollContent(fade:$fade,header:Self.headerInset)', '.scrollEdgeFade(fade)')},
     'FadingScrollIndicator.swift': {'AskyScrollView': ('ScrollViewportMetrics($0,fadesBottom:fadesBottom)', 'fadesBottom:Bool=true')},
-    'DesignSystem/Storybook/Storybook.swift': {'DSStorybook': ('AskyScrollView(fadesBottom:false){pages}',)},
+    'DesignSystem/Storybook/Storybook.swift': {'DSStorybook': ('AskyScrollView{pages}',)},
     'Settings/Components/SettingsSearchField.swift': {'SearchResultsScrollView': ('ScrollViewportMetrics($0,compact:true)',)},
     'DesignSystem/Launcher/DSLauncherForms.swift': {
         'DSLauncherEditorColumns': ('LauncherEditorScrollView(width:width){', '.frame(width:columns,alignment:.trailing)',
@@ -3199,21 +3203,24 @@ _FADE_CONTRACTS = {
         'LauncherFormLayout': ('.frame(height:LauncherLayout.actionBarHeight,alignment:.bottom).zIndex(1)',),
     },
     'Launcher/LauncherScrollView.swift': {
-        'LauncherScrollView': ('ScrollViewportMetrics(geometry,header:headerHeight,footer:footerHeight,fadeEnd:fadeEnd)',
+        'LauncherScrollView': ('ScrollViewportMetrics(geometry,header:headerHeight,footer:footerHeight)',
                                '.scrollEdgeFade(metrics.fade,leadingInset:fadeLeadingInset)',
+                               '.padding(.bottom,dividerInset)', '.padding(.bottom,-dividerInset)',
                                '.padding(.top,overlap)', '.padding(.top,-overlap)', '.padding(.bottom,footerHeight)'),
     },
     'ScrollEdgeBlur.swift': {
+        'ScrollEdgeFadeCurve': ('(0...24).map', '1-strength*ramp(t)', '(1-cos(.pi*t))/2', '(fadeStartY+(height-fadeStartY)*t)/height'),
         'ScrollEdgeFade': ('ScrollEdgeFadeCurve.topHeaderStops(', 'ScrollEdgeFadeCurve.bottomFooterStops(',
                            'blurSpec.topMaxRadius=min(', 'blurSpec.bottomMaxRadius=min(',
-                           'iftopProgress>0', 'iffadesBottom&&bottomProgress>0',
-                           'clearEnd:min(end,blurSpec.topFadeEnd*0.06)',
+                           'iftopProgress>0', 'iffadesBottom&&bottomProgress>0', 'letlower=footer>0?footer:exposed', 'bottomStrength=bottomProgress',
+                           'clearEnd:min(end,headerRim)', 'headerRim=upper*0.06',
+                           'height:height,fadeStartY:start,strength:bottomStrength',
                            'compact:compact,fadesBottom:fadesBottom)'),
         'ScrollEdgeBlurOverlay': ('layer.filters=[filter]', 'ScrollEdgeFadeCurve.blurWeight(',
                                   'configureEdge(backdrop:&topBackdrop', 'configureEdge(backdrop:&bottomBackdrop'),
         'ScrollViewportMetrics': ('ScrollEdgeFade(frame:',),
     },
-    'Agent/TranscriptView.swift': {'CompatibleTranscriptScroll': ('ScrollEdgeFade(frame:',)},
+    'Agent/TranscriptView.swift': {'CompatibleTranscriptScroll': ('ScrollEdgeFade(frame:', 'header:AgentLayout.headerHeight,footer:bottom,preserveHeader:true)')},
     'AppKitScrollIndicator.swift': {
         'AppKitScrollIndicatorView': ('updateEdgeFade(current)', 'fade.stops(height:', 'layer.mask=mask',
                                        'host.spec=fade.blurSpec', 'footer:insets.bottom,fadesBottom:fadesBottom)',
@@ -3247,7 +3254,7 @@ def check_scroll_edge_fades(root: Path) -> list[str]:
             errors.append(_runtime_error(rel, code, pos, '[E41] ' + message))
 
         def scope(kind):
-            return _find_type_body(code, re.compile(r'\b(?:struct|class)\s+' + kind + r'\b[^{]*\{'))
+            return _find_type_body(code, re.compile(r'\b(?:struct|class|enum)\s+' + kind + r'\b[^{]*\{'))
 
         for kind, required in _FADE_CONTRACTS.get(name, {}).items():
             bodies = scope(kind)
@@ -3259,11 +3266,8 @@ def check_scroll_edge_fades(root: Path) -> list[str]:
                 'ScrollEdgeFade(frame:geometry.frame(in:.scrollView),viewport:geometry.bounds(of:.scrollView)?.height??0,'
                 'header:header,fadesBottom:header==0)' not in re.sub(r'\s+', '', code)):
             fail(0, 'Settings sidebar and detail must fade only under the header, with no bottom mask or blur.')
-        fade_checks = code
-        if name == 'DesignSystem/Storybook/Storybook.swift':
-            fade_checks = re.sub(r'AskyScrollView\(fadesBottom:\s*false\)\s*\{\s*pages\s*\}', '', code, count=1)
-        if name != 'Settings/Components/SettingsForm.swift' and re.search(r'\bfadesBottom\s*:\s*false\b', fade_checks):
-            fail(0, 'Only Settings and the footerless Storybook viewport may disable bottom fading.')
+        if name != 'Settings/Components/SettingsForm.swift' and re.search(r'\bfadesBottom\s*:\s*false\b', code):
+            fail(0, 'Only main Settings viewports may disable bottom fading.')
         if name == 'ScrollEdgeBlur.swift' and re.sub(r'\s+', '', code).count('fadesBottom:Bool=true') != 3:
             fail(0, 'Keep bottom fading enabled by default for Launcher and other scrolling surfaces.')
         if name == 'ScrollEdgeBlur.swift' and not re.search(

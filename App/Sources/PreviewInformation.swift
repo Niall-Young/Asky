@@ -7,7 +7,7 @@ import Theme
 struct PreviewDetailPane<Preview: View, Metadata: View>: View {
     /// Fixed height of the upper preview stage in a standard 480 pt shell (`360 pt` detail pane).
     static var previewStageHeight: CGFloat { 160 }
-    static var dividerGap: CGFloat { 16 }
+    static var dividerGap: CGFloat { GlassWindowLayout.contentInset }
     static var metadataTopPadding: CGFloat { 14 }
     static var metadataBottomPadding: CGFloat { 12 }
     /// Reserve space below the divider on unusually short screens.
