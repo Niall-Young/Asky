@@ -1925,3 +1925,9 @@
 "iconPicker.photo" = "照片";
 "iconPicker.paint" = "画笔";
 "iconPicker.sparkles" = "星光";
+"iconPicker.note" = "笔记";
+"iconPicker.mail" = "邮件";
+"iconPicker.cloud" = "云盘";
+"iconPicker.workspace" = "工作台";
+"iconPicker.split" = "分屏";
+"iconPicker.idea" = "灵感";

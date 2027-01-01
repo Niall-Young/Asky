@@ -1924,3 +1924,9 @@
 "iconPicker.photo" = "Photographie";
 "iconPicker.paint" = "Pinceau";
 "iconPicker.sparkles" = "Étincelles";
+"iconPicker.note" = "Bloc-notes";
+"iconPicker.mail" = "Courrier";
+"iconPicker.cloud" = "Stockage en ligne";
+"iconPicker.workspace" = "Espace de travail";
+"iconPicker.split" = "Vue partagée";
+"iconPicker.idea" = "Idée";

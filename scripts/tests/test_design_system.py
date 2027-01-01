@@ -27,7 +27,13 @@ class DesignSystemTokenTests(unittest.TestCase):
             self.assertIn("DSIconInput(", (source / path).read_text())
         self.assertIn("trailingAction: DSIconPicker(", (source / "Launcher/QuicklinkForm.swift").read_text())
         keys = set(re.findall(r'key: "(iconPicker\.\w+)"', picker))
-        self.assertEqual(len(keys), 24)
+        self.assertEqual(len(keys), 30)
+        glyphs = re.findall(r'glyph: "(picker-\w+)"', picker)
+        self.assertEqual(len(set(glyphs)), len(keys))
+        for glyph in glyphs:
+            asset = app / f"Assets.xcassets/MingCute-custom-{glyph}.imageset/icon.svg"
+            self.assertEqual(asset.read_bytes(), (app / f"Artwork/{glyph}.svg").read_bytes())
+            self.assertIn('stroke-width="1.75"', asset.read_text())
         for language in ("en", "zh-Hans", "zh-Hant", "ja", "ko", "es", "fr", "pt"):
             table = (app / f"Resources/{language}.lproj/Localizable.strings").read_text()
             names = dict(re.findall(r'^"(iconPicker\.\w+)" = "([^"]+)";', table, re.M))

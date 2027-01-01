@@ -325,6 +325,8 @@ extension ScriptCommandsRegression {
         window.hover.active = false
         let before = try await snapshot(window)
         window.hover.active = true
+        // Allow the hidden host to commit the animated hover before sampling under load.
+        if positive { try await Task.sleep(for: .milliseconds(400)) }
         let after = try await snapshot(window)
         window.hover.active = false
         let region = rect.insetBy(dx: -2, dy: -2).intersection(window.contentView!.bounds)
@@ -841,12 +843,51 @@ extension ScriptCommandsRegression {
         try save(samples, to: target.appending(path: "native-select-and-launcher-forms-1to1@2x.png"))
     }
 
+    private static func catalogPreview(_ scheme: ColorScheme, target: URL) async throws {
+        let symbols = QuicklinkIconCatalog.symbols
+        let columns = 5
+        let rows = (symbols.count + columns - 1) / columns
+        let grid = VStack(alignment: .leading, spacing: 0) {
+            ForEach(0..<rows, id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(0..<columns, id: \.self) { column in
+                        let index = row * columns + column
+                        if index < symbols.count {
+                            let symbol = symbols[index]
+                            HStack(spacing: AgentMenuLayout.iconSpacing) {
+                                Image(nsImage: DSIconCatalog.image(for: symbol)!).renderingMode(.template)
+                                Text(DSIconCatalog.name(for: symbol)).font(AgentMenuLayout.rows.font)
+                            }
+                            .frame(width: 110, height: 44, alignment: .leading)
+                        }
+                    }
+                }
+            }
+        }.foregroundStyle(DSColor.Text.primary)
+        let window = mount(grid, scheme, width: 590, height: CGFloat(rows * 44 + 40))
+        defer { window.close() }
+        let image = try await snapshot(window)
+        let mode = scheme == .light ? "light" : "dark"
+        try save([[image]], to: target.appending(path: "icon-catalog-preview-\(mode)@2x.png"))
+    }
+
     private static func iconChecks(_ app: AppModel, language: String, target: URL) async throws {
         let previous = SurfaceCompatibility.state.liquidGlassEnabled
         defer { SurfaceCompatibility.state.liquidGlassEnabled = previous }
         let english = DSIconCatalog.bundle(for: .english)
         let entries = DSIconCatalog.entries
         precondition(Set(entries.map(\.symbol)) == Set(QuicklinkIconCatalog.symbols + WindowRoomIconCatalog.curatedSymbols))
+        let legacy = ["link", "globe", "magnifyingglass", "bookmark", "star", "bolt", "folder", "doc.text",
+                      "book", "calendar", "map", "pin", "terminal", "chevron.left.forwardslash.chevron.right",
+                      "square.grid.2x2", "rectangle.3.group", "macwindow.on.rectangle", "tray.full",
+                      "bubble.left.and.bubble.right", "video", "music.note", "photo", "paintbrush", "sparkles"]
+        precondition(legacy.allSatisfy { QuicklinkIconCatalog.resolve($0) == $0 })
+        for entry in entries {
+            precondition(LauncherFunctionIcon.Kind.quicklinkIcon(entry.symbol).symbol == entry.glyph)
+            precondition(LauncherFunctionIcon.Kind.windowRoom(entry.symbol).symbol == entry.glyph)
+            guard let icon = DSIconCatalog.image(for: entry.symbol) else { fatalError(entry.symbol) }
+            precondition(icon.isTemplate && icon.size == NSSize(width: 16, height: 16))
+        }
         for locale in ApplicationLanguage.allCases where locale != .system {
             let bundle = DSIconCatalog.bundle(for: locale)
             let names = entries.map { DSIconCatalog.name(for: $0.symbol, bundle: bundle) }
@@ -861,6 +902,7 @@ extension ScriptCommandsRegression {
         for scheme in [ColorScheme.light, .dark] {
             NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             app.preferences.appearance = scheme == .dark ? "dark" : "light"
+            if language == "zh-Hans" { try await catalogPreview(scheme, target: target) }
             for glass in [true, false] {
                 SurfaceCompatibility.state.liquidGlassEnabled = glass
                 let room = WindowRoomCaptureForm(app: app, initial: WindowRoom(name: "Studio"), captureOnOpen: false)

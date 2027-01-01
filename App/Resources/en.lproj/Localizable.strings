@@ -1924,3 +1924,9 @@
 "iconPicker.photo" = "Photo";
 "iconPicker.paint" = "Paint";
 "iconPicker.sparkles" = "Sparkles";
+"iconPicker.note" = "Note";
+"iconPicker.mail" = "Mail";
+"iconPicker.cloud" = "Cloud";
+"iconPicker.workspace" = "Workspace";
+"iconPicker.split" = "Split view";
+"iconPicker.idea" = "Idea";

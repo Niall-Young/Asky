@@ -1924,3 +1924,9 @@
 "iconPicker.photo" = "사진";
 "iconPicker.paint" = "붓";
 "iconPicker.sparkles" = "반짝임";
+"iconPicker.note" = "메모";
+"iconPicker.mail" = "메일";
+"iconPicker.cloud" = "클라우드";
+"iconPicker.workspace" = "작업 공간";
+"iconPicker.split" = "화면 분할";
+"iconPicker.idea" = "아이디어";

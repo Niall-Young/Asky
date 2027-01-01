@@ -44,8 +44,9 @@ enum LauncherCommandArtworkRegression {
             precondition(MingCute.hasSymbol(kind.symbol), "Missing fallback for \(name)")
             names.insert(name)
         }
-        // The two display-move commands reuse tiling artwork.
-        precondition(names.count == 153 && names.count == kinds.count - 2)
+        // Display moves now exist only in the tiling catalog.
+        precondition(names.count == 153 && names.count == kinds.count,
+                     "Expected 153 distinct command assets, got \(names.count) for \(kinds.count) commands")
         precondition(names.contains("Launcher-screenshotPinFromClipboard"))
         precondition(ScreenshotCommand.allCommandIDs.count == 7)
         precondition(Kind.searchCommand("newChat").assetName == "Launcher-newChat")
@@ -78,7 +79,7 @@ enum LauncherCommandArtworkRegression {
             precondition(Kind.searchCommand(panel.id).assetName == "Launcher-\(panel.id)")
         }
         let custom = Kind.windowRoom("square.grid.2x2")
-        precondition(custom.assetName == nil && custom.symbol == "square.grid.2x2")
+        precondition(custom.assetName == nil && custom.symbol == "picker-grid")
         kinds.append(custom)
         kinds += SystemSettingCatalog.all.map(Kind.systemSetting)
         try verifyPluginIcons()

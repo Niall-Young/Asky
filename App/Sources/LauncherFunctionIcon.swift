@@ -32,12 +32,7 @@ extension PluginIconColor {
 
 /// Includes every symbol supported by earlier Quicklinks, independent of Window Room changes.
 enum QuicklinkIconCatalog {
-    static let symbols = [
-        "link", "globe", "magnifyingglass", "bookmark", "star", "bolt",
-        "folder", "doc.text", "book", "calendar", "map", "pin",
-        "terminal", "chevron.left.forwardslash.chevron.right", "square.grid.2x2", "rectangle.3.group", "macwindow.on.rectangle", "tray.full",
-        "bubble.left.and.bubble.right", "video", "music.note", "photo", "paintbrush", "sparkles",
-    ]
+    static let symbols = DSIconCatalog.entries.map(\.symbol)
 
     static func resolve(_ symbol: String?) -> String {
         guard let symbol, symbols.contains(symbol) else { return "link" }
@@ -218,14 +213,15 @@ struct LauncherFunctionIcon: View {
 
         static func quicklinkIcon(_ symbol: String?) -> Self {
             // Match the purple gradient in Launcher-quickLinks without its search badge.
-            Kind(nil, QuicklinkIconCatalog.resolve(symbol),
+            Kind(nil, DSIconCatalog.glyph(for: QuicklinkIconCatalog.resolve(symbol)),
                  Color(.sRGB, red: 153 / 255, green: 116 / 255, blue: 251 / 255, opacity: 1),
                  gradientEnd: Color(.sRGB, red: 69 / 255, green: 46 / 255, blue: 125 / 255, opacity: 1))
         }
 
         static func windowRoom(_ symbol: String = WindowRoom.defaultIconSymbol) -> Self {
             let glyph = MingCute.resolvedSymbol(symbol, fallback: WindowRoom.defaultIconSymbol)
-            return Kind(glyph == WindowRoom.defaultIconSymbol ? "window-room" : nil, glyph, ToolIconPalette.indigo)
+            return Kind(glyph == WindowRoom.defaultIconSymbol ? "window-room" : nil,
+                        DSIconCatalog.glyph(for: glyph), ToolIconPalette.indigo)
         }
 
         static func windowTiling(_ command: WindowTilingCommand) -> Self {

@@ -269,8 +269,10 @@ public struct WindowRoom: Codable, Identifiable, Equatable, Hashable, Sendable {
 public enum WindowRoomIconCatalog {
     public static let curatedSymbols: [String] = [
         "rectangle.3.group",
+        "picker-split",
         "macwindow.on.rectangle",
         "square.grid.2x2",
+        "picker-workspace",
         "chevron.left.forwardslash.chevron.right",
         "terminal",
         "doc.text",
@@ -279,6 +281,8 @@ public enum WindowRoomIconCatalog {
         "video",
         "bubble.left.and.bubble.right",
         "tray.full",
+        "picker-mail",
+        "picker-note",
         "sparkles",
     ]
 }

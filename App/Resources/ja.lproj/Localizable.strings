@@ -1924,3 +1924,9 @@
 "iconPicker.photo" = "写真";
 "iconPicker.paint" = "絵筆";
 "iconPicker.sparkles" = "きらめき";
+"iconPicker.note" = "メモ";
+"iconPicker.mail" = "メール";
+"iconPicker.cloud" = "クラウド";
+"iconPicker.workspace" = "ワークスペース";
+"iconPicker.split" = "分割表示";
+"iconPicker.idea" = "アイデア";
