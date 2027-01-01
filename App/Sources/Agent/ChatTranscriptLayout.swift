@@ -163,7 +163,7 @@ enum ChatTranscriptBubbleLayout {
             }
         }
 
-        for index in 1..<entries.count {
+        for index in entries.indices.dropFirst() {
             let prev = entries[index - 1]
             let curr = entries[index]
             let linked = prev.side != nil

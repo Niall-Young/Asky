@@ -4,6 +4,56 @@ import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct TranscriptLedgerTests {
+    @Test func coalescedSnapshotsMatchEagerToolAndFormTranscript() {
+        let time = Date(timeIntervalSince1970: 100)
+        let narration = "正在查找 Swift 🧑🏽‍💻<asky-split/>checking"
+        let reply = """
+        已找到 result
+        ```swift
+        let marker = "<asky-split/>"
+        ```
+        <asky-split/>
+        <asky-form>
+        {"id":"title","type":"text","label":"标题"}
+        </asky-form>
+        """
+        func replay(stride: Int) -> [TranscriptLedger.Entry] {
+            var ledger = TranscriptLedger(conversationID: "chat")
+            ledger.beginTask("t")
+            for text in [narration, reply] {
+                var raw = ""
+                for character in text {
+                    raw.append(character)
+                    if raw.count.isMultiple(of: stride) {
+                        ledger.applyStreamingSnapshot(taskID: "t", fullText: raw)
+                    }
+                }
+                let draft = ledger.applyStreamingSnapshot(taskID: "t", fullText: raw)
+                #expect(draft.map(\.text) == AgentMessageSplit.preview(text))
+                if text == narration {
+                    ledger.recordToolCall(taskID: "t", callID: "call", toolName: "lookup", createdAt: time)
+                    ledger.applyToolResult(taskID: "t", callID: "call", status: .completed)
+                } else {
+                    ledger.commitFinalReply(taskID: "t", fullText: raw, createdAt: time)
+                }
+            }
+            // Draft entries retain their first snapshot's wall-clock timestamp.
+            // Independent replays must agree on every other field and the order.
+            return ledger.entries.map { entry in
+                var comparable = entry
+                if entry.kind == .assistant {
+                    #expect(entry.createdAt != nil)
+                    comparable.createdAt = nil
+                }
+                return comparable
+            }
+        }
+        let eager = replay(stride: 1)
+        #expect(eager.map(\.kind) == [.toolNarration, .tool(.completed), .assistant])
+        #expect(replay(stride: 7) == eager)
+        #expect(replay(stride: 1024) == eager)
+    }
+
     @Test func optimisticSendKeySurvivesPersistenceIDReplacementAndSnapshotRaces() {
         var ledger = TranscriptLedger(conversationID: "conv-1")
         let optimistic = ledger.appendOptimisticUserMessage(sendKey: "sk-1", text: "你好，查一下明天日程")

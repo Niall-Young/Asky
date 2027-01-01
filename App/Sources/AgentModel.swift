@@ -125,6 +125,7 @@ final class AgentModel: AgentWindowState {
     var activeLaneOrder: [String] = []
     let parallelGroupID = UUID().uuidString
     var lastState: AgentTaskState?
+    @ObservationIgnored var replyPresentationVisible = true
     var finishingStreams: [String: ReplyBubbleStream] = [:]
     @ObservationIgnored var onReplyCompleted: ((String) -> Void)?
     @ObservationIgnored var draftSaveTasks: [String: Task<Void, Never>] = [:]
@@ -1169,6 +1170,11 @@ final class AgentModel: AgentWindowState {
         let taskID: String? = lane.taskID
         let replyStream = lane.replyStream
         func append(_ item: ChatItem) { appendTrimmed(item, lane: lane) }
+        // Heartbeats and repeated running states must not defeat delta coalescing.
+        switch event {
+        case .textDelta, .message, .heartbeat, .taskState(_, .running), .taskState(_, .starting): break
+        default: replyStream.flushDraft()
+        }
         switch event {
         case .taskState(let id, let s):
             guard !lane.isStopped || s.isTerminal else { return }
@@ -1196,15 +1202,13 @@ final class AgentModel: AgentWindowState {
         case .textDelta(let id, let text):
             guard id == taskID, !lane.isStopped, !lane.ledger.isTerminal(taskID: id) else { return }
             lane.streaming += text
-            _ = lane.ledger.applyStreamingSnapshot(taskID: id, fullText: lane.streaming)
-            replyStream.receive(lane.streaming, responseID: id)
+            lane.requestDraft()
             lane.recordBackendActivity(for: id)
         case .message(let id, let text):
             guard id == taskID, !lane.isStopped, !lane.ledger.isTerminal(taskID: id) else { return }
-            _ = lane.ledger.applyStreamingSnapshot(taskID: id, fullText: text)
-            replyStream.receive(text, responseID: id)
             lane.pendingReply = text
             lane.streaming = text
+            lane.requestDraft()
             lane.clearLongWaitStatus()
         case .toolCall(let id, let req):
             guard !lane.ledger.isTerminal(taskID: id) else { return }
@@ -1315,6 +1319,7 @@ final class AgentModel: AgentWindowState {
         let state = lane.state
         let taskID: String? = lane.taskID
         let replyStream = lane.replyStream
+        replyStream.flushDraft()
         let pendingReply = lane.pendingReply ?? (state == .completed ? lane.streaming : nil)
         let pendingToolRequests = lane.pendingToolRequests
         lane.clearLongWaitStatus()
@@ -1365,7 +1370,7 @@ final class AgentModel: AgentWindowState {
         }
         let shouldStreamFinalReply = (state == .completed || state == .awaitingInput)
             && !lane.isStopped && replyID != nil
-        if shouldStreamFinalReply, !suspended, let taskID {
+        if replyPresentationVisible, shouldStreamFinalReply, !suspended, let taskID {
             finishingStreams[taskID] = replyStream
             replyStream.onSettled = { [weak self] in self?.finishingStreams[taskID] = nil }
             let bubbles = items.filter { $0.responseID == taskID && $0.kind == .assistant }

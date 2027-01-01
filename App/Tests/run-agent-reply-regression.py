@@ -79,6 +79,7 @@ if test_source == "ComposerModelRegression.swift":
     test_files.append(root / "App/Tests/PreviewZoomRegression.swift")
 if test_source == "ParallelLanesRegression.swift":
     test_files.append(root / "App/Tests/AgentInteractionRegression.swift")
+    test_files.append(root / "App/Tests/AgentStreamingRegression.swift")
 if test_source == "AgentReplyRegression.swift":
     test_files += [root / "App/Tests/AgentReactionRegression.swift", root / "App/Tests/ApprovalMenuRegression.swift",
                    root / "App/Tests/ChatCardTemplateRegression.swift"]
@@ -121,7 +122,8 @@ with (bundle / "Info.plist").open("wb") as output:
     plistlib.dump({"CFBundleExecutable": "AgentReplyRegression", "CFBundleIdentifier": "app.asky.reply-regression",
                   "CFBundleName": "AgentReplyRegression", "CFBundlePackageType": "APPL", activation_key: True, "KHSourceRoot": str(root)}, output)
 subprocess.run(["codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
-if test_source in ("ComposerModelRegression.swift", "ChatSharePreviewRegression.swift", "UserMessageCollapseRegression.swift"):
+if test_source in ("ComposerModelRegression.swift", "ChatSharePreviewRegression.swift", "UserMessageCollapseRegression.swift",
+                    "ParallelLanesRegression.swift"):
     if test_source == "ComposerModelRegression.swift":
         for language in ("zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "es", "pt"):
             with tempfile.TemporaryDirectory(prefix="Asky-Effort-") as home:

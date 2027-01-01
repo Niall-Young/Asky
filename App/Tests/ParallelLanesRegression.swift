@@ -103,8 +103,11 @@ enum ParallelLanesRegression {
                 print("PASS offline Agent controls and panel teardown")
                 return
             }
+            try await streamingLifecycle()
             try await streamingAndWaiting()
             try await run()
+            try check(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible))
+            try check(Keychain.systemOperationCount == 0)
             print("PASS parallel lanes, targeted correction, cold form and clarification resume")
         } catch {
             print("FAIL parallel lanes", error)

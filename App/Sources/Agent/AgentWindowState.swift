@@ -46,7 +46,7 @@ import ToolService
     func toggleCardReaction(_ emoji: String, for messageID: String, cardID: String)
 }
 
-struct AgentWaitingTurn {
+struct AgentWaitingTurn: Equatable {
     let taskID: String
     let startedAt: Date
     let state: AgentTaskState

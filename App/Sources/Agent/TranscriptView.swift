@@ -155,8 +155,88 @@ private struct TranscriptHistoryLoadingRow: View {
     }
 }
 
+/// A typewriter frame changes only the text of existing streaming bubbles. Keep the
+/// exact group membership and seams from the canonical calculation until an input
+/// that can affect them changes. The source array shares storage between frames.
+@MainActor
+final class TranscriptLayoutCache {
+    private struct Lane: Equatable {
+        let id: String
+        let prompt: String
+        let startedAt: Date
+        let state: AgentTaskState
+        let stopped: Bool
+    }
+
+    private struct StreamShape: Equatable {
+        let hidden: Set<String>
+        let items: [ChatItem]
+
+        @MainActor init(_ stream: ReplyBubbleStream) {
+            hidden = stream.hiddenItemIDs
+            items = stream.visible.map { item in
+                var shape = item
+                shape.text = ""
+                return shape
+            }
+        }
+    }
+
+    private struct Key: Equatable {
+        let items: [ChatItem]
+        let hasNewer: Bool
+        let lanes: [Lane]
+        let waiting: AgentWaitingTurn?
+        let streams: [String: StreamShape]
+    }
+
+    private var key: Key?
+    private var groups: [ChatResponseGroup] = []
+    private var layouts: [ChatGroupBubbleLayout] = []
+    private var bindings: [(group: Int, responseID: String, indices: [Int])] = []
+    #if DEBUG
+    private(set) var rebuildCount = 0
+    #endif
+
+    func resolve(_ items: [ChatItem], model: any AgentWindowState)
+        -> (groups: [ChatResponseGroup], layouts: [ChatGroupBubbleLayout]) {
+        let runtime = model.runtime
+        let streams = runtime?.activeStreamsByResponseID ?? [:]
+        let lanes = (runtime?.activeLaneOrder ?? []).compactMap { id -> Lane? in
+            guard let lane = runtime?.activeLanes[id] else { return nil }
+            return Lane(id: id, prompt: lane.userMessageID, startedAt: lane.startedAt,
+                        state: lane.state, stopped: lane.isStopped)
+        }
+        let next = Key(items: items, hasNewer: model.hasNewer, lanes: lanes,
+                       waiting: model.waitingTurn, streams: streams.mapValues(StreamShape.init))
+        if next != key {
+            #if DEBUG
+            rebuildCount += 1
+            #endif
+            key = next
+            groups = Transcript.makeGroups(from: items, model: model)
+            layouts = ChatTranscriptBubbleLayout.resolve(groups)
+            bindings = groups.indices.compactMap { index in
+                let group = groups[index]
+                let id = group.items.first?.responseID ?? group.id
+                guard !group.streamingReply.isEmpty, let stream = streams[id] else { return nil }
+                // A parallel reply may have saved narrations in several separate segments.
+                let ids = Set(group.streamingReply.map(\.id))
+                return (index, id, stream.visible.indices.filter { ids.contains(stream.visible[$0].id) })
+            }
+        } else {
+            for binding in bindings {
+                guard let stream = streams[binding.responseID] else { continue }
+                groups[binding.group].streamingReply = binding.indices.map { stream.visible[$0] }
+            }
+        }
+        return (groups, layouts)
+    }
+}
+
 @MainActor
 private final class TranscriptLayoutContext {
+    let cache = TranscriptLayoutCache()
     let viewport = TranscriptViewport()
     let activity = TranscriptScrollActivity()
     lazy var stabilizer = TranscriptLayoutStabilizer(
@@ -291,8 +371,7 @@ struct Transcript: View {
     var body: some View {
         GeometryReader { geometry in
             let displayedItems = pacer.visibleItems(from: items)
-            let allGroups = Self.makeGroups(from: displayedItems, model: model)
-            let groupLayouts = ChatTranscriptBubbleLayout.resolve(allGroups)
+            let (allGroups, groupLayouts) = layoutContext.cache.resolve(displayedItems, model: model)
             let thinkingGroupID = allGroups.last(where: \.showsThinkingIndicator)?.id
             let phase = TranscriptReplyTransition.Phase(
                 thinkingGroupID: thinkingGroupID,
