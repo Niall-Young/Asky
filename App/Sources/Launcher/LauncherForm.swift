@@ -61,6 +61,7 @@ enum LauncherForm {
         }
         switch Int(event.keyCode) {
         case kVK_Escape:
+            if DSIntegerScrubber.cancel(in: event.window) { return true }
             model.closeForm()
         case kVK_Return, kVK_ANSI_KeypadEnter:
             guard modifiers == .command || (modifiers.isEmpty && model.snippetForm?.isPrompt == true) else { return false }

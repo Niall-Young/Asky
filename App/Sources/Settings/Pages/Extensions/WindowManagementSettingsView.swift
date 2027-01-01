@@ -284,7 +284,7 @@ struct WindowCommandSettingsRow: View {
                     DSDisclosureTitle(title: title, expanded: $expanded, fillsRow: true)
                         .accessibilityIdentifier("window-command-disclosure-" + command.id.rawValue)
                 } else {
-                    DSLabel(title).dsTextStyle(.body).lineLimit(1).help(title)
+                    DSLabel(title).dsTextStyle(.cellTitle).lineLimit(1).help(title)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 WindowAliasField(title: title, identifier: "window-command-alias-" + command.id.rawValue,

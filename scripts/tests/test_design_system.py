@@ -14,6 +14,21 @@ spec.loader.exec_module(rules)
 
 
 class DesignSystemTokenTests(unittest.TestCase):
+    def test_settings_row_labels_use_cell_title(self):
+        source = scripts.parent / "App/Sources"
+        for path, labels in (
+            ("DesignSystem/Components/DSCells.swift", ["DSLabel(title)"]),
+            ("Settings/Components/HorizontalForm.swift", ["configuration.label"]),
+            ("Settings/Components/SettingsInputFields.swift", ["configuration.label", "DSLabel(title)"]),
+            ("Settings/Components/SettingsMetrics.swift", ["DSLabel(title)"]),
+            ("Settings/Pages/Extensions/WindowManagementSettingsView.swift", ["DSLabel(title)"]),
+            ("Settings/Pages/Extensions/WindowRoomEditorDialog.swift", ["DSLabel(label)", "DSLabel(axis)"]),
+        ):
+            code = rules._swift_code((source / path).read_text())
+            for label in labels:
+                self.assertIn(label + ".dsTextStyle(.cellTitle)", code, path)
+            self.assertNotRegex(code, r"configuration\.label\.font\(")
+
     def test_settings_input_height(self):
         for name in ("DSInput", "DSSecureField", "DSAddressField", "DSIconInput", "DSPathField", "TextField"):
             field = name + '(text: value)' + (' {}' if name == "DSPathField" else '')

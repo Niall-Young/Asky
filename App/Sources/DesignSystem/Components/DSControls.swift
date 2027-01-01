@@ -431,7 +431,7 @@ struct DSPositionGrid: View {
         let gap = DSSpacing.sm
         let columns = Array(repeating: GridItem(.flexible(), spacing: gap), count: 3)
         VStack(alignment: .leading, spacing: gap) {
-            DSLabel(L10n.text("位置")).dsTextStyle(.body)
+            DSLabel(L10n.text("位置")).dsTextStyle(.cellTitle)
             LazyVGrid(columns: columns, spacing: gap) {
                 ForEach(Self.icons.indices, id: \.self) { position in
                     let selected = selectedIndex == position

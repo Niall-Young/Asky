@@ -4586,7 +4586,24 @@ extension LauncherWindowRegression {
         try require(frame == secondary.visibleFrame, "Maximize must ignore window and screen margins")
     }
 
+    private static func checkIntegerScrubbing() throws {
+        try require(!DSIntegerScrub.accepts(prefix: false, option: false), "plain click must reach the editor")
+        try require(DSIntegerScrub.accepts(prefix: true, option: false) &&
+                    DSIntegerScrub.accepts(prefix: false, option: true), "prefix and Option must start drags")
+        var width = DSIntegerScrub(anchor: 0, value: 50, limits: 8...100)
+        for x in [0.25, 0.5, 1.75, 1.5, 2.49] {
+            try require(width.move(to: x) == nil, "fractional jitter changed a percentage")
+        }
+        try require(width.move(to: 2.5) == 51 && width.move(to: 0) == 50 && width.move(to: -2.5) == 49,
+                    "each 2.5 points must step by one in either direction")
+        try require(width.move(to: -500) == 8 && width.move(to: -497.5) == 9 &&
+                    width.move(to: 500) == 100, "size bounds and reversal")
+        var origin = DSIntegerScrub(anchor: 10, value: 90, limits: 0...92)
+        try require(origin.move(to: 22) == 92 && origin.move(to: -300) == 0, "origin bounds")
+    }
+
     private static func checkWindowLayouts() async throws {
+        try checkIntegerScrubbing()
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
@@ -4852,7 +4869,10 @@ extension LauncherWindowRegression {
                                           settings: AppModel? = nil, draft: WindowRoomCaptureForm? = nil) async throws {
         let probe = DSActionProbe()
         func tree(_ node: NSView) -> [NSView] { [node] + node.subviews.flatMap { tree($0) } }
-        let panel = LauncherPanel()
+        // A deferred LauncherPanel has no window number for synthetic dialog key events.
+        let panel: NSWindow = name.hasPrefix("settings-")
+            ? SettingsEditingWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+            : LauncherPanel()
         panel.setContentSize(size)
         let dark = NSApp.appearance?.name == .darkAqua
         var measurements: [String: [CGRect]] = [:]
@@ -4952,6 +4972,20 @@ extension LauncherWindowRegression {
             try await checkSelection(0, nil)
             print("PASS window presets: default, apply, Custom retains keys, clear, edit and add")
         }
+        if name == "launcher-editor" || name.hasPrefix("settings-") {
+            let title = DSTypography.Token.cellTitle
+            try require(title.font == NSFont.systemFont(ofSize: 14, weight: .regular) && title.lineHeight == 22,
+                        "room labels must use the regular 14/22 cell title")
+            let axes = name == "settings-empty" ? [] : ["W", "H", "X", "Y"]
+            for label in axes + ["其他窗口", "自动启动应用", "使用首选间距"].map({ L10n.text($0, table: .windowManagement) }) {
+                guard let text = measurements["roomLabel-" + label]?.last,
+                      let control = measurements["roomControl-" + label]?.last else {
+                    throw NSError(domain: "Missing room row " + label, code: 4)
+                }
+                try require(abs(text.height - title.lineHeight) <= 0.5 && abs(text.midY - control.midY) <= 0.5,
+                            "room label geometry \(label) \(text) vs \(control)")
+            }
+        }
         if name == "launcher-editor" {
             guard let inspector = measurements["roomInspector"]?.last, let footer = measurements["roomFooter"]?.last else {
                 throw CocoaError(.coderValueNotFound)
@@ -5020,6 +5054,55 @@ extension LauncherWindowRegression {
                 let maximum = previews[4], half = previews[3], rightHalf = previews[5]
                 try require(half.width < maximum.width && rightHalf.minX > half.minX && rightHalf.height == half.height,
                             "half tile did not update preview \(maximum) \(half) \(rightHalf)")
+                let scrubbers = tree(host).compactMap { $0 as? DSIntegerScrubber.Surface }.sorted {
+                    let a = $0.convert($0.bounds, to: host), b = $1.convert($1.bounds, to: host)
+                    return a.minY == b.minY ? a.minX < b.minX : a.minY < b.minY
+                }
+                try require(scrubbers.count == 4, "four scrub targets")
+                let widthScrubber = scrubbers[0]
+                func mouse(_ type: NSEvent.EventType, x: CGFloat, option: Bool = true) -> NSEvent {
+                    let point = widthScrubber.convert(CGPoint(x: x, y: widthScrubber.bounds.midY), to: nil)
+                    return NSEvent.mouseEvent(with: type, location: point, modifierFlags: option ? .option : [],
+                        timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0,
+                        clickCount: 1, pressure: 1)!
+                }
+                let initial = draft.room
+                let prefix = widthScrubber.convert(CGPoint(x: 8, y: widthScrubber.bounds.midY), to: host.superview)
+                try require(host.hitTest(prefix) === widthScrubber, "prefix must receive the mouse down")
+                widthScrubber.mouseDown(with: mouse(.leftMouseDown, x: 55, option: false))
+                try require(!DSIntegerScrubber.cancel(in: panel), "ordinary field click intercepted")
+                let unit = widthScrubber.bounds.maxX - 4
+                widthScrubber.mouseDown(with: mouse(.leftMouseDown, x: unit))
+                try require(DSIntegerScrubber.cancel(in: panel), "Option drag must include the unit")
+                widthScrubber.mouseDown(with: mouse(.leftMouseDown, x: 55))
+                widthScrubber.flagsChanged(with: NSEvent.keyEvent(with: .flagsChanged, location: .zero,
+                    modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                    characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(kVK_Option))!)
+                try require(draft.room == initial && !DSIntegerScrubber.cancel(in: panel), "release Option to stop")
+                widthScrubber.mouseDown(with: mouse(.leftMouseDown, x: 55))
+                NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: panel)
+                try require(!DSIntegerScrubber.cancel(in: panel), "losing focus must end a drag")
+                widthScrubber.mouseDown(with: mouse(.leftMouseDown, x: 55))
+                widthScrubber.mouseDragged(with: mouse(.leftMouseDragged, x: 57.5))
+                try await settle()
+                guard case .relative(let live) = draft.room.items[0].placement,
+                      let wider = measurements[key]?.last else { throw CocoaError(.coderValueNotFound) }
+                try require(live.width == 0.51 && live.x == 0.49 && wider.width > previews[8].width &&
+                            draft.room.items[1] == other, "Option drag must update the preview and clamp origin")
+                let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .option, timestamp: 0,
+                    windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                    isARepeat: false, keyCode: UInt16(kVK_Escape))!
+                try require(escape.window === panel, "Escape must target the offscreen settings window")
+                NSApp.sendEvent(escape)
+                try await settle()
+                try require(draft.room == initial, "Escape must restore the exact preset: \(draft.room.items[0].placement)")
+                widthScrubber.mouseDown(with: mouse(.leftMouseDown, x: 8, option: false))
+                widthScrubber.mouseDragged(with: mouse(.leftMouseDragged, x: 5.5, option: false))
+                widthScrubber.mouseUp(with: mouse(.leftMouseUp, x: 5.5, option: false))
+                try await settle()
+                guard case .relative(let narrower) = draft.room.items[0].placement else { throw CocoaError(.coderValueNotFound) }
+                try require(narrower.width == 0.49 && !DSIntegerScrubber.cancel(in: panel), "prefix drag and release")
+                print("PASS room label centers, Option and prefix drags, live preview, bounds and Escape")
                 let grid = L10n.text("九宫格", table: .windowManagement)
                 try require(!choices.contains { $0.itemTitles.contains(grid) }, "redundant placement selector")
                 _ = try await press("room-grid")

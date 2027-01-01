@@ -235,9 +235,9 @@ struct WindowRoomEditor: View {
 
     private func option<Control: View>(_ label: String, @ViewBuilder control: () -> Control) -> some View {
         HStack(spacing: DSSpacing.sm) {
-            DSLabel(label).dsTextStyle(.caption, color: DSColor.Text.secondary)
+            DSLabel(label).dsTextStyle(.cellTitle).dsGeometrySample("roomLabel-" + label)
             Spacer(minLength: 0)
-            control()
+            control().dsGeometrySample("roomControl-" + label)
         }.frame(minHeight: DSSizing.formInputHeight)
     }
 
@@ -373,18 +373,38 @@ private struct WindowPlacementPicker: View {
 
     private func percent(_ axis: String, _ key: WritableKeyPath<WindowRoomNormalizedRect, Double>,
                          _ rect: WindowRoomNormalizedRect) -> some View {
-        WindowPercentInput(axis: axis, value: rect[keyPath: key], variant: variant) { percent in
+        let origin = key == \.x || key == \.y
+        let minimum = Int((WindowRoomNormalizedRect.minimumExtent * 100).rounded(.up))
+        let placement = row.placement
+        let wasEditing = editingCoordinates
+        return WindowPercentInput(axis: axis, value: rect[keyPath: key], variant: variant,
+                                  limits: origin ? 0...(100 - minimum) : minimum...100) { percent in
             // A field editor can echo the newly displayed, rounded value while resigning focus.
             // Keep the exact preset and its gap behavior until the user changes the percentage.
-            guard var current = coordinates,
+            guard let current = coordinates,
                   (current[keyPath: key] * 100).rounded() != (percent * 100).rounded() else { return }
             editingCoordinates = true
-            current[keyPath: key] = percent
-            // An explicit origin edit takes precedence over an oversized captured window.
-            if key == \.x { current.width = min(current.width, 1 - percent) }
-            if key == \.y { current.height = min(current.height, 1 - percent) }
-            row.placement = .relative(current.clamped())
+            row.placement = .relative(adjusted(current, key: key, percent: percent))
+        } scrub: { number in
+            // Always start from the same rectangle so reversing a drag restores the other axis.
+            guard let number, number != Int((rect[keyPath: key] * 100).rounded()) else {
+                row.placement = placement
+                editingCoordinates = wasEditing
+                return
+            }
+            editingCoordinates = true
+            row.placement = .relative(adjusted(rect, key: key, percent: Double(number) / 100))
         }
+    }
+
+    private func adjusted(_ rect: WindowRoomNormalizedRect,
+                          key: WritableKeyPath<WindowRoomNormalizedRect, Double>, percent: Double) -> WindowRoomNormalizedRect {
+        var current = rect
+        current[keyPath: key] = percent
+        // An explicit origin edit takes precedence over an oversized captured window.
+        if key == \.x { current.width = min(current.width, 1 - percent) }
+        if key == \.y { current.height = min(current.height, 1 - percent) }
+        return current.clamped()
     }
 }
 
@@ -392,13 +412,16 @@ private struct WindowPercentInput: View {
     let axis: String
     let value: Double
     let variant: DSFieldVariant
+    let limits: ClosedRange<Int>
     let change: (Double) -> Void
+    let scrub: (Int?) -> Void
+    private let prefixWidth: CGFloat = 16
     @State private var draft: String?
 
     var body: some View {
         HStack(spacing: DSSpacing.sm) {
-            DSLabel(axis).dsTextStyle(.body, color: DSColor.Text.secondary)
-                .frame(width: 16, alignment: .leading)
+            DSLabel(axis).dsTextStyle(.cellTitle)
+                .frame(width: prefixWidth, alignment: .leading).dsGeometrySample("roomLabel-" + axis)
             DSInput(text: Binding(get: { draft ?? String(Int((value * 100).rounded())) }, set: { text in
                 if text.isEmpty { draft = ""; return }
                 guard let number = Int(text), (0...100).contains(number) else { return }
@@ -406,10 +429,17 @@ private struct WindowPercentInput: View {
                 change(Double(number) / 100)
             }), placeholder: axis, variant: variant, submit: { draft = nil },
             focusChanged: { if !$0 { draft = nil } })
+            .dsGeometrySample("roomControl-" + axis)
             .onChange(of: value) { _, new in
                 if let draft, Int(draft) != Int((new * 100).rounded()) { self.draft = nil }
             }
             DSLabel("%").dsTextStyle(.body, color: DSColor.Text.secondary)
+        }
+        .overlay {
+            DSIntegerScrubber(value: Int((value * 100).rounded()), limits: limits, prefixWidth: prefixWidth) { number in
+                draft = nil
+                scrub(number)
+            }
         }
     }
 }

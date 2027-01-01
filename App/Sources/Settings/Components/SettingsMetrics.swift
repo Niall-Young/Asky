@@ -259,10 +259,7 @@ struct SettingsRowLabel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-            Text(title)
-                .font(.system(size: SettingsMetrics.rowTitleSize))
-                .foregroundStyle(ThemeColor.kText)
-                .settingsRowTitle()
+            DSLabel(title).dsTextStyle(.cellTitle).settingsRowTitle()
             if let subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.system(size: SettingsMetrics.rowSubtitleSize))

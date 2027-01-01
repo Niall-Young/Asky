@@ -50,6 +50,7 @@ struct DSDialogKeyboard: NSViewRepresentable {
                 ?? root.subviews.last(where: { $0 is SettingsDialogOverlay })
             if let top, !isDescendant(of: top) { return false }
             let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if event.keyCode == 53 && DSIntegerScrubber.cancel(in: window) { return true }
             if event.keyCode == 53 && flags.isEmpty {
                 if !event.isARepeat { close() }
                 return true
