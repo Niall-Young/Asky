@@ -944,6 +944,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } catch WindowSearchError.accessibility {
             await presentWindowAccessibilityAlertIfNeeded()
             return .permissionDenied("accessibility")
+        } catch WindowSpaceError.accessibility {
+            await presentWindowAccessibilityAlertIfNeeded()
+            return .permissionDenied("accessibility")
+        } catch let error as WindowSpaceError {
+            let message = L10n.text(error.messageKey)
+            WindowRoomHUD.shared.show(message, kind: .error)
+            return .failed(message)
         } catch is CancellationError {
             return .cancelled
         } catch {

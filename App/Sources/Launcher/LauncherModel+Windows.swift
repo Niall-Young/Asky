@@ -490,6 +490,10 @@ extension LauncherModel {
                 )
             } catch WindowSearchError.accessibility {
                 await AccessibilityAlertPresenter.present(for: app)
+            } catch WindowSpaceError.accessibility {
+                await AccessibilityAlertPresenter.present(for: app)
+            } catch let error as WindowSpaceError {
+                WindowRoomHUD.shared.show(L10n.text(error.messageKey), kind: .error)
             } catch {
                 // Ignore when no movable/resizable window is available behind the launcher.
             }
@@ -575,6 +579,9 @@ extension LauncherModel {
             } catch WindowSearchError.fullScreenDisplayMove {
                 guard model.isCurrentAction(revision) else { return }
                 model.status = L10n.text("请先退出全屏，再切换屏幕")
+            } catch let error as WindowSpaceError {
+                guard model.isCurrentAction(revision) else { return }
+                model.status = L10n.text(error.messageKey)
             } catch WindowSearchError.accessibility {
                 guard model.isCurrentAction(revision) else { return }
                 model.windowSnapshot = nil

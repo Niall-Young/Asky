@@ -99,3 +99,9 @@
 "九宫格" = "Grade 3 × 3";
 "已打开的窗口" = "Janelas abertas";
 "全部应用" = "Todos os apps";
+"桌面空间" = "Espaços";
+"切换到上一个空间" = "Espaço anterior";
+"切换到下一个空间" = "Próximo espaço";
+"将窗口移到上一个空间" = "Mover janela para o espaço anterior";
+"将窗口移到下一个空间" = "Mover janela para o próximo espaço";
+"没有下一个空间时自动新建" = "Criar um espaço quando não houver próximo espaço";

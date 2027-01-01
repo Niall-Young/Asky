@@ -99,3 +99,9 @@
 "九宫格" = "Grille 3 × 3";
 "已打开的窗口" = "Fenêtres ouvertes";
 "全部应用" = "Toutes les apps";
+"桌面空间" = "Espaces";
+"切换到上一个空间" = "Espace précédent";
+"切换到下一个空间" = "Espace suivant";
+"将窗口移到上一个空间" = "Déplacer la fenêtre vers l'espace précédent";
+"将窗口移到下一个空间" = "Déplacer la fenêtre vers l'espace suivant";
+"没有下一个空间时自动新建" = "Créer un espace lorsqu’il n’y a pas d’espace suivant";

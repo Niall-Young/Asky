@@ -1898,3 +1898,13 @@
 "请先安装 Node.js 20 或更高版本，再重试" = "Instala Node.js 20 o posterior y reinténtalo.";
 "无法启用 QuickBU，请检查文件夹权限后重试" = "No se pudo activar QuickBU. Revisa los permisos de la carpeta e inténtalo de nuevo.";
 "QuickBU 安装失败，请检查网络后重试" = "No se pudo instalar QuickBU. Revisa la conexión e inténtalo de nuevo.";
+"无法读取桌面空间信息，请稍后重试" = "No se pudieron leer los espacios. Inténtalo de nuevo más tarde.";
+"请在系统设置 › 键盘 › 键盘快捷键 › 调度中心中启用「向左移动一个空间」" = "Activa “Mover un espacio a la izquierda” en Ajustes del Sistema › Teclado › Funciones rápidas de teclado › Mission Control.";
+"请在系统设置 › 键盘 › 键盘快捷键 › 调度中心中启用「向右移动一个空间」" = "Activa “Mover un espacio a la derecha” en Ajustes del Sistema › Teclado › Funciones rápidas de teclado › Mission Control.";
+"已是第一个桌面空间" = "Ya estás en el primer espacio";
+"已是最后一个桌面空间" = "Ya estás en el último espacio";
+"请先退出全屏，再将窗口移到其他空间" = "Sal de la pantalla completa antes de mover la ventana a otro espacio.";
+"相邻空间是全屏 App，无法移入窗口" = "El espacio contiguo es una app a pantalla completa y no admite ventanas.";
+"该窗口没有可拖动的标题栏，无法移到其他空间" = "Esta ventana no tiene una barra de título arrastrable y no se puede mover a otro espacio.";
+"无法新建桌面空间，请打开调度中心手动添加" = "No se pudo añadir un espacio. Abre Mission Control para añadirlo manualmente.";
+"无法将窗口移到其他空间" = "No se pudo mover la ventana a otro espacio";

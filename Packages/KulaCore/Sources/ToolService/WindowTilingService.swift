@@ -56,6 +56,35 @@ final class WindowTilingController {
             }
         }
 
+        /// Window, traffic light and fullscreen facts needed to carry the window to another Space.
+        func spaceMoveTarget(pid: pid_t?, frame: CGRect, isFullScreen: Bool,
+                             geometry: AXDisplayGeometry) async -> WindowSpaceController.MoveTarget? {
+            switch self {
+            case .external(let ax):
+                guard let pid else { return nil }
+                let (lights, windowID) = await ax.read { window -> (CGRect?, CGWindowID?) in
+                    let lights = [kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, kAXZoomButtonAttribute]
+                        .compactMap { AXWindowHelper.element(window, $0).flatMap(AXWindowHelper.frame(of:)) }
+                        .reduce(nil) { $0?.union($1) ?? $1 }
+                    return (lights, WindowSpaceController.windowID(of: window))
+                }
+                return .init(pid: pid, window: ax.window, windowID: windowID, frame: frame,
+                             trafficLights: lights, isFullScreen: isFullScreen)
+            case .own(let window):
+                NSApp.activate()
+                window.makeKeyAndOrderFront(nil)
+                let lights = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+                    .compactMap { type -> CGRect? in
+                        guard let button = window.standardWindowButton(type), !button.isHidden else { return nil }
+                        return geometry.flip(window.convertToScreen(button.convert(button.bounds, to: nil)))
+                    }
+                    .reduce(nil) { $0?.union($1) ?? $1 }
+                let windowID = window.windowNumber > 0 ? CGWindowID(window.windowNumber) : nil
+                return .init(pid: getpid(), window: nil, windowID: windowID, frame: frame,
+                             trafficLights: lights, isFullScreen: isFullScreen)
+            }
+        }
+
         func write(
             _ placement: WindowTilingEngine.Placement,
             current: CGRect,
@@ -161,6 +190,9 @@ final class WindowTilingController {
         ownWindow: NSWindow?,
         externalPID: pid_t?
     ) async throws {
+        if let direction = command.spaceDirection, !command.movesWindowAcrossSpaces {
+            return try await WindowSpaceController.switchSpace(direction)
+        }
         let target: ResolvedTarget
         if let ownWindow, ownWindow.isVisible, ownWindow.isMovable {
             target = ResolvedTarget(key: .own(ObjectIdentifier(ownWindow)), surface: .own(ownWindow))
@@ -198,6 +230,9 @@ final class WindowTilingController {
         forWindowID id: String,
         in snapshot: LauncherWindowSnapshot
     ) async throws {
+        if let direction = command.spaceDirection, !command.movesWindowAcrossSpaces {
+            return try await WindowSpaceController.switchSpace(direction)
+        }
         if let window = try snapshot.ownWindow(id) {
             try await snapshot.activate(id)
             guard window.isVisible, window.isMovable else { throw WindowSearchError.unavailable }
@@ -272,6 +307,17 @@ final class WindowTilingController {
         }
 
         let catalogEntry = WindowTilingCatalog.command(command)
+
+        // 0. Carry the window to an adjacent Space
+        if catalogEntry.kind == .space, let direction = command.spaceDirection {
+            var pid: pid_t?
+            if case .external(let key) = target.key { pid = key.pid }
+            guard let moveTarget = await target.surface.spaceMoveTarget(
+                pid: pid, frame: currentFrame, isFullScreen: isFullScreen, geometry: displays.geometry
+            ) else { throw WindowSearchError.unavailable }
+            return try await WindowSpaceController.moveWindow(moveTarget, direction: direction,
+                                                              createsSpaceAtEnd: options.createsSpaceAtEnd)
+        }
 
         // 1. Toggle Fullscreen
         if catalogEntry.kind == .fullscreen {

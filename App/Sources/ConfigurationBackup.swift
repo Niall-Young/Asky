@@ -289,7 +289,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "notepadEnabled", "showNotepadMenuBarIcon", "notepadHotKey"]
         case .windows:
             ["windowManagementEnabled", "windowDragSnapEnabled", "windowManagementShowInLauncher", "windowGap", "windowScreenGap", "windowCycleMode",
-             "windowWrapsDisplays", "windowKeepsProportions", "windowCommandHotKeys", "windowShortcutPreset", "disabledWindowCommands",
+             "windowWrapsDisplays", "windowKeepsProportions", "windowMoveCreatesSpace", "windowCommandHotKeys", "windowShortcutPreset", "disabledWindowCommands",
              "windowCommandAliases", "windowRooms", "windowManagementHotKey"]
         case .scriptCommands: ["scriptAliases", "scriptHotKeys"]
         case .quicklinks: ["quicklinks", "quicklinkHotKeys"]
