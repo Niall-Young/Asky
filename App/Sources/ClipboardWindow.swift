@@ -135,6 +135,7 @@ final class ClipboardController {
     @ObservationIgnored private(set) var payloadTask: Task<Void, Never>?
     @ObservationIgnored private var previewWarmup: Task<Void, Never>?
     private var searchGeneration = 0
+    private(set) var listResetRevision = 0
     private var pendingDeletionIDs: Set<String> = []
     private var clearingHistory = false
     private var searchRevision: Int?
@@ -925,6 +926,9 @@ final class ClipboardController {
             case .unchanged:
                 return
             case .page(let boundary, let hasMore, let changedItems):
+                // Reset on an accepted search, even if selection and all row IDs stay
+                // the same. Debounced edits, periodic refreshes and paging leave it alone.
+                if resetSelection { self.listResetRevision = generation }
                 // Capture before the next refresh; a write during the scan must trigger another read.
                 if !append { self.searchRevision = revision; self.lastFullRefresh = Date() }
                 let selectedID = resetSelection ? nil : self.selectedItem?.id
@@ -1481,7 +1485,8 @@ private struct ClipboardListView: View, Equatable {
         let showsDetail = selectedID != nil
         HStack(spacing: 0) {
             ScrollViewReader { proxy in
-                LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "clipboard-list-origin") {
+                LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "clipboard-list-origin",
+                                   search: .clipboard(revision: controller.listResetRevision)) {
                     LazyVStack(spacing: LauncherLayout.rowSpacing) {
                         ForEach(controller.items) { item in
                             ClipboardHistoryRow(item: item, controller: controller, selected: item.id == selectedID) {
@@ -1500,6 +1505,7 @@ private struct ClipboardListView: View, Equatable {
                     .padding(.top, LauncherLayout.listTopPadding)
                     .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
                 }
+                .onChange(of: controller.listResetRevision) { pointerSelectedID = nil }
                 .onChange(of: controller.selection) { _, selection in
                     let selectedID = controller.selectedItem?.id
                     let fromPointer = pointerSelectedID == selectedID && selectedID != nil

@@ -57,8 +57,9 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
     @State private var pointerSelection: Int?
 
     var body: some View {
+        let search = LauncherListSearch.plugin(query: query, tags: launcher?.selectedTags ?? [])
         ScrollViewReader { proxy in
-            LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "plugin-list-origin") {
+            LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "plugin-list-origin", search: search) {
                 DSLauncherGrid(columns: columns) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
                         if columns == 1, let group = item.listGroup, index == 0 || rows[index - 1].listGroup != group {
@@ -71,6 +72,7 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
                 .padding(.top, columns == 1 && rows.first?.listGroup != nil ? 0 : LauncherLayout.listTopPadding)
                 .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
             }
+            .onChange(of: search) { pointerSelection = nil }
             .onChange(of: selection, initial: true) { previous, index in
                 // A fresh list already starts at the top. A deferred origin scroll can undo
                 // the first user scroll while SwiftUI finishes laying out the new page.
@@ -80,10 +82,6 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
                 if fromPointer { return }
                 if index == 0 { proxy.scrollTo("plugin-list-origin", anchor: .top) }
                 else if rows.indices.contains(index) { proxy.scrollTo(rows[index].id, anchor: .center) }
-            }
-            .onChange(of: query) { _, _ in
-                pointerSelection = nil
-                proxy.scrollTo("plugin-list-origin", anchor: .top)
             }
         }
     }

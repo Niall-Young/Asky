@@ -1,4 +1,13 @@
 import SwiftUI
+import ToolService
+
+/// Search changes start a new list. Result batches, refreshes and page cursors do not.
+enum LauncherListSearch: Equatable {
+    case results(query: String, input: String, filter: LauncherFilter, fileType: LauncherFileType,
+                 folder: URL?, tags: Set<String>)
+    case plugin(query: String, tags: Set<String>)
+    case clipboard(revision: Int)
+}
 
 /// Each pane scrolls independently behind its fixed header and optional footer.
 /// Scrolled content stays softly visible and progressively blurred beneath the
@@ -9,12 +18,14 @@ struct LauncherScrollView<Content: View>: View {
     var topInset: CGFloat = 0
     var footerHeight: CGFloat = 0
     var origin: String?
+    var search: LauncherListSearch?
     var continuousText = false
     var indicatorTrailingInset: CGFloat = 0
     var fadeLeadingInset: CGFloat = 0
     @ViewBuilder let content: Content
     @State private var metrics = ScrollViewportMetrics()
     @State private var indicatorTarget = ScrollIndicatorTarget()
+    @State private var scrollRevision = 0
 
     var body: some View {
         let overlap = headerHeight + topInset
@@ -33,7 +44,16 @@ struct LauncherScrollView<Content: View>: View {
                     ScrollViewportMetrics(geometry, header: headerHeight, footer: footerHeight)
                 } action: { metrics = $0 }
         }
+        .id(scrollRevision)
         .scrollIndicators(.never)
+        .onChange(of: search) { _, _ in
+            // When a scrolled lazy stack shrinks to a few items it can leave every
+            // replacement row unrealized even after the clip returns to zero.
+            // Reset only a displaced viewport, leaving the field, ordinary typing
+            // at the top and later provider batches or page loads untouched.
+            let offset = indicatorTarget.scrollView?.contentView.bounds.minY ?? 0
+            if abs(metrics.frame.minY) > 0.5 || abs(offset) > 0.5 { scrollRevision &+= 1 }
+        }
         .scrollEdgeFade(metrics.fade, leadingInset: fadeLeadingInset)
         // Keep the covered band outside the scroll view's interactive bounds.
         .padding(.top, -overlap)

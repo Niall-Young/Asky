@@ -53,6 +53,7 @@ enum LauncherWindowRegression {
         let secondaryActionsOnly = CommandLine.arguments.contains("--secondary-actions")
         let unifiedClipboardOnly = CommandLine.arguments.contains("--unified-clipboard")
         let searchEdgeOnly = CommandLine.arguments.contains("--search-edge")
+        let searchScrollOnly = CommandLine.arguments.contains("--search-scroll")
         let lifecycleOnly = CommandLine.arguments.contains("--lifecycle-offscreen")
         let popToRootOnly = CommandLine.arguments.contains("--pop-to-root")
         let selectionOnly = CommandLine.arguments.contains("--stale-selection")
@@ -62,7 +63,7 @@ enum LauncherWindowRegression {
         let offscreenPreview = CommandLine.arguments.contains("--file-preview") && CommandLine.arguments.contains("--offscreen")
         let tiling = CommandLine.arguments.contains("--apps-and-wm")
         let offscreen = tiling || offscreenPreview || actionsLayoutOnly || actionHoverOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
-            || lifecycleOnly || popToRootOnly || selectionOnly || offscreenRouting || offscreenBookmarks || historyOnly
+            || searchScrollOnly || lifecycleOnly || popToRootOnly || selectionOnly || offscreenRouting || offscreenBookmarks || historyOnly
         application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         Task { @MainActor in
             do {
@@ -83,6 +84,8 @@ enum LauncherWindowRegression {
                     } else if secondaryActionsOnly {
                         try await checkSecondaryActions()
                         try await checkContactForm()
+                    } else if searchScrollOnly {
+                        try await checkSearchScroll()
                     } else if searchEdgeOnly {
                         try await checkSearchEdge(appearance)
                     } else if unifiedClipboardOnly {
@@ -3259,6 +3262,216 @@ enum LauncherWindowRegression {
         return view.subviews.lazy.compactMap { findView(in: $0, ofType: type) }.first
     }
 
+    private static func checkSearchScroll() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-search-scroll-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        try require(app.keychain.isIsolated, "search scroll requires isolated credentials")
+        app.preferences.launcherWindowMode = .expanded
+        let model = LauncherModel(app: app, searchProviders: [
+            WindowSearchProvider(source: .app, delay: .milliseconds(20), count: 48),
+            WindowSearchProvider(source: .file, delay: .milliseconds(65), count: 48)
+        ], chromeBookmarkAccessAllowed: false)
+        await model.pluginCatalogTask?.value
+        model.inputText = ""
+        let clipboard = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
+        let presentation = LauncherPresentationState()
+        presentation.isPresented = true
+        presentation.hasExpanded = true
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+        let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation, clipboard: clipboard))
+        panel.contentView = view
+        func settle() async throws {
+            for _ in 0..<150 where model.isSearching || clipboard.isLoading {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            view.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            view.layoutSubtreeIfNeeded()
+            try require(!model.isSearching && !clipboard.isLoading && !panel.isVisible && !NSApp.isActive,
+                        "search must finish offscreen")
+        }
+        try await settle()
+        guard let field = searchField(in: view), let delegate = field.delegate as? LauncherSearchField.Coordinator
+        else { throw CocoaError(.coderValueNotFound) }
+        func typeText(_ text: String) {
+            field.stringValue = text
+            delegate.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        }
+        func list() throws -> NSScrollView {
+            guard let scroll = scrollView(in: view) else { throw CocoaError(.coderValueNotFound) }
+            return scroll
+        }
+        func scrollDown() async throws {
+            let scroll = try list()
+            let clip = scroll.contentView
+            let bottom = clip.documentRect.maxY - clip.bounds.height
+            clip.scroll(to: NSPoint(x: 0, y: bottom))
+            scroll.reflectScrolledClipView(clip)
+            try await settle()
+            print("manual offset=\(clip.bounds.minY), bottom=\(bottom)")
+            let selection = presentation.isClipboard ? clipboard.selection : model.selection
+            try require(clip.bounds.minY > clip.bounds.height && selection == 0,
+                        "manual scrolling must leave the first selection far above the viewport")
+        }
+        // Native mouse overlays occupy the exact row bounds. Lazy containers
+        // can retain hidden views for prior results even when no new row is visible.
+        func rows(_ view: NSView, in clip: NSClipView) -> [NSRect] {
+            if (view is LauncherSecondaryClick.Target || view is ClipboardCardMouseView) && !view.isHiddenOrHasHiddenAncestor {
+                return [view.convert(view.bounds, to: clip)]
+            }
+            return view.subviews.flatMap { rows($0, in: clip) }
+        }
+        func checkTop(_ label: String) throws {
+            let scroll = try list()
+            let clip = scroll.contentView
+            let visible = clip.bounds
+            let top = visible.minY + LauncherLayout.inputHeight
+            let bottom = visible.maxY - LauncherLayout.actionBarHeight
+            let first = rows(clip, in: clip).min { $0.minY < $1.minY } ?? .zero
+            let selection = presentation.isClipboard ? clipboard.selection : model.selection
+            let count = presentation.isClipboard ? clipboard.items.count : model.results.count
+            print("\(label) results=\(count) selection=\(selection) offset=\(visible.minY) row=\(first) viewport=\(top)...\(bottom)")
+            try require(selection == 0 && count > 0 && (presentation.isClipboard || searchField(in: view) === field),
+                        "\(label) must keep the search field and select the first result")
+            try require(abs(visible.minY) <= 1 && first.height >= LauncherLayout.rowHeight - 1 &&
+                        first.minY >= top - 1 && first.maxY <= bottom + 1, "\(label) first row must be fully visible")
+            if !presentation.isClipboard && model.groupedResultSections?.showsHeaders == true {
+                let header = DSLauncherSizing.firstSectionTopGap + DSLauncherSizing.sectionType.fontSize
+                    + DSLauncherSizing.sectionToFirstRowGap
+                try require(abs(first.minY - top - header) <= 1, "\(label) must include the full first section header")
+            }
+        }
+        try require(model.isShowingDefaultExpandedResults, "expected expanded home")
+        try checkTop("home")
+        try await scrollDown()
+        typeText("a")
+        view.layoutSubtreeIfNeeded()
+        try await settle()
+        try require(model.results.count > 12, "expected a long search result")
+        try checkTop("many")
+        let atTop = try list()
+        typeText("ab")
+        try await settle()
+        try require(try list() === atTop, "typing at the top must reuse the scroll view")
+        try checkTop("prefix")
+        try await scrollDown()
+        typeText("a")
+        typeText("ab")
+        typeText("abc")
+        try await settle()
+        try checkTop("rapid")
+        try await scrollDown()
+        typeText("")
+        try await settle()
+        try require(model.isShowingDefaultExpandedResults, "clearing must restore expanded home")
+        try checkTop("clear")
+        try await scrollDown()
+        typeText("help me test")
+        try await settle()
+        try require((1...2).contains(model.results.count), "expected a short search result")
+        try checkTop("short")
+        model.setFilter(.files, query: "")
+        try await settle()
+        try await scrollDown()
+        typeText("abc")
+        try await settle()
+        try require(model.usesSplitResultLayout, "expected file split view")
+        try checkTop("files")
+        let editor = NSTextView()
+        for _ in 0..<16 {
+            try require(delegate.control(field, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:))),
+                        "Down must navigate")
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try await settle()
+        let clip = try list().contentView
+        let offset = clip.bounds.minY
+        let expectedY = LauncherLayout.inputHeight + LauncherLayout.listTopPadding
+            + 16 * (LauncherLayout.rowHeight + LauncherLayout.rowSpacing)
+        let selected = rows(clip, in: clip).first { abs($0.minY - expectedY) <= 1 } ?? .zero
+        print("Down selection=\(model.selection) offset=\(offset)")
+        try require(model.selection == 16 && offset > 0 && selected.minY >= offset + LauncherLayout.inputHeight &&
+                    selected.maxY <= clip.bounds.maxY - LauncherLayout.actionBarHeight, "Down must reveal the selected row")
+        for _ in 0..<16 {
+            try require(delegate.control(field, textView: editor, doCommandBy: #selector(NSResponder.moveUp(_:))),
+                        "Up must navigate")
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try await settle()
+        try checkTop("Up")
+        try await scrollDown()
+        typeText("")
+        try await settle()
+        try checkTop("clear files")
+
+        model.setFilter(.applications, query: "")
+        try await settle()
+        try await scrollDown()
+        model.setFilter(.all, query: "")
+        try await settle()
+        try checkTop("return home")
+        app.preferences.windowManagementEnabled = true
+        model.setFilter(.windowManagement, query: "")
+        try await settle()
+        try await scrollDown()
+        typeText("sixths")
+        try await settle()
+        try checkTop("window management")
+        for index in 0..<32 {
+            var snippet = Snippet(name: "Scroll \(index)", content: "fixture")
+            snippet.attributes = [SnippetCommand.categoryField: "test"]
+            app.upsertSnippet(snippet)
+        }
+        model.setFilter(.snippets, query: "")
+        try await settle()
+        try await scrollDown()
+        typeText("Scroll")
+        try await settle()
+        try checkTop("snippets")
+        try await scrollDown()
+        model.toggleTag("test")
+        try await settle()
+        try checkTop("tag")
+        try await scrollDown()
+        typeText("Scroll 31")
+        try await settle()
+        try checkTop("short snippet")
+        typeText("")
+        try await settle()
+        try await scrollDown()
+        typeText("no-such-snippet")
+        try await settle()
+        try require(model.results.isEmpty && model.snippetRows.isEmpty && scrollView(in: view) == nil, "expected no matches")
+        typeText("")
+        try await settle()
+        try checkTop("recover")
+
+        let store = ClipboardStore(app.store)
+        for i in 0..<60 {
+            let text = "Scroll fixture \(i)"
+            try store.insert(ClipboardItem(kind: .text, text: text, byteSize: text.utf8.count, contentHash: "row-\(i)"))
+        }
+        clipboard.enterScope(.all)
+        presentation.isClipboard = true
+        try await settle()
+        let page = clipboard.items.count
+        try await scrollDown()
+        try await settle()
+        try require(clipboard.items.count > page && (try list()).contentView.bounds.minY > 0,
+                    "appending clipboard pages must preserve manual scrolling")
+        clipboard.query = "fixture"
+        try await settle()
+        try require(clipboard.items.count == page, "a new clipboard query must replace the appended page")
+        try checkTop("clipboard")
+        try await scrollDown()
+        clipboard.query = "fixture 59"
+        try await settle()
+        try require(clipboard.items.count == 1, "one clipboard match expected")
+        try checkTop("short clipboard")
+    }
+
     private static func checkSearchEdge(_ appearance: NSAppearance.Name) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-edge-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -3396,6 +3609,8 @@ enum LauncherWindowRegression {
         presentation.isClipboard = false
         model.filter = .snippets
         model.snippetRows = (0..<24).map { Snippet(name: "Snippet \($0)", content: text) }
+        // The detail pane resolves the selected ID against the isolated snippet store.
+        for snippet in model.snippetRows { app.upsertSnippet(snippet) }
         model.results = model.snippetRows.map {
             SearchResult(source: .keyword, target: TargetRef(kind: "snippet", identifier: $0.id),
                          title: $0.name, actions: [.open], score: 1)
