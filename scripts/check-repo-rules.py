@@ -3024,7 +3024,6 @@ _MENU_MOVES = {
     'Settings/Components/SettingsChoiceMenu.swift': ('moveHighlight', 'nextPosition != currentPos'),
     'Settings/Components/SettingsMoreMenu.swift': ('moveHighlight', 'nextPosition != currentPos'),
     'Settings/Pages/Model/ModelPicker.swift': ('move', 'next != highlighted'),
-    'AgentHeaderMenu.swift': ('moveFocus', 'next != focusedIndex'),
     'Agent/AgentComposerView.swift': ('handleMentionKeyEvent', 'next != mentionSelectionIndex'),
     'Notepad/NotepadModel.swift': ('moveListSelection', 'target != listSelectionIndex'),
 }
@@ -3037,7 +3036,8 @@ _SCROLLING_MENU_ROWS = {
     'Settings/Pages/Model/ModelPicker.swift': 'ModelPickerOverlay',
     'Notepad/NotepadView.swift': 'NotepadPicker',
 }
-_MENU_FILES = set(_SCROLLING_MENU_ROWS) | set(_MORE_TYPES) | set(_MORE_KEYS) | set(_MENU_MOVES) | {'MenuSelectionNavigation.swift'}
+_APP_MENU_HEADERS = {'AgentView.swift', 'Notepad/NotepadView.swift'}
+_MENU_FILES = _APP_MENU_HEADERS | set(_SCROLLING_MENU_ROWS) | set(_MORE_TYPES) | set(_MORE_KEYS) | set(_MENU_MOVES) | {'MenuSelectionNavigation.swift'}
 
 
 def check_more_actions_scroll(root: Path) -> list[str]:
@@ -3051,6 +3051,11 @@ def check_more_actions_scroll(root: Path) -> list[str]:
 
         def fail(pos, message):
             errors.append(_runtime_error(rel, code, pos, '[E40] ' + message))
+
+        if name in _APP_MENU_HEADERS:
+            for token in ('LauncherAppMenuTriggerPlaceholder(', 'LauncherAppMenuOverlay(', 'AppMenuHeader('):
+                if token not in code:
+                    fail(0, 'Use the shared application menu with window actions above the common catalog.')
 
         if name in _SCROLLING_MENU_ROWS:
             kind = _SCROLLING_MENU_ROWS[name]
@@ -3097,6 +3102,10 @@ def check_more_actions_scroll(root: Path) -> list[str]:
                 gate = (rf'ifletnext=MenuSelectionNavigation\.clampedIndex\(current:{current},'
                         rf'count:[\w.]+,delta:\w+\),next!={current}\{{{current}=next'
                         r'actionNavigation\.revealFromKeyboard\(next\)\}')
+                if name == 'Launcher/LauncherAppMenu.swift':
+                    gate = (r'letenabled=items\.indices\.filter\{!items\[\$0\]\.disabled\}'
+                            r'.*ifletnext=MenuSelectionNavigation\.clampedElement\(in:enabled,current:selectedIndex,'
+                            r'delta:step\),next!=selectedIndex\{selectedIndex=nextactionNavigation\.revealFromKeyboard\(next\)\}')
                 writes = re.findall(r'\b' + current + r'\s*=(?!=)', body)
                 if len(requests) != 1 or len(writes) != 1 or not re.search(gate, compact):
                     fail(start, 'Reveal only a changed, clamped keyboard selection, never an edge repeat.')
@@ -3124,6 +3133,8 @@ def check_more_actions_scroll(root: Path) -> list[str]:
             if kind in ('LauncherActionsMenu', 'ClipboardActionsMenu', 'PreviewActionBar', 'LauncherMorphingAppMenu'):
                 if '.menuScrollTarget(' not in body or 'MoreActionPointer(' not in body or re.search(r'\.on(?:Continuous)?Hover\b', body):
                     fail(start, 'Use MoreActionPointer for motion only. Row entry also fires during scrolling.')
+            if kind == 'LauncherMorphingAppMenu' and 'SearchableActionsMenu(' not in body:
+                fail(start, 'The application menu must pin the shared search footer below MoreActionsList.')
             if kind == 'MoreActionPointer' and re.search(r'\b(?:mouseEntered|mouseEnteredAndExited|revealFromKeyboard)\b', body):
                 fail(start, 'Pointer tracking must only highlight rows on movement.')
             if kind == 'SearchResultsScrollView' and not re.search(r'\bvar\s+boundsVerticalScroll\s*=\s*true\b', body):

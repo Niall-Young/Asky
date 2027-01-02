@@ -21,6 +21,7 @@ final class NotepadModel {
     var draftText: String = ""
     enum Picker { case notes, actions }
     var picker: Picker?
+    let actionFocus = LauncherAppMenuFocus()
     var isNoteListOpen: Bool { picker == .notes }
     @ObservationIgnored weak var editor: NotepadTextView?
     @ObservationIgnored var onAddToChat: ((String) -> Void)?
@@ -30,7 +31,7 @@ final class NotepadModel {
     var searchQuery: String = "" {
         didSet {
             if searchQuery != oldValue {
-                listSelectionIndex = picker == .actions ? (filteredActions.firstIndex(where: { canPerform($0) }) ?? 0) : 0
+                listSelectionIndex = 0
             }
         }
     }
@@ -390,9 +391,8 @@ final class NotepadModel {
     func openActions() {
         flushPendingSave()
         searchQuery = ""
+        actionFocus.query = ""
         picker = .actions
-        listSelectionIndex = 0
-        searchFocusNonce &+= 1
     }
 
     func openNoteList() {
@@ -411,9 +411,11 @@ final class NotepadModel {
     func closePicker(restoreFocus: Bool = true) {
         picker = nil
         searchQuery = ""
-        if restoreFocus && !showingPostDeleteEmptyState {
-            editorFocusNonce &+= 1
-        }
+        if restoreFocus { restoreEditorFocus() }
+    }
+
+    func restoreEditorFocus() {
+        if picker == nil && !showingPostDeleteEmptyState { editorFocusNonce &+= 1 }
     }
 
     func toggleNoteList() {
@@ -425,19 +427,12 @@ final class NotepadModel {
     }
 
     func moveListSelection(delta: Int) {
-        let count = picker == .actions ? filteredActions.count : filteredNotes.count
+        let count = filteredNotes.count
         guard count > 0 else {
             listSelectionIndex = 0
             return
         }
-        guard var target = MenuSelectionNavigation.clampedIndex(current: listSelectionIndex, count: count, delta: delta) else { return }
-        if picker == .actions {
-            let actions = filteredActions
-            while actions.indices.contains(target), !canPerform(actions[target]) {
-                target += delta > 0 ? 1 : -1
-            }
-            guard actions.indices.contains(target) else { return }
-        }
+        guard let target = MenuSelectionNavigation.clampedIndex(current: listSelectionIndex, count: count, delta: delta) else { return }
         guard target != listSelectionIndex else { return }
         listSelectionIndex = target
         listScrollRevision &+= 1

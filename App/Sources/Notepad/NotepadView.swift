@@ -6,6 +6,7 @@ struct NotepadView: View {
     @Bindable var model: NotepadModel
     let deleteNote: (String) -> Void
     var close: () -> Void = {}
+    var app: AppModel?
     @State private var headerHovered: Int?
     @State private var styleHovered: Int?
     @State private var insertHovered: Int?
@@ -13,7 +14,7 @@ struct NotepadView: View {
 
     private var pickerAnimation: Animation? {
         guard !reduceMotion else { return nil }
-        return model.picker == nil ? SettingsMenuMotion.quick.close : SettingsMenuMotion.quick.open
+        return model.isNoteListOpen ? SettingsMenuMotion.quick.open : SettingsMenuMotion.quick.close
     }
 
     var body: some View {
@@ -63,33 +64,58 @@ struct NotepadView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(model.picker == nil)
+        .overlayPreferenceValue(LauncherAppMenuAnchorKey.self) { anchor in
+            if let anchor {
+                LauncherAppMenuOverlay(
+                    anchor: anchor,
+                    isPresented: Binding(get: { model.picker == .actions }, set: { shown in
+                        if shown { model.openActions() }
+                        else if model.picker == .actions { model.closePicker(restoreFocus: false) }
+                    }),
+                    actions: app.map {
+                        .standard(app: $0, beforeQuit: { model.flushPendingSave(wait: true) },
+                                  beforeOpen: { model.flushPendingSave() })
+                    } ?? .preview,
+                    header: AppMenuHeader(
+                        identifier: "notepad-actions",
+                        iconMeasurement: "icon-notepad-actions",
+                        items: model.windowMenuItems,
+                        tooltip: L10n.text("笔记操作", table: .notepad) + "  ⇧⌘K",
+                        onCancel: { _ in model.restoreEditorFocus() },
+                        handlesShortcut: { event in
+                            NotepadWindowController.isActionsShortcut(event)
+                                || app?.preferences.shortcut(.settings).matches(event) == true
+                        }
+                    ),
+                    focus: model.actionFocus
+                )
+                .allowsHitTesting(!model.isNoteListOpen)
+            }
+        }
         .overlayPreferenceValue(NotepadPickerAnchors.self) { anchors in
             GeometryReader { geometry in
                 ZStack {
-                    if let picker = model.picker {
-                        (picker == .notes
-                            ? DSColor.Overlay.scrim
-                            : Color.clear)
+                    if model.isNoteListOpen {
+                        DSColor.Overlay.scrim
                             .contentShape(.rect)
                             .onTapGesture { model.closePicker() }
                             .transition(.opacity)
-                        let menu = NotepadPicker(model: model, picker: picker, deleteNote: deleteNote)
+                        let menu = NotepadPicker(model: model, deleteNote: deleteNote)
                         let rect = menu.frame(in: geometry.size)
                         menu
                             .frame(width: rect.width, height: rect.height)
                             .measureWindowChrome("picker")
                             .contentShape(.rect)
                             .actionArrowCursor()
-                            .id(picker)
                             .transition(NotepadPickerMorph(
-                                trigger: anchors[picker].map { geometry[$0] } ?? rect,
+                                trigger: anchors[.notes].map { geometry[$0] } ?? rect,
                                 menu: rect
                             ))
                     }
                 }
-                .animation(pickerAnimation, value: model.picker)
+                .animation(pickerAnimation, value: model.isNoteListOpen)
             }
-            .allowsHitTesting(model.picker != nil)
+            .allowsHitTesting(model.isNoteListOpen)
         }
         .overlayPreferenceValue(NoteTipKey.self) { tip in
             if let tip, model.picker == nil {
@@ -137,13 +163,9 @@ struct NotepadView: View {
         .frostedWindowBackground(in: NotepadLayout.surface)
     }
 
-    static func actionsMenuFrame(in size: CGSize, actions: [NotepadAction], pinned: Bool) -> CGRect {
-        NotepadPicker.actionsFrame(in: size, actions: actions, pinned: pinned)
-    }
-
     private var header: some View {
         HStack(alignment: .top, spacing: 0) {
-            headerMenuButton
+            LauncherAppMenuTriggerPlaceholder()
                 .measureWindowChrome("menu")
                 .padding(.top, NotepadLayout.headerControlInset)
                 .padding(.leading, NotepadLayout.headerControlInset)
@@ -157,17 +179,6 @@ struct NotepadView: View {
         }
         .frame(height: NotepadLayout.editorInset, alignment: .top)
         .background(NotepadWindowDragStrip())
-    }
-
-    private var headerMenuButton: some View {
-        NotepadButton(symbol: "line.2.horizontal",
-                      tooltip: L10n.text("笔记操作", table: .notepad) + "  ⇧⌘K",
-                      identifier: "notepad-actions",
-                      circular: true,
-                      action: model.openActions)
-            .anchorPreference(key: NotepadPickerAnchors.self, value: .bounds) { [.actions: $0] }
-            .opacity(model.picker == .actions ? 0 : 1)
-            .animation(pickerAnimation, value: model.picker)
     }
 
     private var headerActions: some View {
@@ -347,37 +358,14 @@ private struct NotepadButton: View {
     let tooltip: String
     let identifier: String
     var role: Role = .standard
-    var circular = false
     var onHoverChanged: (Bool) -> Void = { _ in }
     let action: () -> Void
     @State private var hovered = false
     @State private var showTip = false
 
-    @Environment(\.dsGlassOverride) private var glassOverride
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    private var menuIcon: some View {
-        WindowHeaderMenuIcon(symbol: symbol, measurement: "icon-" + identifier)
-    }
-
     var body: some View {
         Group {
-            if circular {
-                Button(action: action) {
-                    if #available(macOS 26, *), SurfaceCompatibility.usesNativeGlassControl(
-                        glassOverride: glassOverride,
-                        reduceTransparency: reduceTransparency, contrast: contrast
-                    ) {
-                        GlassEffectContainer {
-                            menuIcon.interactiveGlassSurface(in: FrostedWindowChrome.menuShape)
-                        }
-                    } else {
-                        menuIcon.interactiveGlassSurface(in: Circle())
-                    }
-                }
-                .buttonStyle(.pressScale)
-            } else if role == .standard {
+            if role == .standard {
                 NotepadHeaderAction(symbol: symbol, action: action)
                     .frame(width: NotepadLayout.headerControlSize, height: NotepadLayout.headerControlSize)
             } else {
@@ -442,42 +430,11 @@ private struct NotepadPickerMorph: Transition {
 
 private struct NotepadPicker: View {
     @Bindable var model: NotepadModel
-    let picker: NotepadModel.Picker
     let deleteNote: (String) -> Void
 
-    private let notes: [NoteItem]
-    private let actions: [NotepadAction]
-
-    init(model: NotepadModel, picker: NotepadModel.Picker, deleteNote: @escaping (String) -> Void) {
-        self.model = model
-        self.picker = picker
-        self.deleteNote = deleteNote
-        notes = picker == .notes ? model.filteredNotes : []
-        actions = picker == .actions ? model.filteredActions : []
-    }
-
-    static func actionsFrame(in size: CGSize, actions: [NotepadAction], pinned: Bool) -> CGRect {
-        let inset = NotepadLayout.headerControlInset
-        let available = max(0, size.height - inset * 2)
-        // Measure the unfiltered set so typing never moves the search field or keycaps.
-        let entries = NotepadAction.allCases.enumerated().map { index, action in
-            let title = action.title(pinned: pinned)
-            return SettingsMoreMenuEntry(id: index, kind: .action(title: title, disabled: false, handler: {}),
-                                         icon: action.icon, shortcut: action.shortcut)
-        }
-        let naturalWidth = SettingsMoreMenuPlacement.contentSize(entries: entries).width
-        let width = max(0, min(naturalWidth, SettingsChoiceLayout.maxMenuWidth, size.width - inset * 2))
-        let rows = CGFloat(actions.count) * AgentMenuLayout.rowHeight
-        let divider = actions.dropFirst().contains(.find) ? SettingsMoreMenuLayout.dividerRowHeight : 0
-        let content = actions.isEmpty ? NotepadListRow.height : rows + divider
-        let filteredHeight = SettingsChoiceLayout.searchHeaderTotalHeight + content + 2 * AgentMenuLayout.padding
-        return CGRect(x: inset, y: inset, width: width, height: min(available, filteredHeight))
-    }
+    private var notes: [NoteItem] { model.filteredNotes }
 
     func frame(in size: CGSize) -> CGRect {
-        if picker == .actions {
-            return Self.actionsFrame(in: size, actions: actions, pinned: model.selectedNote?.isPinned == true)
-        }
         let available = max(0, size.height - 2 * NotepadLayout.readingInset)
         let width = max(0, min(320, size.width - 2 * SettingsChoiceLayout.edgeMargin))
         let fullHeight = height(for: model.noteCount)
@@ -489,25 +446,21 @@ private struct NotepadPicker: View {
     var body: some View {
         VStack(spacing: 0) {
             SettingsChoiceSearchHeader(query: $model.searchQuery,
-                placeholder: picker == .notes ? L10n.text("搜索笔记", table: .notepad)
-                    : L10n.text("搜索操作", table: .notepad)) { model.picker == picker }
+                placeholder: L10n.text("搜索笔记", table: .notepad)) { model.isNoteListOpen }
                 .id(model.searchFocusNonce)
-                .accessibilityIdentifier(picker == .notes ? "notepad-search-field" : "notepad-action-search")
+                .accessibilityIdentifier("notepad-search-field")
 
-            if actions.isEmpty && notes.isEmpty {
+            if notes.isEmpty {
                 emptyResults
             } else {
                 MenuScrollReader { proxy in
                     SearchResultsScrollView {
-                        if picker == .notes { noteList(notes) } else { commands(actions) }
+                        noteList(notes)
                     }
                     .onChange(of: model.listScrollRevision, initial: true) { _, _ in
                         let index = model.listSelectionIndex
-                        if picker == .notes, notes.indices.contains(index) {
+                        if notes.indices.contains(index) {
                             proxy.scrollTo(notes[index].id, first: notes.first?.id, last: notes.last?.id)
-                        } else if picker == .actions, actions.indices.contains(index) {
-                            proxy.scrollTo(index, first: actions.firstIndex(where: model.canPerform),
-                                           last: actions.lastIndex(where: model.canPerform))
                         }
                     }
                     .id(model.searchQuery)
@@ -525,9 +478,7 @@ private struct NotepadPicker: View {
 
     private var emptyResults: some View {
         VStack(spacing: DSSpacing.sm) {
-            if picker == .actions {
-                DSLabel(L10n.text("没有匹配的操作", table: .notepad)).dsTextStyle(.body, color: DSColor.Text.secondary)
-            } else if model.notes.isEmpty {
+            if model.notes.isEmpty {
                 DSLabel(L10n.text("暂无笔记", table: .notepad)).dsTextStyle(.body, color: DSColor.Text.secondary)
                 DSButton(title: L10n.text("新建笔记"), action: model.prepareForNewNote)
                     .accessibilityIdentifier("notepad-list-create-button")
@@ -550,27 +501,6 @@ private struct NotepadPicker: View {
             }
         }
         .padding(NotepadListRow.inset)
-    }
-
-    private func commands(_ actions: [NotepadAction]) -> some View {
-        ActionMenuRows(spacing: 0) {
-            ForEach(Array(actions.enumerated()), id: \.element) { index, action in
-                if action == .find && index > 0 {
-                    SettingsChoiceMenuDivider()
-                        .padding(.horizontal, SettingsChoiceLayout.dividerInset - AgentMenuLayout.padding)
-                        .frame(height: SettingsMoreMenuLayout.dividerRowHeight)
-                }
-                let enabled = model.canPerform(action)
-                ActionMenuButton(title: action.title(pinned: model.selectedNote?.isPinned == true),
-                                 icon: .glyph(action.icon), disabled: !enabled,
-                                 highlighted: model.listSelectionIndex == index, tracksHover: false,
-                                 shortcut: action.shortcut, minimumGap: 0) { model.perform(action) }
-                .background {
-                    if enabled { MoreActionPointer(index: index, selection: $model.listSelectionIndex) }
-                }
-                .menuScrollTarget(index)
-            }
-        }
     }
 }
 

@@ -12,6 +12,12 @@ enum MoreActionsScrollRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        try await checkApplicationMenus(app)
+        if CommandLine.arguments.contains("--app-menus-only") {
+            try await checkOtherMenus(app)
+            precondition(!NSApp.isActive && !NSApp.windows.contains(where: \.isVisible) && Keychain.systemOperationCount == 0)
+            return
+        }
         checkEdgeProfiles()
         let wheelDelivery = await syntheticWheelDeliveryAvailable()
         print("synthetic wheel delivery=\(wheelDelivery)")
@@ -530,6 +536,112 @@ enum MoreActionsScrollRegression {
         print("PASS Settings More scroll, disabled rows and dividers skipped, stable at both edges")
     }
 
+    static func checkApplicationMenus(_ app: AppModel) async throws {
+        let chat = AgentView(model: AgentModel(app: app), showingAppMenu: true)
+        let notes = app.notepadModel
+        let blank = notes.windowMenuItems
+        let focus = LauncherAppMenuFocus()
+        let panel = LauncherPanel()
+        defer { panel.close() }
+        func press(_ code: UInt16, shift: Bool = false) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: shift ? [.shift] : [],
+                timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "",
+                charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
+        }
+        for code: UInt16 in [36, 76, 53, 125, 126, 48] {
+            let event = press(code)
+            precondition(LauncherAppMenuFocus.keyAction(event, composing: true) == .edit)
+            let expected: LauncherAppMenuFocus.KeyAction = code == 53 ? .cancel : ([36, 76].contains(code) ? .activate : .move)
+            precondition(LauncherAppMenuFocus.keyAction(event, composing: false) == expected)
+        }
+        for (event, expected) in [(press(48), 4), (press(48, shift: true), 0), (press(125), 4), (press(126), 0)] {
+            focus.moveFocus(event, items: blank)
+            precondition(focus.selectedIndex == expected)
+        }
+        let actions = LauncherAppMenuActions.standard(app: app)
+        let ai = chat.headerMenuItems
+        let search = LauncherAppMenuCatalog.filteredItems(query: "model provider", actions: actions, windowItems: ai)
+        precondition(search.map(\.id) == ["model"])
+        precondition(ActionMenuSearch("moxing peizhi").matches("模型配置"))
+        precondition(LauncherAppMenuCatalog.filteredItems(query: "⇧⌘C", actions: actions,
+                                                         windowItems: blank).map(\.id) == ["note-copyMarkdown"])
+        notes.userDidEditText("# 阅读清单\n\n设计心理学\n看不见的城市")
+        defer { notes.closePicker(restoreFocus: false) }
+        let launcher = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        let presentation = LauncherPresentationState()
+        presentation.isPresented = true
+        for dark in [false, true] {
+            try await checkHost("ai", chat, dark: dark, size: CGSize(width: 560, height: 680), count: 13)
+            notes.openActions()
+            try await checkHost("notepad", NotepadView(model: notes, deleteNote: { _ in }, app: app),
+                                dark: dark, size: NotepadWindowController.defaultSize, count: 20)
+            launcher.isAppMenuPresented = true
+            try await checkHost("launcher", LauncherView(model: launcher, presentation: presentation),
+                                dark: dark, size: CGSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight),
+                                count: 9)
+        }
+        precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+        print("PASS application menus 13/20/9, IME, disabled navigation, search, isActive=false, Keychain.systemOperationCount=0")
+    }
+
+    static func checkHost<V: View>(_ name: String, _ view: V, dark: Bool, size: CGSize, count: Int) async throws {
+        let panel = LauncherPanel()
+        panel.setContentSize(size)
+        panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height)
+            .environment(\.displayScale, 2).environment(\.colorScheme, dark ? .dark : .light)
+            .background(dark ? Color(white: 0.14) : Color(white: 0.985)))
+        host.sizingOptions = []
+        panel.contentView = host
+        defer { panel.contentView = nil; panel.close() }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(450))
+        host.layoutSubtreeIfNeeded()
+        let rows = trackingViews(host).filter { $0.targetID?.base is MoreActionsRowID }
+        precondition(rows.count == count, "\(name) rows \(rows.count) expected \(count)")
+        guard let scroll = rows.first?.enclosingScrollView, let document = scroll.documentView,
+              let last = rows.first(where: { $0.row?.index == count - 1 }) else { throw CocoaError(.coderValueNotFound) }
+        let rect = scroll.convert(scroll.bounds, to: host)
+        let top = host.isFlipped ? rect.minY : size.height - rect.maxY
+        precondition(abs(rect.minX - 8) <= 1 && abs(rect.width - 350) <= 1 &&
+                     abs(top - (name == "launcher" ? size.height - 288 : 8)) <= 1 &&
+                     abs(rect.height + LauncherActionsSearchFooter.totalHeight - 280) <= 1, "\(name) list \(rect)")
+        func fields(_ root: NSView) -> [NSTextField] {
+            if let field = root as? NSTextField { return [field] }
+            return root.subviews.flatMap { fields($0) }
+        }
+        guard let field = fields(host).first(where: { $0.placeholderString == L10n.text("搜索操作…", table: .launcher) })
+        else { throw CocoaError(.coderValueNotFound) }
+        let footer = field.convert(field.bounds, to: host)
+        let center = host.isFlipped ? footer.midY : size.height - footer.midY
+        precondition(abs(center - (top + 280 - SettingsSearchField.menuHeight / 2)) <= 1)
+        func capture(_ phase: String) async throws {
+            try await Task.sleep(for: .milliseconds(150))
+            host.layoutSubtreeIfNeeded()
+            precondition(!NSApp.isActive && !panel.isVisible && Keychain.systemOperationCount == 0)
+            guard let directory = ProcessInfo.processInfo.environment["ASKY_APP_MENU_CAPTURES"] else { return }
+            let rep = try OffscreenWindowRenderer.capture(panel, surface: host)
+            precondition(rep.pixelsWide == Int(size.width * 2) && rep.pixelsHigh == Int(size.height * 2))
+            let file = "\(name)-\(dark ? "dark" : "light")-\(phase)@2x.png"
+            try rep.representation(using: .png, properties: [:])!.write(to: URL(filePath: directory).appending(path: file))
+        }
+        func scrollTo(_ offset: CGFloat) {
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: offset))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        precondition(scroll.documentVisibleRect.minY <= 1)
+        try await capture("open")
+        let end = document.bounds.height - scroll.contentSize.height
+        if count > 9 {
+            scrollTo(document.bounds.height - 385 - 28)
+            try await capture("shared")
+        }
+        scrollTo(end)
+        try await capture("end")
+        precondition(last.visibleRect.height >= last.bounds.height - 1 && abs(scroll.documentVisibleRect.minY - end) <= 1)
+        precondition(field.convert(field.bounds, to: host) == footer, "Search footer moved during scrolling")
+    }
+
     static func checkOtherMenus(_ app: AppModel) async throws {
         let type = LauncherTypeMenu<LauncherFileType>()
         let choices = LauncherFileType.allCases
@@ -547,11 +659,11 @@ enum MoreActionsScrollRegression {
         print("PASS file types edgeKeys=10 selection/revisionChanges=0")
         let focus = LauncherAppMenuFocus()
         let items = LauncherAppMenuCatalog.items(actions: .standard(app: app))
-        let menu = LauncherMorphingAppMenu(isPresented: .constant(true), searchQuery: .constant(""),
+        let menu = LauncherMorphingAppMenu(isPresented: .constant(true),
             items: items, menuWidth: 350, menuHeight: 280, listHeight: LauncherAppMenuCatalog.listHeight(for: items),
             onWillOpen: {}, focus: focus)
         try await checkEdges("app", menu, items.count, { (focus.selectedIndex, focus.actionNavigation.revision) }) {
-            focus.moveFocus($0, count: items.count)
+            focus.moveFocus($0, items: items)
         }
         let clipboard = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
         clipboard.items = [ClipboardItem(kind: .text, text: "#112233", byteSize: 7, contentHash: "menu")]

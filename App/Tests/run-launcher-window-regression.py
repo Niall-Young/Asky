@@ -93,8 +93,9 @@ if "--quick-actions" in sys.argv:
 if "--menu-search" in sys.argv:
     test_source = "MenuSearchRegression.swift"
 test_files = [root / "App/Tests" / test_source]
-if test_source == "WindowSnapRegression.swift":
+if test_source in ("WindowSnapRegression.swift", "MoreActionsScrollRegression.swift"):
     test_files.append(root / "App/Tests/OffscreenWindowRenderer.swift")
+if test_source == "WindowSnapRegression.swift":
     test_files.append(root / "App/Tests/GlassScopeRegression.swift")
 if test_source == "LauncherWindowRegression.swift":
     test_files.append(root / "App/Tests/GlobalPreviewRegression.swift")

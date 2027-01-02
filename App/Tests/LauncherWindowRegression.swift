@@ -48,6 +48,7 @@ enum LauncherWindowRegression {
             runScrollBackground()
             return
         }
+        let appMenusOnly = CommandLine.arguments.contains("--app-menus-only")
         let actionsLayoutOnly = CommandLine.arguments.contains("--actions-layout")
         let actionHoverOnly = CommandLine.arguments.contains("--action-hover") && !actionsLayoutOnly
         let secondaryActionsOnly = CommandLine.arguments.contains("--secondary-actions")
@@ -62,7 +63,7 @@ enum LauncherWindowRegression {
         let offscreenBookmarks = CommandLine.arguments.contains("--bookmarks") && CommandLine.arguments.contains("--offscreen")
         let offscreenPreview = CommandLine.arguments.contains("--file-preview") && CommandLine.arguments.contains("--offscreen")
         let tiling = CommandLine.arguments.contains("--apps-and-wm")
-        let offscreen = tiling || offscreenPreview || actionsLayoutOnly || actionHoverOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
+        let offscreen = appMenusOnly || tiling || offscreenPreview || actionsLayoutOnly || actionHoverOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
             || searchScrollOnly || lifecycleOnly || popToRootOnly || selectionOnly || offscreenRouting || offscreenBookmarks || historyOnly
         application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         Task { @MainActor in
@@ -71,7 +72,11 @@ enum LauncherWindowRegression {
                     ? [.darkAqua] : [.aqua, .darkAqua]
                 for appearance in appearances {
                     application.appearance = NSAppearance(named: appearance)
-                    if tiling {
+                    if appMenusOnly {
+                        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+                        defer { try? FileManager.default.removeItem(at: root) }
+                        try await checkAppMenuLayout(AppModel(root: root))
+                    } else if tiling {
                         try await checkWindowLayouts()
                     } else if lifecycleOnly {
                         try checkShortcutKeyCaps()
@@ -939,24 +944,42 @@ enum LauncherWindowRegression {
         let singleRowHeight = 2 * SettingsChoiceLayout.menuPadding + 36 + LauncherActionsSearchFooter.totalHeight
         try require(filtered.count == 1 && shortHeight == singleRowHeight,
                     "Expected one filtered row at \(singleRowHeight) pt, got \(filtered.count) rows at \(shortHeight) pt")
-        try await checkAppMenuLayout()
+        try await checkAppMenuLayout(app)
         try await checkOtherActions(app: app)
         try await checkSearchFade()
         try await checkLauncherScrollFade()
     }
 
-    private static func checkAppMenuLayout() async throws {
+    private static func checkAppMenuLayout(_ app: AppModel) async throws {
+        var invoked: [String] = []
         var openedAppMenuURL: URL?
         let appMenuActions = LauncherAppMenuActions(
             settingsShortcut: "⌘ ,",
-            openSettings: {},
-            openAbout: {},
-            openURL: { openedAppMenuURL = $0 },
-            quit: {}
+            openSettings: { invoked.append("settings") },
+            openAbout: { invoked.append("about") },
+            openURL: { openedAppMenuURL = $0; invoked.append($0.absoluteString) },
+            quit: { invoked.append("quit") }
         )
         let appMenuItems = LauncherAppMenuCatalog.items(actions: appMenuActions)
         try require(appMenuItems.first?.id == "latest-release" && appMenuItems.count == 9,
                     "bottom-left app menu must start with latest release item and keep all 9 items")
+        let chat = AgentView(model: AgentModel(app: app))
+        for (local, count) in [([], 9), (chat.headerMenuItems, 13), (app.notepadModel.windowMenuItems, 20)] {
+            let combined = LauncherAppMenuCatalog.filteredItems(query: "", actions: appMenuActions, windowItems: local)
+            let shared = combined.suffix(9)
+            try require(combined.count == count && Set(combined.map(\.id)).count == count
+                        && shared.map(\.id) == ["latest-release", "feedback", "changelog", "about", "settings",
+                                               "github", "x", "contact", "quit"]
+                        && shared.map(\.icon) == appMenuItems.map(\.icon) && shared.map(\.group) == appMenuItems.map(\.group)
+                        && shared.map(\.shortcut) == appMenuItems.map(\.shortcut), "Common app menu order and artwork")
+            invoked.removeAll()
+            shared.forEach { $0.action() }
+            let urls = [LauncherAppMenuCatalog.latestReleaseURL, LauncherAppMenuCatalog.feedbackURL,
+                        LauncherAppMenuCatalog.changelogURL, LauncherAppMenuCatalog.repositoryURL,
+                        LauncherAppMenuCatalog.xProfileURL, LauncherAppMenuCatalog.contactAuthorURL].map(\.absoluteString)
+            try require(invoked == Array(urls.prefix(3)) + ["about", "settings"] + Array(urls.suffix(3)) + ["quit"],
+                        "App menu dispatch must preserve every callback")
+        }
         appMenuItems.first?.action()
         try require(openedAppMenuURL == ToolService.appRepositoryURL.appendingPathComponent("releases/latest"),
                     "latest release item must open GitHub releases/latest")

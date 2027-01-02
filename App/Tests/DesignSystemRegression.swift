@@ -2476,6 +2476,14 @@ enum DesignSystemRegression {
         precondition(Keychain().isIsolated && Keychain.systemOperationCount == 0)
         precondition(URLProtocol.registerClass(NetworkTrap.self))
         defer { URLProtocol.unregisterClass(NetworkTrap.self) }
+        let minimum = CGSize(width: 340, height: 320)
+        let top = AppMenuPlacement.topLeading.frame(anchor: CGRect(x: 8, y: 8, width: 36, height: 36),
+                                                    in: minimum, listHeight: 800)
+        let bottom = AppMenuPlacement.bottomLeading.frame(anchor: CGRect(x: 8, y: 276, width: 36, height: 36),
+                                                          in: minimum, listHeight: 800)
+        check(top == CGRect(x: 8, y: 8, width: 324, height: 280) && bottom == top.offsetBy(dx: 0, dy: 24)
+              && LauncherMorphingAppMenu.cornerRadius == 14 && AgentMenuLayout.rowHeight == 36
+              && AgentMenuLayout.padding == 6, "Application menu placement and row metrics")
         let glass = SurfaceCompatibility.state.liquidGlassEnabled
         check(DSStorybook.Tab.allCases.map(\.rawValue) == ["Tokens", "Settings", "Launcher", "AI", "Dialogs"], "gallery navigation")
         check(DSAIScene.allCases.count == 7 && DSRadius.window == LauncherLayout.shellCornerRadius &&

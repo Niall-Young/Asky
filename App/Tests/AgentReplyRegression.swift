@@ -7364,6 +7364,27 @@ enum AgentReplyRegression {
             print("PASS selection isActive=\(application.isActive) Keychain.systemOperationCount=\(Keychain.systemOperationCount)")
             return
         }
+        if CommandLine.arguments.contains("--app-menus-only") {
+            application.setActivationPolicy(.prohibited)
+            let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let app = try AppModel(root: root)
+            let chat = AgentView(model: AgentModel(app: app))
+            precondition(chat.headerMenuItems.map(\.id) == ["model", "persona", "memory", "clear-history"])
+            precondition(!chat.headerMenuItems[3].disabled)
+            app.activeConversationIDs.insert("active-menu-test")
+            let header = chat.headerMenuItems
+            precondition(header[3].disabled && header.prefix(3).allSatisfy { !$0.disabled })
+            app.activeConversationIDs.remove("active-menu-test")
+            let matches = LauncherAppMenuCatalog.filteredItems(query: "clear history", actions: .preview, windowItems: header)
+            precondition(matches.count == 1 && matches.first?.disabled == true)
+            let streaming = DSAIConversation(.window)
+            streaming.replay("…", streaming: true)
+            precondition(AgentView(model: streaming).headerMenuItems[3].disabled)
+            precondition(!application.isActive && app.keychain.isIsolated && Keychain.systemOperationCount == 0)
+            print("PASS AI application menu, isActive=false, Keychain.systemOperationCount=0")
+            return
+        }
         if CommandLine.arguments.contains("--protocol-tags") {
             application.setActivationPolicy(.prohibited)
             let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
