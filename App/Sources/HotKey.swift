@@ -217,7 +217,7 @@ struct ModifierDoubleTapDetector: Sendable {
 /// Registration fails with `alreadyInUse` when another app (or another Asky slot) already owns the binding.
 @MainActor
 final class HotKey {
-    enum Failure: Error, Equatable { case alreadyInUse, failed(OSStatus) }
+    enum Failure: Error, Equatable { case alreadyInUse, failed(OSStatus), monitorUnavailable }
 
     private final class WeakBox {
         weak var value: HotKey?
@@ -256,9 +256,9 @@ final class HotKey {
             guard Self.doubleTapInstances[modifier]?.value == nil else {
                 throw Failure.alreadyInUse
             }
+            try Self.installDoubleTapMonitorsIfNeeded()
             self.doubleTapModifier = modifier
             Self.doubleTapInstances[modifier] = WeakBox(self)
-            Self.installDoubleTapMonitorsIfNeeded()
             return
         }
 
@@ -341,7 +341,12 @@ final class HotKey {
         }
     }
 
-    private static func installDoubleTapMonitorsIfNeeded() {
+    /// AppKit can return nil. Never advertise a local-only binding as global.
+    static func validateDoubleTapMonitors(global: Bool, local: Bool) throws {
+        guard global, local else { throw Failure.monitorUnavailable }
+    }
+
+    private static func installDoubleTapMonitorsIfNeeded() throws {
         let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
         if globalDoubleTapMonitor == nil {
             globalDoubleTapMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { event in
@@ -357,6 +362,12 @@ final class HotKey {
                 }
                 return event
             }
+        }
+        do {
+            try validateDoubleTapMonitors(global: globalDoubleTapMonitor != nil, local: localDoubleTapMonitor != nil)
+        } catch {
+            removeDoubleTapMonitors()
+            throw error
         }
     }
 

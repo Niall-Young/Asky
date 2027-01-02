@@ -28,7 +28,10 @@ fi
   # --jobs caps compilation only. Swift Testing can otherwise run all suites at once.
   set -- --jobs "$JOBS" -Xswiftc "-j$JOBS"
   if [[ "${ASKY_SERIAL_TESTS:-0}" == 1 ]]; then set -- "$@" --no-parallel; fi
-  ASKY_SKIP_STRESS_BUILD=1 swift test "$@"
+  test_home="$(mktemp -d "${TMPDIR:-/tmp}/asky-core.XXXXXXXX")"
+  trap 'rm -rf "$test_home"' EXIT
+  HOME="$test_home" CFFIXED_USER_HOME="$test_home" TMPDIR="$test_home/" XDG_CACHE_HOME="$test_home" \
+    ASKY_ISOLATED_CREDENTIALS=1 ASKY_SKIP_STRESS_BUILD=1 swift test "$@"
 )
 
 if [[ "${1:-}" == "--app" ]]; then

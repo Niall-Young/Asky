@@ -223,12 +223,35 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     // who explicitly cleared every binding keep their existing setup undisturbed.
     static let shortcutBannerDismissedKey = "settings.shortcutBannerDismissed"
 
+    /// Keep this check in SQLite so an older binary opening the same store cannot
+    /// replace current settings with its defaults after failing to decode a newer enum.
+    static func loadForLaunch(in store: LocalStore) throws -> Self {
+        try store.db.transaction {
+            try migrateBuiltInFeatures(in: store)
+            guard let raw = try store.readSetting(key) else { throw CocoaError(.fileReadCorruptFile) }
+            let preferences = try JSONDecoder().decode(Self.self, from: Data(raw.utf8))
+            // fileSearchEnabled is always encoded since Settings 2.0. Do not rewrite
+            // untouched legacy rows just to add a marker.
+            try store.db.execute("""
+                CREATE TRIGGER IF NOT EXISTS prevent_preferences_downgrade
+                BEFORE UPDATE OF value ON settings
+                WHEN OLD.key = 'app.preferences.v1'
+                  AND json_type(OLD.value, '$.fileSearchEnabled') IS NOT NULL
+                  AND json_type(NEW.value, '$.fileSearchEnabled') IS NULL
+                BEGIN
+                    SELECT RAISE(ABORT, 'Incompatible Asky preferences writer');
+                END;
+                """)
+            return preferences
+        }
+    }
+
     /// Run before the first settings write and before PluginManager takes its snapshot.
     static func migrateBuiltInFeatures(in store: LocalStore) throws {
         let marker = "migration.builtInFeatures.v2"
-        guard store.setting(marker) == nil else {
+        guard try store.readSetting(marker) == nil else {
             // A pre-preset installation may never have edited its implicit shortcuts.
-            if store.setting(key) == nil {
+            if try store.readSetting(key) == nil {
                 let legacy = try JSONEncoder().encode(Self(legacyShortcuts: true))
                 try store.replaceSettings([(key, String(decoding: legacy, as: UTF8.self))])
             }
@@ -238,15 +261,15 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         let installedKey = "plugins.installed"
         let decoder = JSONDecoder()
         let encoder = JSONEncoder()
-        let existing = store.setting(key)
-        let installed = store.setting(installedKey)
+        let existing = try store.readSetting(key)
+        let installed = try store.readSetting(installedKey)
         var updates: [(key: String, value: String?)] = [(marker, "1"), (previous, "1")]
-        if existing != nil || installed != nil || store.setting(AppSettings.key) != nil || store.setting(previous) != nil {
+        if try existing != nil || installed != nil || store.readSetting(AppSettings.key) != nil || store.readSetting(previous) != nil {
             var prefs = try existing.map { try decoder.decode(Self.self, from: Data($0.utf8)) } ?? Self(legacyShortcuts: true)
             var records = try installed.map { try decoder.decode([InstalledPlugin].self, from: Data($0.utf8)) } ?? []
             let enabled = Set(records.filter(\.enabled).map(\.id))
             // Direct upgrades from the plugin era also need the first migration.
-            if store.setting(previous) == nil {
+            if try store.readSetting(previous) == nil {
                 prefs.snippetsEnabled = enabled.contains("asky-snippets")
                 prefs.windowManagementEnabled = enabled.contains("asky-window-management")
                 prefs.systemActionsEnabled = enabled.contains("asky-system-actions")

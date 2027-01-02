@@ -4,6 +4,7 @@ import os
 import platform
 from pathlib import Path
 import subprocess
+from regression_resources import isolated_environment
 
 root = Path(__file__).resolve().parents[2]
 derived = Path(os.environ.get("ASKY_DERIVED_DATA", root / "build/DerivedData")).resolve()
@@ -28,4 +29,4 @@ command += [root / "App/Tests/EnergyWakeupsRegression.swift"]
 command += [path for path in links.read_text().splitlines() if Path(path).name != "AskyApp.o"]
 command += ["-lsqlite3", "-lcurl", "-lxml2", "-o", binary]
 subprocess.run(command, cwd=root, check=True)
-subprocess.run([binary], cwd=root, check=True)
+subprocess.run([binary], env=isolated_environment(), cwd=root, check=True)

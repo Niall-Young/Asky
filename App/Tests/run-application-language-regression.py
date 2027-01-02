@@ -3,7 +3,7 @@
 import os
 import platform
 from pathlib import Path
-from regression_resources import built_app_link_args, copy_core_resources
+from regression_resources import built_app_link_args, copy_core_resources, isolated_environment
 import subprocess
 import sys
 import plistlib
@@ -47,4 +47,4 @@ for localization in (products / "Asky.app/Contents/Resources").glob("*.lproj"):
 with (bundle / "Info.plist").open("wb") as output:
     plistlib.dump({"CFBundleExecutable": "ApplicationLanguageRegression", "CFBundleIdentifier": "app.asky.application-language-regression",
                   "CFBundleDevelopmentRegion": "zh-Hans", "CFBundleName": "ApplicationLanguageRegression", "CFBundlePackageType": "APPL", "LSUIElement": True}, output)
-subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
+subprocess.run([str(executable), *sys.argv[1:]], env=isolated_environment(environment), cwd=root, check=True)

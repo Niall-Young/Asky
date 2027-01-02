@@ -92,12 +92,14 @@ final class HotKeyManager {
                 case HotKey.Failure.alreadyInUse:
                     key.code == DoubleTapModifier.sentinelKeyCode ? "duplicate-modifier" : String(eventHotKeyExistsErr)
                 case HotKey.Failure.failed(let code): String(code)
+                case HotKey.Failure.monitorUnavailable: "monitor-unavailable"
                 default: "unknown"
                 }
                 WindowDiagnostics.shared.record("hotkey-registration-failed", extra: [
                     ("binding", id.diagnosticName), ("status", status),
                 ])
-                errors[id] = L10n.text("组合键已被占用，请换一个")
+                errors[id] = (error as? HotKey.Failure) == .monitorUnavailable
+                    ? L10n.text("不可用") : L10n.text("组合键已被占用，请换一个")
             }
         }
         WindowDiagnostics.shared.record("hotkeys-synced", extra: [

@@ -3,7 +3,7 @@
 import os
 import platform
 from pathlib import Path
-from regression_resources import built_app_link_args, copy_core_resources
+from regression_resources import built_app_link_args, copy_core_resources, isolated_environment
 import subprocess
 import sys
 import plistlib
@@ -32,7 +32,7 @@ for flag, (source, suite) in standalone.items():
         subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-D", "DEBUG",
                         *extra, root / "App/Sources" / source, root / "App/Tests" / suite, "-o", binary],
                        env=environment, cwd=root, check=True)
-        subprocess.run([binary], env=environment, cwd=root, check=True)
+        subprocess.run([binary], env=isolated_environment(environment), cwd=root, check=True)
 if selected:
     sys.exit(0)
 
@@ -135,4 +135,4 @@ if test_source in ("ComposerModelRegression.swift", "ChatSharePreviewRegression.
         environment.update(ASKY_ISOLATED_CREDENTIALS="1", HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home)
         subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
 else:
-    subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
+    subprocess.run([str(executable), *sys.argv[1:]], env=isolated_environment(environment), cwd=root, check=True)

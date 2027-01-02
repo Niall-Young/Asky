@@ -1064,7 +1064,7 @@ final class AppModel {
         self.voiceInputController = voiceInputController
         AppDialogPresenter.installIfNeeded()
         let store = try LocalStore(root: root)
-        try SettingsPreferences.migrateBuiltInFeatures(in: store)
+        let savedPreferences = try SettingsPreferences.loadForLaunch(in: store)
         self.store = store
         self.savedScripts = try ScriptCommandStore(store).all()
         self.memoryMaintenanceHealth = MemoryMaintenanceHealthStore(store).snapshot()
@@ -1113,7 +1113,6 @@ final class AppModel {
             store.setSetting("migration.builtinAISources.v2", "1")
         }
         settings = loadedSettings
-        let savedPreferences = store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self) ?? SettingsPreferences()
         preferences = savedPreferences
         shortcutBannerDismissed = store.setting(SettingsPreferences.shortcutBannerDismissedKey) != "0"
         voiceInputController.glowStyle = savedPreferences.voiceGlowStyle

@@ -4,10 +4,48 @@ import SwiftUI
 import ToolService
 
 extension LocalShortcutsRegression {
+    private static func checkPreferenceProtection(root: URL) throws {
+        let store = try LocalStore(root: root.appending(path: "preference-protection"))
+        let key = SettingsPreferences.key
+        store.setSetting("migration.builtInFeatures.v2", "1")
+        let unreadable = #"{"hotKeyCode":49,"hotKeyModifiers":256,"hotKeyLabel":"⌘ Space","windowCycleMode":"future"}"#
+        store.setSetting(key, unreadable)
+        do {
+            _ = try AppModel(root: store.root)
+            preconditionFailure("An unreadable preference row must not become fresh defaults")
+        } catch is DecodingError {}
+        precondition(store.setting(key) == unreadable)
+
+        var configured = SettingsPreferences()
+        GlobalHotKeySlot.launcher.write(.init(code: 49, modifiers: 256, label: "⌘ Space"), into: &configured)
+        configured.windowCycleMode = .largerFirst
+        store.setCodableSetting(key, configured)
+        let app = try AppModel(root: store.root)
+        let before = store.setting(key)
+        let olderProcess = try LocalStore(root: store.root)
+        olderProcess.setSetting(key, #"{"hotKeyCode":49,"hotKeyModifiers":2048,"hotKeyLabel":"⌥ Space","hasInitializedLoginItem":true}"#)
+        precondition(store.setting(key) == before)
+        try app.initializeLaunchAtLogin(register: {})
+        let reopened = try AppModel(root: store.root)
+        precondition(reopened.preferences.launcherHotKey == configured.launcherHotKey)
+        precondition(reopened.preferences.hasInitializedLoginItem)
+        precondition(HotKeyManager.bindings(in: reopened.preferences)[.global(.launcher)] == configured.launcherHotKey)
+        print("PASS unreadable preferences, downgrade protection, login initialization and launcher binding")
+    }
+
     static func checkRecommendedShortcuts() async throws {
         precondition(NSApp.activationPolicy() == .prohibited && !NSApp.isActive)
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
+        precondition(LocalStore.hasIsolatedHome)
+        try checkPreferenceProtection(root: root)
+        for (global, local) in [(false, true), (true, false), (false, false)] {
+            do {
+                try HotKey.validateDoubleTapMonitors(global: global, local: local)
+                preconditionFailure("A missing monitor must not count as a registration")
+            } catch HotKey.Failure.monitorUnavailable {}
+        }
+        try HotKey.validateDoubleTapMonitors(global: true, local: true)
         let fresh = root.appending(path: "fresh")
         let app = try AppModel(root: fresh)
         let coordinator = app.shortcutCoordinator
@@ -294,6 +332,13 @@ extension LocalShortcutsRegression {
                       let action = dialog.button(at: index) else { fatalError("Missing shortcut confirmation") }
                 precondition(app.preferences.voiceInputHotKey == custom && app.settingsToast.current == nil)
                 let card = dialog.cardBox.view!
+                // SwiftUI can still be applying the entry scale after the first layout pass.
+                let deadline = ContinuousClock.now + .seconds(2)
+                while abs(card.convert(card.bounds, to: nil).width - card.bounds.width) > 0.1,
+                      ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                    window.contentView?.layoutSubtreeIfNeeded()
+                }
                 let frame = card.convert(card.bounds, to: nil)
                 precondition(abs(frame.width - DSSizing.alertWidth) <= 0.5 && abs(frame.midX - size.width / 2) <= 1,
                              "Dialog frame \(frame), bounds \(card.bounds), window \(window.frame)")

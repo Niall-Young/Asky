@@ -3,7 +3,7 @@
 import os
 import platform
 from pathlib import Path
-from regression_resources import built_app_link_args, copy_core_resources
+from regression_resources import built_app_link_args, copy_core_resources, isolated_environment
 import subprocess
 import sys
 import plistlib
@@ -70,4 +70,4 @@ if "--toast-surfaces" in sys.argv:
                            TMPDIR=home + "/", XDG_CACHE_HOME=home, SWIFT_BACKTRACE="enable=no")
         subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True, timeout=90)
 else:
-    subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
+    subprocess.run([str(executable), *sys.argv[1:]], env=isolated_environment(environment), cwd=root, check=True)

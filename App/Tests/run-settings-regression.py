@@ -3,7 +3,7 @@
 import os
 import platform
 from pathlib import Path
-from regression_resources import built_app_link_args, copy_core_resources
+from regression_resources import built_app_link_args, copy_core_resources, isolated_environment
 import subprocess
 import sys
 import plistlib
@@ -288,4 +288,4 @@ elif "--script-commands" in sys.argv:
         subprocess.run([str(executable), *sys.argv[1:], "-AppleLanguages", "(zh-Hans)"],
                        env=environment, cwd=home, check=True, timeout=90)
 else:
-    subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
+    subprocess.run([str(executable), *sys.argv[1:]], env=isolated_environment(environment), cwd=root, check=True)
