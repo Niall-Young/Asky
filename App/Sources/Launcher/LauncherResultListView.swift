@@ -48,6 +48,11 @@ struct LauncherResultListView: View {
         model.results
     }
 
+    private var listSearch: LauncherListSearch {
+        .results(query: model.query, input: model.inputText, filter: model.filter, fileType: model.fileType,
+                 folder: model.folderScope, tags: model.selectedTags)
+    }
+
     private enum Row: Identifiable {
         case header(id: String, title: String)
         case result(index: Int, value: SearchResult)
@@ -114,6 +119,7 @@ struct LauncherResultListView: View {
     }
 
     private var splitBody: some View {
+        let search = listSearch
         let showsRecent = model.filter == .files && model.folderScope == nil
             && model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let header = showsRecent ? L10n.text("最近项目", table: .launcher)
@@ -122,7 +128,7 @@ struct LauncherResultListView: View {
         let startsWithInitial = results.first?.contact?.browseSection != nil
         return DSLauncherListDetail(footerHeight: footerHeight) {
             ScrollViewReader { proxy in
-                LauncherScrollView(footerHeight: footerHeight, origin: "launcher-results-origin") {
+                LauncherScrollView(footerHeight: footerHeight, origin: "launcher-results-origin", search: search) {
                     DSLauncherCommandList {
                         if let header { DSLauncherSectionHeader(title: header) }
                         ForEach(Array(results.enumerated()), id: \.element.id) { i, r in
@@ -179,14 +185,7 @@ struct LauncherResultListView: View {
                     .padding(.top, header == nil && !startsWithInitial ? LauncherLayout.listTopPadding : 0)
                     .padding(.bottom, bottomPadding)
                 }
-                .onChange(of: model.query) { _, _ in
-                    pointerSelection = nil
-                    proxy.scrollTo("launcher-results-origin", anchor: .top)
-                }
-                .onChange(of: model.inputText) { _, _ in
-                    pointerSelection = nil
-                    proxy.scrollTo("launcher-results-origin", anchor: .top)
-                }
+                .onChange(of: search) { pointerSelection = nil }
                 .onChange(of: model.selection) { _, s in
                     // Clicking a visible row selects it in place so a double-click target never shifts.
                     let fromPointer = pointerSelection == s
@@ -240,6 +239,7 @@ struct LauncherResultListView: View {
 
     @ViewBuilder
     private var singleColumnBody: some View {
+        let search = listSearch
         let rows = self.rows
         let lastRowID = rows.last?.id
         let isRootEmptyQuery = !model.hasScope && model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -248,8 +248,7 @@ struct LauncherResultListView: View {
         let startsWithHeader: Bool = if case .header = rows.first { true } else { false }
         let topPadding: CGFloat = (showsPendingHeader || startsWithHeader) ? 0 : LauncherLayout.listTopPadding
         ScrollViewReader { proxy in
-            LauncherScrollView(footerHeight: footerHeight,
-                               origin: "launcher-results-origin") {
+            LauncherScrollView(footerHeight: footerHeight, origin: "launcher-results-origin", search: search) {
                 DSLauncherCommandList {
                     if isRootEmptyQuery {
                         LauncherPendingConfirmationsSection(model: model)
@@ -324,6 +323,7 @@ struct LauncherResultListView: View {
                 .padding(.top, topPadding)
                 .padding(.horizontal, LauncherLayout.listHorizontalPadding)
             }
+            .onChange(of: search) { pointerSelection = nil }
             .overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
                     if let preview = model.selectedSnippetPreview {
@@ -333,10 +333,6 @@ struct LauncherResultListView: View {
                 }
             }
             .frame(height: max(0, maxHeight))
-            .onChange(of: model.query) { _, _ in
-                pointerSelection = nil
-                proxy.scrollTo("launcher-results-origin", anchor: .top)
-            }
             .onChange(of: model.selection) { _, s in
                 // Clicking a visible row selects it in place so a double-click target never shifts.
                 let fromPointer = pointerSelection == s

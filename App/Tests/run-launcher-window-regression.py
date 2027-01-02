@@ -37,7 +37,7 @@ test_source = ("PluginLauncherRegression.swift" if "--plugins" in sys.argv else
                "LauncherFilterSearchRegression.swift" if "--filter-search" in sys.argv else
                "LauncherFileSearchRegression.swift" if "--file-search" in sys.argv else
                "LauncherFolderRegression.swift" if "--folders" in sys.argv else "LauncherWindowRegression.swift")
-if "--apps-and-wm" in sys.argv:
+if "--apps-and-wm" in sys.argv or "--search-scroll" in sys.argv:
     command += ["-j", os.environ.get("ASKY_BUILD_JOBS", "2")]
 if "--menu-scroll" in sys.argv:
     test_source = "MoreActionsScrollRegression.swift"
@@ -132,7 +132,7 @@ if "--plugin-ui" in sys.argv:
     subprocess.run(["codesign", "--force", "-s", "-", str(bundle.parent)], check=True)
 if ("--pin-from-clipboard" in sys.argv or "--window-shadow" in sys.argv or "--window-snap" in sys.argv or "--deep-links" in sys.argv or "--menu-scroll" in sys.argv
         or "--forms" in sys.argv or "--quick-actions" in sys.argv
-        or "--apps-and-wm" in sys.argv
+        or "--apps-and-wm" in sys.argv or "--search-scroll" in sys.argv
         or ("--offscreen" in sys.argv and ("--file-preview" in sys.argv or "--screenshot-annotation" in sys.argv))):
     with tempfile.TemporaryDirectory(prefix="Asky-Link-") as home:
         environment.update(ASKY_ISOLATED_CREDENTIALS="1", HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home)
