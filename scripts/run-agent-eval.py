@@ -97,6 +97,7 @@ def run_sandboxed_eval(
         env = developer_env()
         if extra_env:
             env.update(extra_env)
+        env["ASKY_ISOLATED_CREDENTIALS"] = "1"
         env["HOME"] = isolated_home
         env["CFFIXED_USER_HOME"] = isolated_home
         env["TMPDIR"] = isolated_home + "/"

@@ -441,6 +441,7 @@ public final class LocalStore: Sendable {
     public var outputDirectory: URL { root.appendingPathComponent("Output", isDirectory: true) }
 
     public init(root: URL) throws {
+        try StoreHost.checkDatabase(root.appendingPathComponent("kulahere.sqlite").path)
         self.root = root
         scriptRunHistory = ScriptRunHistoryStore(root: root)
         if root.standardizedFileURL.path == Self.defaultRoot.standardizedFileURL.path {
@@ -463,6 +464,15 @@ public final class LocalStore: Sendable {
         try Schema.migrate(db)
     }
 
+    public static var hasIsolatedHome: Bool {
+        let env = ProcessInfo.processInfo.environment
+        guard let home = env["HOME"], home.hasPrefix("/"), env["CFFIXED_USER_HOME"] == home,
+              let login = StoreHost.loginHome else { return false }
+        let resolved = URL(fileURLWithPath: home).resolvingSymlinksInPath()
+        return resolved.path == URL(fileURLWithPath: NSHomeDirectory()).resolvingSymlinksInPath().path &&
+            resolved.path.caseInsensitiveCompare(URL(fileURLWithPath: login).resolvingSymlinksInPath().path) != .orderedSame
+    }
+
     public static var defaultRoot: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("KulaHere", isDirectory: true)
@@ -482,6 +492,7 @@ public final class LocalStore: Sendable {
         root: URL,
         now: Date = Date()
     ) throws -> (store: LocalStore, backupDirectory: URL) {
+        try StoreHost.checkDatabase(root.appendingPathComponent("kulahere.sqlite").path)
         let fm = FileManager.default
         let backupsRoot = root.appendingPathComponent("CorruptedBackups", isDirectory: true)
         try fm.createDirectory(at: backupsRoot, withIntermediateDirectories: true)
@@ -512,7 +523,12 @@ public final class LocalStore: Sendable {
     // MARK: settings
 
     public func setting(_ key: String) -> String? {
-        try? db.query("SELECT value FROM settings WHERE key = ?", [key]).first?.string("value")
+        try? readSetting(key)
+    }
+
+    /// For migrations and read-modify-write operations where failure must not mean absence.
+    public func readSetting(_ key: String) throws -> String? {
+        try db.query("SELECT value FROM settings WHERE key = ?", [key]).first?.string("value")
     }
 
     public func setSetting(_ key: String, _ value: String?) {

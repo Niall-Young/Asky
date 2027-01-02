@@ -5,6 +5,24 @@ import Contracts
 import Security
 
 @Suite struct KeychainTests {
+    @Test func isolatedProcessesCannotOpenAliasesOfTheLoginDatabase() throws {
+        #expect(!StoreHost.isApplication)
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: root) }
+        let target = root.appending(path: "fake-login/kulahere.sqlite")
+        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let link = root.appending(path: "alias")
+        try fm.createSymbolicLink(at: link, withDestinationURL: target.deletingLastPathComponent())
+        #expect(throws: CocoaError.self) { try StoreHost.rejectAlias(target, of: target) }
+        #expect(throws: CocoaError.self) { try StoreHost.rejectAlias(link.appending(path: "kulahere.sqlite"), of: target) }
+        try Data().write(to: target)
+        let hardLink = root.appending(path: "other.sqlite")
+        try fm.linkItem(at: target, to: hardLink)
+        #expect(throws: CocoaError.self) { try StoreHost.rejectAlias(hardLink, of: target) }
+        try StoreHost.rejectAlias(root.appending(path: "sandbox/kulahere.sqlite"), of: target)
+    }
+
     @Test func authorizationFailuresHaveActionableMessages() {
         #expect(Keychain.KeychainError.status(errSecUserCanceled).localizedDescription == CoreLocalization.text("钥匙串授权已取消，请重新发送消息并允许 Asky 访问模型 Key"))
         for status in [errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed, errSecNotAvailable] {

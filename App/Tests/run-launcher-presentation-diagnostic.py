@@ -7,6 +7,7 @@ from pathlib import Path
 import selectors
 import shutil
 import subprocess
+from regression_resources import isolated_environment
 import tempfile
 import time
 
@@ -41,7 +42,7 @@ report = {'app': str(app), 'requestedFPS': 60, 'runs': [],
 for appearance in ('light', 'dark'):
     video = output / (appearance + '.mp4')
     video.unlink(missing_ok=True)
-    capture = subprocess.Popen([str(recorder), str(video)], stdin=subprocess.PIPE,
+    capture = subprocess.Popen([str(recorder), str(video)], env=isolated_environment(env), stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         selector = selectors.DefaultSelector()
@@ -65,7 +66,7 @@ for appearance in ('light', 'dark'):
                 start = time.monotonic()
                 with log.open('w') as stream:
                     subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT,
-                                   env=env, timeout=20, check=True)
+                                   env=isolated_environment(env), timeout=20, check=True)
                 trace = log.read_text()
                 if 'event=ordered-front' not in trace:
                     raise RuntimeError(f'Debug diagnostic did not show a launcher: {log}')

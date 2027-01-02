@@ -16,14 +16,18 @@ extension AppModel {
         let loadPrefs: @Sendable () -> SettingsPreferences = {
             store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self) ?? SettingsPreferences()
         }
-        let mutatePrefs: @Sendable ((inout SettingsPreferences) -> Void) -> SettingsPreferences = { edit in
-            var prefs = loadPrefs()
-            edit(&prefs)
-            store.setCodableSetting(SettingsPreferences.key, prefs)
+        let mutatePrefs: @Sendable ((inout SettingsPreferences) -> Void) throws -> Void = { edit in
+            let prefs = try store.db.transaction {
+                guard let raw = try store.readSetting(SettingsPreferences.key) else { throw CocoaError(.fileReadCorruptFile) }
+                var prefs = try JSONDecoder().decode(SettingsPreferences.self, from: Data(raw.utf8))
+                edit(&prefs)
+                let encoded = try JSONEncoder().encode(prefs)
+                try store.replaceSettings([(SettingsPreferences.key, String(decoding: encoded, as: UTF8.self))])
+                return prefs
+            }
             Task { @MainActor in
                 host.onPreferencesChanged()?(prefs)
             }
-            return prefs
         }
         let preferencesBridge = AppPreferencesBridge(
             store: store,
@@ -181,7 +185,7 @@ extension AppModel {
                 }
             },
             saveQuicklink: { quicklink in
-                _ = mutatePrefs { prefs in
+                try mutatePrefs { prefs in
                     if let idx = prefs.quicklinks.firstIndex(where: { $0.id == quicklink.id }) {
                         prefs.quicklinks[idx] = quicklink
                     } else {
@@ -191,7 +195,7 @@ extension AppModel {
             },
             deleteQuicklink: { id in
                 var removed = false
-                _ = mutatePrefs { prefs in
+                try mutatePrefs { prefs in
                     let before = prefs.quicklinks.count
                     prefs.quicklinks.removeAll { $0.id == id }
                     removed = prefs.quicklinks.count < before
@@ -199,7 +203,7 @@ extension AppModel {
                 return removed
             },
             saveWindowRoom: { room in
-                _ = mutatePrefs { prefs in
+                try mutatePrefs { prefs in
                     if let idx = prefs.windowRooms.firstIndex(where: { $0.id == room.id }) {
                         prefs.windowRooms[idx] = room
                     } else {

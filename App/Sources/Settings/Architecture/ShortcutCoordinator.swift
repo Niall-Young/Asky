@@ -505,7 +505,8 @@ struct ShortcutCoordinator {
             return .rejected(conflict)
         }
         guard canRegister(id, code: code, modifiers: modifiers) else {
-            return .rejected(L10n.text("组合键已被占用，请换一个"))
+            return .rejected(code == DoubleTapModifier.sentinelKeyCode
+                ? L10n.text("不可用") : L10n.text("组合键已被占用，请换一个"))
         }
         return .accepted
     }

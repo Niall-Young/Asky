@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from regression_resources import copy_core_resources
+from regression_resources import copy_core_resources, isolated_environment
 
 root = Path(__file__).resolve().parents[2]
 derived_data = Path(os.environ.get("ASKY_DERIVED_DATA", str(root / "build/DerivedData")))
@@ -43,7 +43,7 @@ if mode == "hot-key":
         "-o", str(binary),
     ]
     subprocess.run(cmd, env=environment, cwd=root, check=True)
-    subprocess.run([str(binary)], env=environment, cwd=root, check=True)
+    subprocess.run([str(binary)], env=isolated_environment(environment), cwd=root, check=True)
     sys.exit(0)
 
 # Full app-linked suites: GUICrashSmokeRegression, ReminderBannerRegression, LauncherSearchFieldRegression, OutsideClickDismissalRegression
@@ -134,4 +134,4 @@ with (bundle / "Info.plist").open("wb") as output:
         "LSUIElement": True,
     }, output)
 subprocess.run(["codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
-subprocess.run([str(executable)], env=environment, cwd=root, check=True)
+subprocess.run([str(executable)], env=isolated_environment(environment), cwd=root, check=True)

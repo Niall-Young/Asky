@@ -3,7 +3,7 @@
 import os
 import platform
 from pathlib import Path
-from regression_resources import built_app_link_args, copy_core_resources
+from regression_resources import built_app_link_args, copy_core_resources, isolated_environment
 import subprocess
 import sys
 import plistlib
@@ -76,4 +76,4 @@ with (bundle / "Info.plist").open("wb") as output:
         "LSUIElement": True,
     }, output)
 subprocess.run(["codesign", "--force", "--sign", "-", str(bundle.parent)], check=True)
-subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
+subprocess.run([str(executable), *sys.argv[1:]], env=isolated_environment(environment), cwd=root, check=True)

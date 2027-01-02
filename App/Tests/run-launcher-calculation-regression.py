@@ -5,7 +5,7 @@ import platform
 import plistlib
 import shutil
 from pathlib import Path
-from regression_resources import built_app_link_args, copy_core_resources
+from regression_resources import built_app_link_args, copy_core_resources, isolated_environment
 import subprocess
 import sys
 
@@ -49,4 +49,4 @@ with (bundle / "Info.plist").open("wb") as output:
                   "CFBundleIdentifier": "app.asky.launcher-calculation-regression",
                   "CFBundleName": "LauncherCalculationRegression",
                   "CFBundlePackageType": "APPL", "LSUIElement": True}, output)
-subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
+subprocess.run([str(executable), *sys.argv[1:]], env=isolated_environment(environment), cwd=root, check=True)

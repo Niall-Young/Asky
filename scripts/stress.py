@@ -67,7 +67,7 @@ def run(binary, tier, group, layer, case, artifacts=None):
         if layer == "app":
             binary = Path(shutil.copytree(binary, Path(tmp) / "Stress.app")) / "Contents/MacOS/Stress"
         env = dict(os.environ, HOME=tmp, ASKY_STRESS_HOME=tmp, CFFIXED_USER_HOME=tmp, TMPDIR=tmp + "/", XDG_CACHE_HOME=tmp,
-                   SWIFT_DETERMINISTIC_HASHING="1", SWIFT_BACKTRACE="enable=no")
+                   ASKY_ISOLATED_CREDENTIALS="1", SWIFT_DETERMINISTIC_HASHING="1", SWIFT_BACKTRACE="enable=no")
         support = Path.home() / "Library/Application Support"
         command = ["/usr/bin/sandbox-exec", "-D", f"LIVE={support / 'KulaHere'}", "-D", f"ASKY={support / 'Asky'}",
                    "-p", POLICY, str(binary), tier, group if group == "soak" and case == "windows" else case]

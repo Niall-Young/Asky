@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import subprocess
+from regression_resources import isolated_environment
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,8 +16,9 @@ subprocess.run([
     "-o", str(BINARY),
 ], cwd=ROOT, env=ENV, check=True)
 
+ENV = isolated_environment(ENV)
 # Keep a negative control: the original terminateLater implementation must reproduce the hang.
-legacy = subprocess.Popen([str(BINARY), "--legacy"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+legacy = subprocess.Popen([str(BINARY), "--legacy"], env=ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 try:
     legacy.communicate(timeout=3)
     raise AssertionError("Original termination path did not reproduce the hang")
@@ -25,8 +27,8 @@ except subprocess.TimeoutExpired:
     legacy.communicate()
 print("Original terminateLater hang reproduced")
 
-subprocess.run([str(BINARY), "--stuck"], timeout=5, check=True)
-result = subprocess.run([str(BINARY)], capture_output=True, text=True, timeout=5, check=True)
+subprocess.run([str(BINARY), "--stuck"], env=ENV, timeout=5, check=True)
+result = subprocess.run([str(BINARY)], env=ENV, capture_output=True, text=True, timeout=5, check=True)
 assert "native regression passed" in result.stdout, result
 print(result.stdout.strip())
 
@@ -50,7 +52,7 @@ with tempfile.TemporaryDirectory(prefix="asky-update-regression-") as directory:
     opener.write_text('#!/bin/sh\nexec "$ASKY_TEST_BINARY" > "$ASKY_TEST_RELAUNCH_LOG" 2>&1\n')
     opener.chmod(0o755)
     log = root / "relaunch.log"
-    old = subprocess.Popen([str(BINARY)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    old = subprocess.Popen([str(BINARY)], env=ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     helper = subprocess.Popen(["/bin/sh", "-c", script, "asky-update", str(old.pid),
                                str(installed), str(staged), str(root / "work")], env={
         **ENV, "PATH": f"{fake_bin}:/usr/bin:/bin", "ASKY_TEST_BINARY": str(BINARY),
@@ -85,7 +87,7 @@ with tempfile.TemporaryDirectory(prefix="asky-update-regression-") as directory:
     marker = root / "opened"
     (fake_bin / "open").write_text(f'#!/bin/sh\ntouch "{marker}"\n')
     (fake_bin / "open").chmod(0o755)
-    old = subprocess.Popen([str(BINARY)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    old = subprocess.Popen([str(BINARY)], env=ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     helper = subprocess.Popen(["/bin/sh", "-c", script, "asky-update", str(old.pid), str(installed), str(staged),
                                str(root / "work"), "0"], env={**ENV, "PATH": f"{fake_bin}:/usr/bin:/bin"},
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)

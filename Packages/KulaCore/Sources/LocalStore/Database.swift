@@ -80,6 +80,7 @@ public final class Database: @unchecked Sendable {
     /// `creating` opens an existing database only: no directory creation, no `journal_mode` switch,
     /// and therefore no write lock taken at open time. Used for isolated read connections.
     init(path: String, creating: Bool) throws {
+        try StoreHost.checkDatabase(path)
         self.path = path
         if creating, path != ":memory:" {
             try FileManager.default.createDirectory(at: URL(fileURLWithPath: path).deletingLastPathComponent(),

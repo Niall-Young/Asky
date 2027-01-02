@@ -15,6 +15,15 @@ import ScreenshotCore
 @MainActor
 enum AskyMain {
     static func main() {
+        #if DEBUG
+        // Reject a diagnostic launched outside the isolated runner before AppKit
+        // can persist anything to the real Debug defaults domain.
+        if CommandLine.arguments.contains(where: { $0.hasPrefix("--test-") || $0.hasPrefix("--diagnose-") || $0 == "--offscreen" }),
+           !LocalStore.hasIsolatedHome {
+            NSLog("Asky tests require an isolated HOME and CFFIXED_USER_HOME")
+            return
+        }
+        #endif
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

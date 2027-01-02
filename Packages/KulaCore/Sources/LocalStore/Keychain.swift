@@ -27,32 +27,10 @@ public struct Keychain: Sendable {
     public init(service: String = "app.kulahere.credentials", root: URL? = nil) {
         self.service = service
         let path = root?.standardizedFileURL.path
-        let useSystem = Self.isAppProcess && !service.hasPrefix("app.asky.tests.") &&
+        let useSystem = StoreHost.isApplication && !service.hasPrefix("app.asky.tests.") &&
             (path == nil || path == LocalStore.defaultRoot.standardizedFileURL.path)
         isolatedRoot = useSystem ? nil : path ?? ""
     }
-
-    // Only the application running with the login user's real home can use Security.
-    // Test bundles, command-line helpers, AppStress and offscreen runners fail closed.
-    private static let isAppProcess: Bool = {
-        let env = ProcessInfo.processInfo.environment
-        guard let id = Bundle.main.bundleIdentifier,
-              ["app.kulahere.KulaHere", "app.kulahere.KulaHere.Debug"].contains(id),
-              Bundle.main.executableURL?.lastPathComponent == "Asky",
-              env["XCTestConfigurationFilePath"] == nil, env["XCTestBundlePath"] == nil,
-              env["ASKY_STRESS_HOME"] == nil, env["ASKY_TEST_MODE"] == nil,
-              env["ASKY_ISOLATED_CREDENTIALS"] == nil, env["CFFIXED_USER_HOME"] == nil,
-              !CommandLine.arguments.contains("--offscreen") else { return false }
-        var entry = passwd()
-        var result: UnsafeMutablePointer<passwd>?
-        var buffer = [CChar](repeating: 0, count: 16_384)
-        return buffer.withUnsafeMutableBufferPointer { storage in
-            guard getpwuid_r(getuid(), &entry, storage.baseAddress, storage.count, &result) == 0,
-                  result != nil, let directory = entry.pw_dir else { return false }
-            let home = String(cString: directory)
-            return home == NSHomeDirectory() && (env["HOME"] ?? home) == home
-        }
-    }()
 
     #if DEBUG
     private static let calls = OSAllocatedUnfairLock(initialState: 0)

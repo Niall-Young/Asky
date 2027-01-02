@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 
-from regression_resources import copy_core_resources
+from regression_resources import copy_core_resources, isolated_environment
 
 root = Path(__file__).resolve().parents[2]
 derived = Path(os.environ.get("ASKY_DERIVED_DATA", root / "build/DerivedData")).resolve()
@@ -79,4 +79,4 @@ with (bundle / "Info.plist").open("wb") as output:
         output,
     )
 subprocess.run(["codesign", "--force", "--sign", "-", str(bundle.parent)], env=environment, cwd=root, check=True)
-subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)
+subprocess.run([str(executable), *sys.argv[1:]], env=isolated_environment(environment), cwd=root, check=True)

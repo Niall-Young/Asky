@@ -1,7 +1,19 @@
 """Stage shared resources for native regression executables."""
+import atexit
+import os
 import platform
+import tempfile
 import shutil
 from pathlib import Path
+
+
+def isolated_environment(base=None):
+    """Keep the home alive until the runner and all its synchronous children finish."""
+    directory = tempfile.TemporaryDirectory(prefix="asky-regression-")
+    atexit.register(directory.cleanup)
+    home = directory.name
+    return dict(os.environ if base is None else base, HOME=home, CFFIXED_USER_HOME=home,
+                TMPDIR=home + "/", XDG_CACHE_HOME=home, ASKY_ISOLATED_CREDENTIALS="1")
 
 
 def copy_core_resources(products, destination):
