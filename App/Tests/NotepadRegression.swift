@@ -651,7 +651,8 @@ enum NotepadRegression {
             var selected: Int { picker == .notes ? model.listSelectionIndex : focus.selectedIndex }
             var revision: Int { picker == .notes ? Int(model.listScrollRevision) : focus.actionNavigation.revision }
             if picker == .actions {
-                try require(actions.count == 20 && actions.last?.id == "quit" && scroll.contentSize.width == 324
+                let width = AppMenuWidth.preferred(for: actions)
+                try require(actions.count == 20 && actions.last?.id == "quit" && width <= 324 && scroll.contentSize.width == width
                             && abs(scroll.contentSize.height + LauncherActionsSearchFooter.totalHeight - 280) <= 1,
                             "Twenty actions must fit the smallest window above the search footer")
             }
@@ -1908,11 +1909,12 @@ enum NotepadRegression {
                                 "Notepad editor scroll view top inset must match headerInset: \(String(describing: editor.enclosingScrollView?.contentInsets.top))")
                 }
                 if mode.name == "commands" || mode.name == "filtered-actions" {
-                    let items = LauncherAppMenuCatalog.filteredItems(query: model.actionFocus.query, actions: .preview,
-                                                                      windowItems: model.windowMenuItems)
+                    let all = model.windowMenuItems + LauncherAppMenuCatalog.items(actions: .preview)
+                    let items = LauncherAppMenuCatalog.filteredItems(query: model.actionFocus.query, in: all)
                     let expected = AppMenuPlacement.topLeading.frame(anchor: CGRect(x: 8, y: 8, width: 36, height: 36),
-                        in: renderSize, listHeight: LauncherAppMenuCatalog.listHeight(for: items))
-                    try require(expected.width == 350 && expected.minX == 8 && expected.minY == 8
+                        in: renderSize, listHeight: LauncherAppMenuCatalog.listHeight(for: items),
+                        preferredWidth: AppMenuWidth.preferred(for: all))
+                    try require(expected.width == AppMenuWidth.preferred(for: all) && expected.minX == 8 && expected.minY == 8
                                 && expected.maxY <= renderSize.height - 12, "Top-leading menu bounds")
                     guard let field = descendant(NSTextField.self, in: host) else { throw CocoaError(.coderValueNotFound) }
                     let rect = field.convert(field.bounds, to: host)

@@ -6,7 +6,7 @@ E44 requires neutral icons and labels in menus and ordinary rows, including Dele
 
 For tables and other rich content blocks, use `ChatRichBlockActionBar` with Preview when useful and Copy. Hide Preview inside a preview window. A successful copy briefly shows a checkmark and the localized “复制成功” toast. Put CSV and PNG export in the preview’s More menu.
 
-Use `SearchableActionsMenu` for Launcher actions (including secondary pages, Clipboard History and Quick Preview) and the shared two-line application menu. Pin search below the scrolling actions and cap the menu at 350 × 280 pt within the window.
+Use `SearchableActionsMenu` for Launcher actions (including secondary pages, Clipboard History and Quick Preview) and the shared two-line application menu. Pin search below the scrolling actions. Cap contextual actions at 350 × 280 pt. Two-line application menus start at 256 pt wide and grow only to fit the full unfiltered localized list and compact keycaps. Keep them within the window and at most 280 pt tall. Check the eight languages with `python3 App/Tests/run-launcher-window-regression.py --app-menu-widths` after a Debug build.
 
 Use `LauncherAppMenuOverlay` and `LauncherMorphingAppMenu` for every two-line application menu. Launcher, Clipboard and Preview grow from the bottom left. Chat and Notepad grow from the top left and prepend their window actions to the same nine `LauncherAppMenuCatalog` items. Keep the Notepad note switcher separate. Search titles, aliases and shortcut labels, and skip disabled actions on reset and keyboard movement. Restore editor focus on cancellation only.
 

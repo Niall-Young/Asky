@@ -12,6 +12,10 @@ enum MoreActionsScrollRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         precondition(app.keychain.isIsolated)
+        if CommandLine.arguments.contains("--app-menu-widths") {
+            try await checkLocalizedWidths(app)
+            return
+        }
         try await checkApplicationMenus(app)
         if CommandLine.arguments.contains("--app-menus-only") {
             try await checkOtherMenus(app)
@@ -536,6 +540,58 @@ enum MoreActionsScrollRegression {
         print("PASS Settings More scroll, disabled rows and dividers skipped, stable at both edges")
     }
 
+    /// Run in a fresh process per language so both Bundle and SwiftUI use the target locale.
+    static func checkLocalizedWidths(_ app: AppModel) async throws {
+        let language = ProcessInfo.processInfo.environment["ASKY_MENU_LANGUAGE"]!
+        precondition(Bundle.main.preferredLocalizations.first == language)
+        let actions = LauncherAppMenuActions.standard(app: app)
+        let shared = LauncherAppMenuCatalog.items(actions: actions)
+        let chat = AgentView(model: AgentModel(app: app)).headerMenuItems
+        let notes = app.notepadModel
+        let local = notes.windowMenuItems
+        precondition(shared.count == 9 && chat.count == 4 && local.count == 11)
+        let compact = AppMenuWidth.compact
+        let toolbarStart = NotepadWindowController.defaultSize.width - NotepadLayout.headerControlInset - NotepadLayout.actionsWidth
+        precondition(toolbarStart - (NotepadLayout.headerControlInset + compact) >= 8)
+        precondition(compact == 256 && AppMenuWidth.shortcutGap >= 16 && LauncherLayout.searchableActionsMenuWidth == 350)
+        let widths = [shared, chat + shared, local + shared].map { AppMenuWidth.preferred(for: $0) }
+        if ["zh-Hans", "zh-Hant", "en", "ja", "ko"].contains(language) {
+            precondition(widths.allSatisfy { $0 == compact }, "Uneven menus in \(language): \(widths)")
+        }
+        for item in shared + chat + local {
+            let width = item.id.hasPrefix("note-") ? widths[2] : (item.group == .window ? widths[1] : widths[0])
+            let row = NSHostingView(rootView: ActionMenuRows {
+                MoreActionRowLabel(icon: item.icon, title: item.title, shortcut: item.shortcut,
+                                   minimumGap: item.shortcut?.isEmpty == false ? 16 : 0)
+            }.fixedSize())
+            let intrinsic = row.fittingSize.width
+            let measured = AppMenuWidth.naturalWidth(of: item)
+            print("ROW\t\(language)\t\(item.id)\t\(measured)\t\(intrinsic)\t\(item.shortcut ?? "")\t\(item.title)")
+            precondition(intrinsic > 56 && intrinsic <= width && measured <= width && width <= 324,
+                         "\(language) \(item.title) needs \(intrinsic) in \(width)")
+        }
+
+        // The longest row disappears when searching. The actual viewport must keep its full width.
+        let panel = LauncherPanel()
+        panel.setContentSize(CGSize(width: 340, height: 320))
+        notes.openActions()
+        let host = NSHostingView(rootView: NotepadView(model: notes, deleteNote: { _ in }, app: app))
+        host.sizingOptions = []
+        panel.contentView = host
+        defer { panel.contentView = nil; panel.close() }
+        for query in ["", "community", ""] {
+            notes.actionFocus.query = query
+            try await Task.sleep(for: .milliseconds(200))
+            host.layoutSubtreeIfNeeded()
+            let rows = trackingViews(host).filter { $0.targetID?.base is MoreActionsRowID }
+            let actual = rows.first.map { $0.bounds.width + 2 * SettingsChoiceLayout.menuPadding }
+            precondition(rows.count == (query.isEmpty ? 20 : 3) && actual == widths[2],
+                         "\(language) query \(query) rows \(rows.count) width \(String(describing: actual))")
+        }
+        precondition(!panel.isVisible && !NSApp.isActive && Keychain.systemOperationCount == 0)
+        print("PASS \(language) Launcher/AI/Notepad \(widths) isActive=false Keychain.systemOperationCount=0")
+    }
+
     static func checkApplicationMenus(_ app: AppModel) async throws {
         let chat = AgentView(model: AgentModel(app: app), showingAppMenu: true)
         let notes = app.notepadModel
@@ -559,6 +615,7 @@ enum MoreActionsScrollRegression {
             precondition(focus.selectedIndex == expected)
         }
         let actions = LauncherAppMenuActions.standard(app: app)
+        let shared = LauncherAppMenuCatalog.items(actions: actions)
         let ai = chat.headerMenuItems
         let search = LauncherAppMenuCatalog.filteredItems(query: "model provider", actions: actions, windowItems: ai)
         precondition(search.map(\.id) == ["model"])
@@ -571,20 +628,23 @@ enum MoreActionsScrollRegression {
         let presentation = LauncherPresentationState()
         presentation.isPresented = true
         for dark in [false, true] {
-            try await checkHost("ai", chat, dark: dark, size: CGSize(width: 560, height: 680), count: 13)
+            try await checkHost("ai", chat, dark: dark, size: CGSize(width: 560, height: 680), count: 13,
+                                width: AppMenuWidth.preferred(for: ai + shared))
             notes.openActions()
             try await checkHost("notepad", NotepadView(model: notes, deleteNote: { _ in }, app: app),
-                                dark: dark, size: NotepadWindowController.defaultSize, count: 20)
+                                dark: dark, size: NotepadWindowController.defaultSize, count: 20,
+                                width: AppMenuWidth.preferred(for: notes.windowMenuItems + shared))
             launcher.isAppMenuPresented = true
             try await checkHost("launcher", LauncherView(model: launcher, presentation: presentation),
                                 dark: dark, size: CGSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight),
-                                count: 9)
+                                count: 9, width: AppMenuWidth.preferred(for: shared))
         }
         precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
         print("PASS application menus 13/20/9, IME, disabled navigation, search, isActive=false, Keychain.systemOperationCount=0")
     }
 
-    static func checkHost<V: View>(_ name: String, _ view: V, dark: Bool, size: CGSize, count: Int) async throws {
+    static func checkHost<V: View>(_ name: String, _ view: V, dark: Bool, size: CGSize, count: Int,
+                                    width: CGFloat) async throws {
         let panel = LauncherPanel()
         panel.setContentSize(size)
         panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -603,7 +663,7 @@ enum MoreActionsScrollRegression {
               let last = rows.first(where: { $0.row?.index == count - 1 }) else { throw CocoaError(.coderValueNotFound) }
         let rect = scroll.convert(scroll.bounds, to: host)
         let top = host.isFlipped ? rect.minY : size.height - rect.maxY
-        precondition(abs(rect.minX - 8) <= 1 && abs(rect.width - 350) <= 1 &&
+        precondition(abs(rect.minX - 8) <= 1 && abs(rect.width - width) <= 1 &&
                      abs(top - (name == "launcher" ? size.height - 288 : 8)) <= 1 &&
                      abs(rect.height + LauncherActionsSearchFooter.totalHeight - 280) <= 1, "\(name) list \(rect)")
         func fields(_ root: NSView) -> [NSTextField] {
@@ -660,7 +720,7 @@ enum MoreActionsScrollRegression {
         let focus = LauncherAppMenuFocus()
         let items = LauncherAppMenuCatalog.items(actions: .standard(app: app))
         let menu = LauncherMorphingAppMenu(isPresented: .constant(true),
-            items: items, menuWidth: 350, menuHeight: 280, listHeight: LauncherAppMenuCatalog.listHeight(for: items),
+            items: items, menuWidth: AppMenuWidth.preferred(for: items), menuHeight: 280, listHeight: LauncherAppMenuCatalog.listHeight(for: items),
             onWillOpen: {}, focus: focus)
         try await checkEdges("app", menu, items.count, { (focus.selectedIndex, focus.actionNavigation.revision) }) {
             focus.moveFocus($0, items: items)

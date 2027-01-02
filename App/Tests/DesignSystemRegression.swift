@@ -2478,10 +2478,13 @@ enum DesignSystemRegression {
         defer { URLProtocol.unregisterClass(NetworkTrap.self) }
         let minimum = CGSize(width: 340, height: 320)
         let top = AppMenuPlacement.topLeading.frame(anchor: CGRect(x: 8, y: 8, width: 36, height: 36),
-                                                    in: minimum, listHeight: 800)
+                                                    in: minimum, listHeight: 800, preferredWidth: AppMenuWidth.compact)
         let bottom = AppMenuPlacement.bottomLeading.frame(anchor: CGRect(x: 8, y: 276, width: 36, height: 36),
-                                                          in: minimum, listHeight: 800)
-        check(top == CGRect(x: 8, y: 8, width: 324, height: 280) && bottom == top.offsetBy(dx: 0, dy: 24)
+                                                          in: minimum, listHeight: 800, preferredWidth: AppMenuWidth.compact)
+        let clamped = AppMenuPlacement.topLeading.frame(anchor: CGRect(x: 8, y: 8, width: 36, height: 36),
+                                                        in: minimum, listHeight: 800, preferredWidth: 380)
+        check(top == CGRect(x: 8, y: 8, width: 256, height: 280) && bottom == top.offsetBy(dx: 0, dy: 24)
+              && clamped.width == 324 && LauncherLayout.searchableActionsMenuWidth == 350
               && LauncherMorphingAppMenu.cornerRadius == 14 && AgentMenuLayout.rowHeight == 36
               && AgentMenuLayout.padding == 6, "Application menu placement and row metrics")
         let glass = SurfaceCompatibility.state.liquidGlassEnabled

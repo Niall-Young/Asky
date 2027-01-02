@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import SwiftUI
 import Theme
 import ToolService
@@ -163,7 +164,10 @@ enum LauncherAppMenuCatalog {
 
     static func filteredItems(query: String, actions: LauncherAppMenuActions,
                               windowItems: [LauncherAppMenuItem] = []) -> [LauncherAppMenuItem] {
-        let all = windowItems + items(actions: actions)
+        filteredItems(query: query, in: windowItems + items(actions: actions))
+    }
+
+    static func filteredItems(query: String, in all: [LauncherAppMenuItem]) -> [LauncherAppMenuItem] {
         let search = ActionMenuSearch(query)
         guard !search.tokens.isEmpty else { return all }
         return all.filter { item in
@@ -192,14 +196,39 @@ enum LauncherAppMenuCatalog {
     }
 }
 
+/// Only the two-line application menu uses this compact width. Contextual actions keep their own layout.
+@MainActor
+enum AppMenuWidth {
+    static let compact: CGFloat = 256
+    static let shortcutGap: CGFloat = 16
+
+    static func naturalWidth(of item: LauncherAppMenuItem) -> CGFloat {
+        let rows = AgentMenuLayout.rows
+        let title = NSAttributedString(string: item.title, attributes: [.font: rows.measurementFont])
+        let line = CTLineCreateWithAttributedString(title)
+        let text = ceil(CTLineGetTypographicBounds(line, nil, nil, nil))
+        let content = 2 * (SettingsChoiceLayout.menuPadding + SettingsChoiceLayout.rowHorizontalPadding)
+            + rows.iconSlotWidth + rows.iconSpacing + text
+        guard let shortcut = item.shortcut, !shortcut.isEmpty else { return content }
+        let keys = LauncherActionKeyCap.tokens(for: shortcut)
+        let size = KeycapBadge.Size.compact
+        let badges = keys.reduce(CGFloat.zero) { $0 + size.width(of: $1) }
+        return content + shortcutGap + badges + CGFloat(max(0, keys.count - 1)) * size.spacing
+    }
+
+    static func preferred(for unfiltered: [LauncherAppMenuItem]) -> CGFloat {
+        unfiltered.reduce(compact) { max($0, naturalWidth(of: $1)) }
+    }
+}
+
 enum AppMenuPlacement {
     case bottomLeading, topLeading
 
     var alignment: Alignment { self == .topLeading ? .topLeading : .bottomLeading }
 
-    @MainActor func frame(anchor: CGRect, in size: CGSize, listHeight: CGFloat) -> CGRect {
+    @MainActor func frame(anchor: CGRect, in size: CGSize, listHeight: CGFloat, preferredWidth: CGFloat) -> CGRect {
         let availableHeight = self == .topLeading ? size.height - anchor.minY : anchor.maxY
-        let width = max(anchor.width, MoreActionsLayout.width(available: size.width - 2 * anchor.minX))
+        let width = max(anchor.width, min(preferredWidth, size.width - 2 * anchor.minX))
         let height = MoreActionsLayout.height(listHeight: listHeight, available: max(anchor.height, availableHeight - 12))
         return CGRect(x: anchor.minX, y: self == .topLeading ? anchor.minY : anchor.maxY - height,
                       width: width, height: height)
@@ -227,13 +256,15 @@ struct LauncherAppMenuOverlay: View {
     @State var focus = LauncherAppMenuFocus()
 
     var body: some View {
+        let all = (header?.items ?? []) + LauncherAppMenuCatalog.items(actions: actions)
+        // Measure before filtering, outside the geometry and search updates. Skip layout work for closed menus.
+        let preferredWidth = isPresented ? AppMenuWidth.preferred(for: all) : AppMenuWidth.compact
         GeometryReader { geometry in
             let rect = geometry[anchor]
             let placement: AppMenuPlacement = header == nil ? .bottomLeading : .topLeading
-            let filteredItems = LauncherAppMenuCatalog.filteredItems(query: focus.query, actions: actions,
-                                                                     windowItems: header?.items ?? [])
+            let filteredItems = LauncherAppMenuCatalog.filteredItems(query: focus.query, in: all)
             let listHeight = LauncherAppMenuCatalog.listHeight(for: filteredItems)
-            let menu = placement.frame(anchor: rect, in: geometry.size, listHeight: listHeight)
+            let menu = placement.frame(anchor: rect, in: geometry.size, listHeight: listHeight, preferredWidth: preferredWidth)
             let hitRect = CGRect(x: menu.minX, y: geometry.size.height - menu.maxY, width: menu.width, height: menu.height)
             let surface = isPresented ? menu : rect
             LauncherMorphingAppMenu(
@@ -525,7 +556,10 @@ struct LauncherMorphingAppMenu: View {
                     }
                     ActionMenuButton(title: item.title, icon: item.icon, disabled: item.disabled,
                                      highlighted: focus.selectedIndex == index, tracksHover: false,
-                                     shortcut: item.shortcut, minimumGap: 0) { activate(item) }
+                                     shortcut: item.shortcut,
+                                     minimumGap: item.shortcut?.isEmpty == false ? AppMenuWidth.shortcutGap : 0) {
+                        activate(item)
+                    }
                     .background {
                         MoreActionPointer(index: index) {
                             if !item.disabled && focus.selectedIndex != index { focus.selectedIndex = index }

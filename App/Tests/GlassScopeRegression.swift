@@ -65,7 +65,10 @@ import SwiftUI
         case "launcher":
             precondition(!circles.isEmpty && capsules.count >= 2)
         case "launcher-logo", "launcher-more":
-            precondition(sizes.contains { abs($0.width - 350) < 2 && abs($0.height - 280) < 2 })
+            let width = name == "launcher-logo"
+                ? AppMenuWidth.preferred(for: LauncherAppMenuCatalog.items(actions: .preview))
+                : LauncherLayout.searchableActionsMenuWidth
+            precondition(sizes.contains { abs($0.width - width) < 2 && abs($0.height - 280) < 2 })
             precondition(!capsules.isEmpty && (name == "launcher-logo" || !circles.isEmpty))
         default:
             preconditionFailure("Unverified control group \(name)")

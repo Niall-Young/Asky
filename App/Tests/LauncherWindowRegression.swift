@@ -1013,9 +1013,10 @@ enum LauncherWindowRegression {
         guard let scroll = scrollView(in: host), let document = scroll.documentView else {
             throw CocoaError(.coderValueNotFound)
         }
-        try require(abs(scroll.contentSize.width - LauncherLayout.searchableActionsMenuWidth) < 1 &&
-                    abs(document.frame.width - LauncherLayout.searchableActionsMenuWidth) < 1,
-                    "App menu scrolling must preserve the full 350 pt row width")
+        let expectedWidth = AppMenuWidth.preferred(for: appMenuItems)
+        try require(abs(scroll.contentSize.width - expectedWidth) < 1 &&
+                    abs(document.frame.width - expectedWidth) < 1 && LauncherLayout.searchableActionsMenuWidth == 350,
+                    "The compact app menu must preserve its row width independently of contextual actions")
         try require(abs(scroll.contentSize.height + LauncherActionsSearchFooter.totalHeight - fullMenuHeight) < 1 &&
                     document.bounds.height > scroll.contentSize.height,
                     "App menu search footer must sit below the scrolling menu list within 280 pt")
