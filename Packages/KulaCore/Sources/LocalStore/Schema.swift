@@ -33,6 +33,114 @@ public enum Schema {
         );
         """
 
+    private static let snippetsDDL = """
+        CREATE TABLE IF NOT EXISTS snippets (
+            id TEXT PRIMARY KEY NOT NULL,
+            name TEXT NOT NULL,
+            content TEXT NOT NULL,
+            keyword TEXT NOT NULL DEFAULT '',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            attributes_json TEXT,
+            text_styles_json TEXT
+        );
+        CREATE INDEX IF NOT EXISTS snippets_sort_order ON snippets(sort_order ASC, updated_at DESC);
+        """
+
+    private static let cloudSyncDDL = """
+        CREATE TABLE IF NOT EXISTS cloud_sync_records (
+            entity_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            record_name TEXT NOT NULL UNIQUE,
+            system_fields BLOB,
+            content_hash TEXT NOT NULL DEFAULT '',
+            local_updated_at REAL NOT NULL DEFAULT 0,
+            dirty INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (entity_type, entity_id)
+        );
+        CREATE INDEX IF NOT EXISTS cloud_sync_records_dirty ON cloud_sync_records(dirty, entity_type);
+        CREATE TABLE IF NOT EXISTS cloud_sync_tombstones (
+            entity_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            record_name TEXT NOT NULL,
+            deleted_at REAL NOT NULL,
+            synced INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (entity_type, entity_id)
+        );
+        CREATE INDEX IF NOT EXISTS cloud_sync_tombstones_synced ON cloud_sync_tombstones(synced, entity_type);
+        CREATE TABLE IF NOT EXISTS cloud_sync_engine_state (
+            key TEXT PRIMARY KEY NOT NULL,
+            data BLOB NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        """
+
+    private static let agentTracesDDL = """
+        CREATE TABLE IF NOT EXISTS agent_turn_traces (
+            turn_id TEXT PRIMARY KEY NOT NULL,
+            conversation_id TEXT NOT NULL,
+            model TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'running',
+            turn_end_reason TEXT NOT NULL DEFAULT 'unrecorded',
+            step_count INTEGER NOT NULL DEFAULT 0,
+            total_prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            total_cached_tokens INTEGER NOT NULL DEFAULT 0,
+            total_output_tokens INTEGER NOT NULL DEFAULT 0,
+            total_duration_ms INTEGER NOT NULL DEFAULT 0,
+            error_category TEXT,
+            started_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            completed_at REAL
+        );
+        CREATE INDEX IF NOT EXISTS agent_turn_traces_conversation ON agent_turn_traces(conversation_id, started_at DESC);
+        CREATE INDEX IF NOT EXISTS agent_turn_traces_status ON agent_turn_traces(status, updated_at DESC);
+
+        CREATE TABLE IF NOT EXISTS agent_step_traces (
+            id TEXT PRIMARY KEY NOT NULL,
+            turn_id TEXT NOT NULL REFERENCES agent_turn_traces(turn_id) ON DELETE CASCADE,
+            step_index INTEGER NOT NULL,
+            phase TEXT NOT NULL,
+            status TEXT NOT NULL,
+            duration_ms INTEGER NOT NULL DEFAULT 0,
+            raw_finish_reason TEXT,
+            prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            cached_tokens INTEGER NOT NULL DEFAULT 0,
+            output_tokens INTEGER NOT NULL DEFAULT 0,
+            cumulative_prompt_tokens INTEGER NOT NULL DEFAULT 0,
+            cumulative_cached_tokens INTEGER NOT NULL DEFAULT 0,
+            cumulative_output_tokens INTEGER NOT NULL DEFAULT 0,
+            tool_names_json TEXT NOT NULL DEFAULT '[]',
+            created_at REAL NOT NULL,
+            UNIQUE (turn_id, step_index)
+        );
+        CREATE INDEX IF NOT EXISTS agent_step_traces_turn ON agent_step_traces(turn_id, step_index ASC);
+        """
+
+    private static let maintenanceDDL = """
+        CREATE TABLE IF NOT EXISTS memory_maintenance_health (
+            singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+            last_succeeded_at REAL,
+            consecutive_failures INTEGER NOT NULL DEFAULT 0,
+            status_kind TEXT NOT NULL DEFAULT 'healthy',
+            status_detail TEXT,
+            updated_at REAL NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS model_context_watermarks (
+            endpoint_key TEXT NOT NULL,
+            model_key TEXT NOT NULL,
+            min_rejected_tokens INTEGER,
+            max_accepted_tokens INTEGER,
+            effective_threshold INTEGER,
+            rejection_count INTEGER NOT NULL DEFAULT 0,
+            acceptance_count INTEGER NOT NULL DEFAULT 0,
+            updated_at REAL NOT NULL,
+            PRIMARY KEY (endpoint_key, model_key)
+        );
+        """
+
     public static let migrations: [String] = [
         // v1
         """
@@ -192,21 +300,7 @@ public enum Schema {
         // v15: check shared thumbnail ownership during clipboard deletion.
         "CREATE INDEX IF NOT EXISTS clipboard_thumb_path ON clipboard(thumb_path);",
         // v16: Dedicated snippets table (replaces whole-array JSON writes in settings('snippets.v1')).
-        """
-        CREATE TABLE IF NOT EXISTS snippets (
-            id TEXT PRIMARY KEY NOT NULL,
-            name TEXT NOT NULL,
-            content TEXT NOT NULL,
-            keyword TEXT NOT NULL DEFAULT '',
-            enabled INTEGER NOT NULL DEFAULT 1,
-            created_at REAL NOT NULL,
-            updated_at REAL NOT NULL,
-            sort_order INTEGER NOT NULL DEFAULT 0,
-            attributes_json TEXT,
-            text_styles_json TEXT
-        );
-        CREATE INDEX IF NOT EXISTS snippets_sort_order ON snippets(sort_order ASC, updated_at DESC);
-        """,
+        snippetsDDL,
         // v17: Covering order index and trigram FTS5 index for fast notepad deletion & search.
         """
         CREATE INDEX IF NOT EXISTS notepad_notes_order ON notepad_notes(pinned DESC, updated_at DESC, created_at DESC, id);
@@ -215,74 +309,11 @@ public enum Schema {
         SELECT rowid, CAST(content AS TEXT) FROM notepad_notes;
         """,
         // v18: CloudSync metadata, deletion tombstones, and CKSyncEngine state persistence.
-        """
-        CREATE TABLE IF NOT EXISTS cloud_sync_records (
-            entity_type TEXT NOT NULL,
-            entity_id TEXT NOT NULL,
-            record_name TEXT NOT NULL UNIQUE,
-            system_fields BLOB,
-            content_hash TEXT NOT NULL DEFAULT '',
-            local_updated_at REAL NOT NULL DEFAULT 0,
-            dirty INTEGER NOT NULL DEFAULT 1,
-            PRIMARY KEY (entity_type, entity_id)
-        );
-        CREATE INDEX IF NOT EXISTS cloud_sync_records_dirty ON cloud_sync_records(dirty, entity_type);
-        CREATE TABLE IF NOT EXISTS cloud_sync_tombstones (
-            entity_type TEXT NOT NULL,
-            entity_id TEXT NOT NULL,
-            record_name TEXT NOT NULL,
-            deleted_at REAL NOT NULL,
-            synced INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (entity_type, entity_id)
-        );
-        CREATE INDEX IF NOT EXISTS cloud_sync_tombstones_synced ON cloud_sync_tombstones(synced, entity_type);
-        CREATE TABLE IF NOT EXISTS cloud_sync_engine_state (
-            key TEXT PRIMARY KEY NOT NULL,
-            data BLOB NOT NULL,
-            updated_at REAL NOT NULL
-        );
-        """,
+        cloudSyncDDL,
         // v19: step-boundary turn/step execution traces (strictly metadata-only, no prompt text or API keys),
         // background memory maintenance health telemetry, and adaptive per-(endpoint, model) context watermarks.
         """
-        CREATE TABLE IF NOT EXISTS agent_turn_traces (
-            turn_id TEXT PRIMARY KEY NOT NULL,
-            conversation_id TEXT NOT NULL,
-            model TEXT NOT NULL DEFAULT '',
-            status TEXT NOT NULL DEFAULT 'running',
-            turn_end_reason TEXT NOT NULL DEFAULT 'unrecorded',
-            step_count INTEGER NOT NULL DEFAULT 0,
-            total_prompt_tokens INTEGER NOT NULL DEFAULT 0,
-            total_cached_tokens INTEGER NOT NULL DEFAULT 0,
-            total_output_tokens INTEGER NOT NULL DEFAULT 0,
-            total_duration_ms INTEGER NOT NULL DEFAULT 0,
-            error_category TEXT,
-            started_at REAL NOT NULL,
-            updated_at REAL NOT NULL,
-            completed_at REAL
-        );
-        CREATE INDEX IF NOT EXISTS agent_turn_traces_conversation ON agent_turn_traces(conversation_id, started_at DESC);
-        CREATE INDEX IF NOT EXISTS agent_turn_traces_status ON agent_turn_traces(status, updated_at DESC);
-
-        CREATE TABLE IF NOT EXISTS agent_step_traces (
-            id TEXT PRIMARY KEY NOT NULL,
-            turn_id TEXT NOT NULL REFERENCES agent_turn_traces(turn_id) ON DELETE CASCADE,
-            step_index INTEGER NOT NULL,
-            phase TEXT NOT NULL,
-            status TEXT NOT NULL,
-            duration_ms INTEGER NOT NULL DEFAULT 0,
-            raw_finish_reason TEXT,
-            prompt_tokens INTEGER NOT NULL DEFAULT 0,
-            cached_tokens INTEGER NOT NULL DEFAULT 0,
-            output_tokens INTEGER NOT NULL DEFAULT 0,
-            cumulative_prompt_tokens INTEGER NOT NULL DEFAULT 0,
-            cumulative_cached_tokens INTEGER NOT NULL DEFAULT 0,
-            cumulative_output_tokens INTEGER NOT NULL DEFAULT 0,
-            tool_names_json TEXT NOT NULL DEFAULT '[]',
-            created_at REAL NOT NULL,
-            UNIQUE (turn_id, step_index)
-        );
-        CREATE INDEX IF NOT EXISTS agent_step_traces_turn ON agent_step_traces(turn_id, step_index ASC);
+        \(agentTracesDDL)
 
         CREATE TRIGGER IF NOT EXISTS agent_turn_traces_cleanup_conversation
         AFTER DELETE ON conversations
@@ -290,26 +321,7 @@ public enum Schema {
             DELETE FROM agent_turn_traces WHERE conversation_id = OLD.id;
         END;
 
-        CREATE TABLE IF NOT EXISTS memory_maintenance_health (
-            singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
-            last_succeeded_at REAL,
-            consecutive_failures INTEGER NOT NULL DEFAULT 0,
-            status_kind TEXT NOT NULL DEFAULT 'healthy',
-            status_detail TEXT,
-            updated_at REAL NOT NULL
-        );
-
-        CREATE TABLE IF NOT EXISTS model_context_watermarks (
-            endpoint_key TEXT NOT NULL,
-            model_key TEXT NOT NULL,
-            min_rejected_tokens INTEGER,
-            max_accepted_tokens INTEGER,
-            effective_threshold INTEGER,
-            rejection_count INTEGER NOT NULL DEFAULT 0,
-            acceptance_count INTEGER NOT NULL DEFAULT 0,
-            updated_at REAL NOT NULL,
-            PRIMARY KEY (endpoint_key, model_key)
-        );
+        \(maintenanceDDL)
         """,
         // v20: zero-residency suspended asky-form / clarification task snapshots.
         suspendedTasksDDL + "\n" + suspendedTasksCleanup,
@@ -350,107 +362,13 @@ public enum Schema {
                 CREATE INDEX IF NOT EXISTS notepad_notes_order ON notepad_notes(pinned DESC, updated_at DESC, created_at DESC, id);
                 CREATE VIRTUAL TABLE IF NOT EXISTS notepad_notes_fts USING fts5(content, tokenize='trigram');
 
-                CREATE TABLE IF NOT EXISTS snippets (
-                    id TEXT PRIMARY KEY NOT NULL,
-                    name TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    keyword TEXT NOT NULL DEFAULT '',
-                    enabled INTEGER NOT NULL DEFAULT 1,
-                    created_at REAL NOT NULL,
-                    updated_at REAL NOT NULL,
-                    sort_order INTEGER NOT NULL DEFAULT 0,
-                    attributes_json TEXT,
-                    text_styles_json TEXT
-                );
-                CREATE INDEX IF NOT EXISTS snippets_sort_order ON snippets(sort_order ASC, updated_at DESC);
+                \(snippetsDDL)
 
-                CREATE TABLE IF NOT EXISTS cloud_sync_records (
-                    entity_type TEXT NOT NULL,
-                    entity_id TEXT NOT NULL,
-                    record_name TEXT NOT NULL UNIQUE,
-                    system_fields BLOB,
-                    content_hash TEXT NOT NULL DEFAULT '',
-                    local_updated_at REAL NOT NULL DEFAULT 0,
-                    dirty INTEGER NOT NULL DEFAULT 1,
-                    PRIMARY KEY (entity_type, entity_id)
-                );
-                CREATE INDEX IF NOT EXISTS cloud_sync_records_dirty ON cloud_sync_records(dirty, entity_type);
+                \(cloudSyncDDL)
 
-                CREATE TABLE IF NOT EXISTS cloud_sync_tombstones (
-                    entity_type TEXT NOT NULL,
-                    entity_id TEXT NOT NULL,
-                    record_name TEXT NOT NULL,
-                    deleted_at REAL NOT NULL,
-                    synced INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY (entity_type, entity_id)
-                );
-                CREATE INDEX IF NOT EXISTS cloud_sync_tombstones_synced ON cloud_sync_tombstones(synced, entity_type);
+                \(agentTracesDDL)
 
-                CREATE TABLE IF NOT EXISTS cloud_sync_engine_state (
-                    key TEXT PRIMARY KEY NOT NULL,
-                    data BLOB NOT NULL,
-                    updated_at REAL NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS agent_turn_traces (
-                    turn_id TEXT PRIMARY KEY NOT NULL,
-                    conversation_id TEXT NOT NULL,
-                    model TEXT NOT NULL DEFAULT '',
-                    status TEXT NOT NULL DEFAULT 'running',
-                    turn_end_reason TEXT NOT NULL DEFAULT 'unrecorded',
-                    step_count INTEGER NOT NULL DEFAULT 0,
-                    total_prompt_tokens INTEGER NOT NULL DEFAULT 0,
-                    total_cached_tokens INTEGER NOT NULL DEFAULT 0,
-                    total_output_tokens INTEGER NOT NULL DEFAULT 0,
-                    total_duration_ms INTEGER NOT NULL DEFAULT 0,
-                    error_category TEXT,
-                    started_at REAL NOT NULL,
-                    updated_at REAL NOT NULL,
-                    completed_at REAL
-                );
-                CREATE INDEX IF NOT EXISTS agent_turn_traces_conversation ON agent_turn_traces(conversation_id, started_at DESC);
-                CREATE INDEX IF NOT EXISTS agent_turn_traces_status ON agent_turn_traces(status, updated_at DESC);
-
-                CREATE TABLE IF NOT EXISTS agent_step_traces (
-                    id TEXT PRIMARY KEY NOT NULL,
-                    turn_id TEXT NOT NULL REFERENCES agent_turn_traces(turn_id) ON DELETE CASCADE,
-                    step_index INTEGER NOT NULL,
-                    phase TEXT NOT NULL,
-                    status TEXT NOT NULL,
-                    duration_ms INTEGER NOT NULL DEFAULT 0,
-                    raw_finish_reason TEXT,
-                    prompt_tokens INTEGER NOT NULL DEFAULT 0,
-                    cached_tokens INTEGER NOT NULL DEFAULT 0,
-                    output_tokens INTEGER NOT NULL DEFAULT 0,
-                    cumulative_prompt_tokens INTEGER NOT NULL DEFAULT 0,
-                    cumulative_cached_tokens INTEGER NOT NULL DEFAULT 0,
-                    cumulative_output_tokens INTEGER NOT NULL DEFAULT 0,
-                    tool_names_json TEXT NOT NULL DEFAULT '[]',
-                    created_at REAL NOT NULL,
-                    UNIQUE (turn_id, step_index)
-                );
-                CREATE INDEX IF NOT EXISTS agent_step_traces_turn ON agent_step_traces(turn_id, step_index ASC);
-
-                CREATE TABLE IF NOT EXISTS memory_maintenance_health (
-                    singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
-                    last_succeeded_at REAL,
-                    consecutive_failures INTEGER NOT NULL DEFAULT 0,
-                    status_kind TEXT NOT NULL DEFAULT 'healthy',
-                    status_detail TEXT,
-                    updated_at REAL NOT NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS model_context_watermarks (
-                    endpoint_key TEXT NOT NULL,
-                    model_key TEXT NOT NULL,
-                    min_rejected_tokens INTEGER,
-                    max_accepted_tokens INTEGER,
-                    effective_threshold INTEGER,
-                    rejection_count INTEGER NOT NULL DEFAULT 0,
-                    acceptance_count INTEGER NOT NULL DEFAULT 0,
-                    updated_at REAL NOT NULL,
-                    PRIMARY KEY (endpoint_key, model_key)
-                );
+                \(maintenanceDDL)
                 """)
 
             // Also upgrade stores whose user_version was advanced by a different branch.

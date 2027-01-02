@@ -7,7 +7,7 @@ import os
 /// confined to the serial I/O queue. A tool suspends only its own turn.
 final class CodexChat: @unchecked Sendable {
     enum Compatibility: Error { case legacy }
-    private typealias Waiter = CheckedContinuation<NativeCompletion, Error>
+    private typealias Waiter = ChatStartup.Waiter
     private struct Thread {
         let id: String
         let lastTurn: String
@@ -66,21 +66,8 @@ final class CodexChat: @unchecked Sendable {
     private let executable: URL?
     private let controlTimeout: TimeInterval
     private let progressTimeout: TimeInterval
-    // The I/O queue may be inside a synchronous initialize/config/read. Allow a
-    // pending caller to withdraw its waiter before that queue becomes available.
-    private final class Startup: Sendable {
-        let waiter: Waiter
-        let cancelled = OSAllocatedUnfairLock(initialState: false)
-        init(_ waiter: Waiter) { self.waiter = waiter }
-        func cancel() {
-            cancelled.withLock { $0 = true }
-            waiter.resume(throwing: CancellationError())
-        }
-    }
-
     private struct Lifecycle {
-        var closed = false
-        var pending: [String: Startup] = [:]
+        var pending = PendingChatStartups()
         var processCancellation: OSAllocatedUnfairLock<Bool>?
     }
     private let lifecycle = OSAllocatedUnfairLock(initialState: Lifecycle())
@@ -107,43 +94,41 @@ final class CodexChat: @unchecked Sendable {
         try Task.checkCancellation()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { waiter in
-                let startup = Startup(waiter)
-                let registered = lifecycle.withLock { state in
-                    guard !state.closed, !Task.isCancelled, state.pending[task] == nil else { return false }
-                    state.pending[task] = startup
-                    return true
+                let startup = ChatStartup(waiter)
+                guard lifecycle.withLock({ $0.pending.register(startup, for: task) }) else {
+                    startup.cancel()
+                    return
                 }
-                guard registered else { startup.cancel(); return }
                 queue.async {
-                    guard self.lifecycle.withLock({ $0.pending[task] === startup }) else { return }
-                    // Once claimed, normal queue-confined turn cancellation owns the waiter.
-                    func claim() -> Bool {
-                        self.lifecycle.withLock { state in
-                            guard state.pending[task] === startup else { return false }
-                            state.pending[task] = nil
-                            return true
-                        }
+                    guard self.lifecycle.withLock({ $0.pending.contains(startup, for: task) }) else { return }
+                    func claim() -> Waiter? {
+                        self.lifecycle.withLock { $0.pending.claim(startup, for: task) }
                     }
+
                     if let turn = self.turns[task] {
-                        guard claim() else { return }
+                        guard let waiter = claim() else { return }
                         turn.onActivity = onActivity
                         self.answer(turn, messages: messages, waiter: waiter)
                         return
                     }
                     guard !continuing else {
-                        if claim() { waiter.resume(throwing: LocalAIError.disconnected) }
+                        claim()?.resume(throwing: LocalAIError.disconnected)
                         return
                     }
-                    if self.cli?.running != true {
+                    let needsLaunch = self.cli?.running != true
+                    if needsLaunch {
                         self.reset(LocalAIError.disconnected)
                         do {
                             try self.launch(cancelled: startup.cancelled)
                         } catch {
-                            if claim() { waiter.resume(throwing: error) }
+                            claim()?.resume(throwing: error)
                             return
                         }
-                        guard claim() else { self.reset(CancellationError()); return }
-                    } else if !claim() { return }
+                    }
+                    guard let waiter = claim() else {
+                        if needsLaunch { self.reset(CancellationError()) }
+                        return
+                    }
                     let turn = Turn(task, session: session, config: config, messages: messages, tools: tools, waiter: waiter, onActivity: onActivity)
                     self.turns[task] = turn
                     do {
@@ -158,7 +143,7 @@ final class CodexChat: @unchecked Sendable {
     }
 
     func cancel(_ task: String) {
-        let startup = lifecycle.withLock { $0.pending.removeValue(forKey: task) }
+        let startup = lifecycle.withLock { $0.pending.withdraw(task) }
         queue.async {
             if let turn = self.turns[task] { self.fail(turn, CancellationError()) }
         }
@@ -179,10 +164,8 @@ final class CodexChat: @unchecked Sendable {
 
     func shutdown() async {
         let pending = lifecycle.withLock { state in
-            state.closed = true
             state.processCancellation?.withLock { $0 = true }
-            defer { state.pending.removeAll() }
-            return Array(state.pending.values)
+            return state.pending.close()
         }
         for startup in pending { startup.cancel() }
         await withCheckedContinuation { continuation in

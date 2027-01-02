@@ -39,7 +39,11 @@ enum ClipboardRegression {
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--pagination") {
+                    precondition(!NSApp.isActive && Keychain().isIsolated)
                     try await verifyPagination()
+                    try verifySearchPageFiltering()
+                    precondition(!NSApp.isActive && Keychain.systemOperationCount == 0)
+                    print("PASS clipboard searchPage isActive=false, Keychain.systemOperationCount=0")
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--availability") {
@@ -979,6 +983,34 @@ enum ClipboardRegression {
         print("Clipboard pagination passed: 165 records, stable selection, latest query wins, hide cancels search")
     }
 
+    private static func verifySearchPageFiltering() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-search-page-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = try LocalStore(root: root)
+        let store = ClipboardStore(local)
+        let missing = root.appending(path: "fixture.txt")
+        let now = Date()
+        for (index, value) in ["missing", "fixture 1", "fixture 2", "unrelated", "missing", "fixture 3", "missing"].enumerated() {
+            let file = value == "missing"
+            try store.insert(ClipboardItem(kind: file ? .file : .text, text: file ? "fixture.txt" : value,
+                filePaths: file ? [missing.path] : [], byteSize: 1, contentHash: "page-\(index)",
+                createdAt: now.addingTimeInterval(-Double(index))))
+        }
+
+        let first = ClipboardAccess.searchPage(in: store, query: "fixture", limit: 2)
+        precondition(first.items.compactMap(\.text) == ["fixture 1", "fixture 2"] && first.hasMore)
+        precondition(first.cursor?.id == first.items.last?.id)
+        let next = ClipboardAccess.searchPage(in: store, query: "fixture", limit: 3, before: first.cursor)
+        precondition(next.items.compactMap(\.text) == ["fixture 3"] && !next.hasMore)
+        precondition(next.cursor?.contentHash == "page-6", "Cursor must advance over trailing unavailable files")
+        let files = ClipboardAccess.searchPage(in: store, query: "fixture", scope: .file, limit: 1)
+        precondition(files.items.isEmpty && !files.hasMore && files.cursor?.id == next.cursor?.id)
+        try Data("restored".utf8).write(to: missing)
+        let restored = ClipboardAccess.searchPage(in: store, query: "fixture", scope: .file, limit: 1)
+        precondition(restored.items.first?.contentHash == "page-0" && restored.hasMore)
+        precondition(store.recent(limit: 10).count == 7, "Availability filtering must preserve stored history")
+    }
+
     private static func verifyAvailability() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-availability-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1025,7 +1057,7 @@ enum ClipboardRegression {
         precondition(store.recent(limit: 10).count == 2, "hidden rows must remain recoverable")
         controller.hide()
         let results = await ClipboardProvider(store: store).search("fixture", limit: 1)
-        precondition(results.map { $0.target.identifier } == [text.id], "launcher filters before limiting")
+        precondition(results.map { $0.target.identifier } == [text.id], "ClipboardProvider skips missing files before applying its result limit")
         let monitor = ClipboardMonitor(app: app)
         monitor.start()
         NSPasteboard.general.clearContents()

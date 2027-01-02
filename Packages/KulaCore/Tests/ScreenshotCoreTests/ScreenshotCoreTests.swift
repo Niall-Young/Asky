@@ -490,7 +490,8 @@ struct ScreenshotCoreTests {
         #expect(try readRGBA(result, x: 20, y: 15) == (64, 64, 64, 128))
     }
 
-    @Test func coreTextOverlayRendererDrawsLoupeAndBadgeOffscreenWithoutCrash() throws {
+    // The app loupe uses ScreenshotOverlayTextRenderer.Style, covered by ScreenshotAnnotationRegression.checkReadoutStyle.
+    @Test func offlineCoreTextRendererMeasuresAndDrawsSampleLinesWithoutCrash() throws {
         let width = 160
         let height = 80
         let colorSpace = CGColorSpaceCreateDeviceRGB()

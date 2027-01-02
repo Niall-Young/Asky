@@ -15,7 +15,7 @@ import os
 /// Warm processes are reused across consecutive turns until `idleTimeout` expires or
 /// context compaction / configuration changes trigger an automatic session rebuild.
 final class ClaudeChat: @unchecked Sendable {
-    private typealias Waiter = CheckedContinuation<NativeCompletion, Error>
+    private typealias Waiter = ChatStartup.Waiter
 
     private struct PendingToolCall {
         let controlRequestID: JSONValue
@@ -114,19 +114,8 @@ final class ClaudeChat: @unchecked Sendable {
         }
     }
 
-    private final class Startup: Sendable {
-        let waiter: Waiter
-        let cancelled = OSAllocatedUnfairLock(initialState: false)
-        init(_ waiter: Waiter) { self.waiter = waiter }
-        func cancel() {
-            cancelled.withLock { $0 = true }
-            waiter.resume(throwing: CancellationError())
-        }
-    }
-
     private struct Lifecycle {
-        var closed = false
-        var pending: [String: Startup] = [:]
+        var pending = PendingChatStartups()
         var activeCancellations: [String: OSAllocatedUnfairLock<Bool>] = [:]
     }
 
@@ -169,25 +158,19 @@ final class ClaudeChat: @unchecked Sendable {
         try Task.checkCancellation()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { waiter in
-                let startup = Startup(waiter)
-                let registered = lifecycle.withLock { state in
-                    guard !state.closed, !Task.isCancelled, state.pending[task] == nil else { return false }
-                    state.pending[task] = startup
-                    return true
+                let startup = ChatStartup(waiter)
+                guard lifecycle.withLock({ $0.pending.register(startup, for: task) }) else {
+                    startup.cancel()
+                    return
                 }
-                guard registered else { startup.cancel(); return }
                 queue.async {
-                    guard self.lifecycle.withLock({ $0.pending[task] === startup }) else { return }
-                    func claim() -> Bool {
-                        self.lifecycle.withLock { state in
-                            guard state.pending[task] === startup else { return false }
-                            state.pending[task] = nil
-                            return true
-                        }
+                    guard self.lifecycle.withLock({ $0.pending.contains(startup, for: task) }) else { return }
+                    func claim() -> Waiter? {
+                        self.lifecycle.withLock { $0.pending.claim(startup, for: task) }
                     }
 
                     if let turn = self.turns[task] {
-                        guard claim() else { return }
+                        guard let waiter = claim() else { return }
                         turn.delta = delta
                         turn.onActivity = onActivity
                         self.answer(turn, messages: messages, waiter: waiter)
@@ -195,11 +178,11 @@ final class ClaudeChat: @unchecked Sendable {
                     }
 
                     guard !continuing else {
-                        if claim() { waiter.resume(throwing: LocalAIError.disconnected) }
+                        claim()?.resume(throwing: LocalAIError.disconnected)
                         return
                     }
 
-                    guard claim() else { return }
+                    guard let waiter = claim() else { return }
                     let turn = Turn(
                         task: task,
                         session: session,
@@ -220,7 +203,7 @@ final class ClaudeChat: @unchecked Sendable {
     }
 
     func cancel(_ task: String) {
-        let startup = lifecycle.withLock { $0.pending.removeValue(forKey: task) }
+        let startup = lifecycle.withLock { $0.pending.withdraw(task) }
         queue.async {
             if let turn = self.turns[task] {
                 self.fail(turn, CancellationError(), dropSession: true)
@@ -249,11 +232,9 @@ final class ClaudeChat: @unchecked Sendable {
 
     func shutdown() async {
         let pending = lifecycle.withLock { state in
-            state.closed = true
             for flag in state.activeCancellations.values { flag.withLock { $0 = true } }
             state.activeCancellations.removeAll()
-            defer { state.pending.removeAll() }
-            return Array(state.pending.values)
+            return state.pending.close()
         }
         for startup in pending { startup.cancel() }
         await withCheckedContinuation { continuation in
