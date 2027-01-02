@@ -502,6 +502,12 @@ class MoreActionsScrollTests(unittest.TestCase):
         self.reject('Launcher/LauncherModel+Navigation.swift', 'selection = order[next]',
                     'selection = order[next == order.count - 1 ? 0 : next]')
 
+    def test_window_menus_share_navigation_and_search(self):
+        for name in rules._APP_MENU_HEADERS:
+            self.reject(name, 'LauncherAppMenuOverlay(', 'CustomOverlay(')
+        self.reject('Launcher/LauncherAppMenu.swift', '!items[$0].disabled', 'true')
+        self.reject('Launcher/LauncherAppMenu.swift', 'SearchableActionsMenu(', 'CustomMenu(')
+
     def test_menu_edges_must_not_reveal_again(self):
         for name, (_, current) in rules._MORE_KEYS.items():
             self.reject(name, 'next != ' + current, 'true')

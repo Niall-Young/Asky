@@ -271,7 +271,9 @@ private enum WindowSnapRegression {
         try require(shellHeight == 480 && !presentation.hasExpanded, "Temporary full-height shell")
         panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: shellHeight))
         try await settle()
-        try require(model.appMenuFrame.size == CGSize(width: 350, height: 280), "Full app menu and footer")
+        let menuItems = LauncherAppMenuCatalog.items(actions: .standard(app: app))
+        try require(model.appMenuFrame.size == CGSize(width: AppMenuWidth.preferred(for: menuItems), height: 280)
+                    && model.appMenuFrame.minX == GlassWindowLayout.edgeInset, "Compact app menu and footer")
         try checkCompactPreference()
         let home = model.results
         let sections = model.defaultExpandedSectionOverrides

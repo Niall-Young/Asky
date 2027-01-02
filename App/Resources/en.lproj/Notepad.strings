@@ -7,7 +7,7 @@
 "%@打开" = "Opened %@";
 "%@编辑" = "Edited %@";
 "没有匹配的笔记" = "No matching notes";
-"搜索与切换笔记" = "Search and Switch Notes";
+"搜索与切换笔记" = "Search/Switch Notes";
 "删除笔记" = "Delete Note";
 "已删除笔记" = "Note deleted";
 "无法删除笔记" = "Couldn’t delete note";

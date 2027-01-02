@@ -9,6 +9,13 @@ enum NotepadAction: CaseIterable {
     case new, duplicate, chat, pin, browse, back, forward
     case find, copyMarkdown, copyText, copyLink
 
+    var group: LauncherAppMenuGroup {
+        switch self {
+        case .new, .duplicate, .chat, .pin, .browse, .back, .forward: .window
+        case .find, .copyMarkdown, .copyText, .copyLink: .editing
+        }
+    }
+
     var shortcut: String {
         switch self {
         case .new: "⌘N"
@@ -67,12 +74,12 @@ enum NotepadAction: CaseIterable {
 }
 
 extension NotepadModel {
-    var filteredActions: [NotepadAction] {
-        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    var windowMenuItems: [LauncherAppMenuItem] {
         let pinned = selectedNote?.isPinned == true
-        return NotepadAction.allCases.filter {
-            query.isEmpty || $0.title(pinned: pinned).localizedCaseInsensitiveContains(query)
-                || $0.shortcut.localizedCaseInsensitiveContains(query)
+        return NotepadAction.allCases.map { action in
+            LauncherAppMenuItem(id: "note-\(action)", title: action.title(pinned: pinned),
+                                icon: .glyph(action.icon), group: action.group, shortcut: action.shortcut,
+                                disabled: !canPerform(action)) { [weak self] in self?.perform(action) }
         }
     }
 
@@ -87,9 +94,9 @@ extension NotepadModel {
     }
 
     func perform(_ action: NotepadAction, pasteboard: NSPasteboard? = nil) {
-        editor?.flushPendingEdit(force: true)
+        flushPendingSave()
         guard canPerform(action) else { return }
-        if picker != nil { closePicker(restoreFocus: action != .find && action != .chat) }
+        if picker != nil { closePicker(restoreFocus: action != .find && action != .chat && action != .browse) }
         switch action {
         case .new: prepareForNewNote()
         case .duplicate:

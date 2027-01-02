@@ -54,6 +54,13 @@ enum NotepadRegression {
         defer { try? FileManager.default.removeItem(at: tempRoot) }
         try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
 
+        try checkMenuShortcut(root: tempRoot.appendingPathComponent("menu-shortcut"))
+        if CommandLine.arguments.contains("--app-menus-only") {
+            try checkActions(root: tempRoot.appendingPathComponent("actions"))
+            try await checkPickerScrolling(root: tempRoot.appendingPathComponent("picker-scroll"))
+            try await checkInsertionIndicators(root: tempRoot.appendingPathComponent("carets"))
+            return
+        }
         try await checkPersistenceAndEmptyGuard(root: tempRoot.appendingPathComponent("persist", isDirectory: true))
         try await checkMultiNoteCRUDSearchAndEmptyStates(root: tempRoot.appendingPathComponent("crud", isDirectory: true))
         try await checkPendingEditorChanges(root: tempRoot.appendingPathComponent("editor"))
@@ -516,8 +523,14 @@ enum NotepadRegression {
         model.openActions()
         try require(model.picker == .actions && !model.canPerform(.duplicate) && !model.canPerform(.back),
                     "A blank note cannot be duplicated or navigated back")
-        model.searchQuery = L10n.text("复制笔记链接", table: .notepad)
-        try require(model.filteredActions == [.copyLink], "Commands must filter using the localized label")
+        let items = model.windowMenuItems
+        try require(items.count == 11 && items.map(\.shortcut) == NotepadAction.allCases.map { $0.shortcut }
+                    && items.prefix(7).allSatisfy { $0.group == .window }
+                    && items.suffix(4).allSatisfy { $0.group == .editing }, "Note command order and shortcuts")
+        for term in [L10n.text("复制笔记链接", table: .notepad), "⇧⌘D"] {
+            let matches = LauncherAppMenuCatalog.filteredItems(query: term, actions: .preview, windowItems: items)
+            try require(matches.map(\.id) == ["note-copyLink"] && matches[0].disabled, "Search disabled note commands")
+        }
         model.perform(.new)
         let source = "`ytag`打撒的\n**Hello** [Asky](https://example.com)"
         model.userDidEditText(source)
@@ -570,11 +583,31 @@ enum NotepadRegression {
         override var isKeyWindow: Bool { true }
     }
 
+    private static func checkMenuShortcut(root: URL) throws {
+        let app = try AppModel(root: root)
+        let controller = NotepadWindowController(app: app)
+        let panel = controller.preparePanelForTesting()
+        defer { controller.releaseIfHidden() }
+        let model = app.notepadModel
+        let toggle = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+            timestamp: 0, windowNumber: panel.windowNumber, context: nil, characters: "K",
+            charactersIgnoringModifiers: "K", isARepeat: false, keyCode: UInt16(kVK_ANSI_K))!
+        model.openNoteList()
+        try require(panel.handleKey(toggle) && model.picker == .actions && !model.isNoteListOpen, "⇧⌘K replaces note picker")
+        try require(panel.handleKey(toggle) && model.picker == nil, "⇧⌘K closes action menu")
+        model.openActions()
+        let previousFocus = model.editorFocusNonce
+        model.perform(.browse)
+        try require(model.isNoteListOpen && model.editorFocusNonce == previousFocus, "Browse must keep focus in the picker")
+        model.closePicker()
+        try require(!panel.isVisible && !NSApp.isActive, "Menu shortcut must leave the panel unordered")
+    }
+
     private static func checkPickerScrolling(root: URL) async throws {
         let model = NotepadModel(store: try LocalStore(root: root))
         for index in 0..<24 { _ = try model.store.createNote(content: "Sample \(index)") }
         await model.prepareForShow()
-        let size = NSSize(width: 360, height: 320)
+        let size = NSSize(width: 340, height: 320)
         let panel = OffscreenEditingPanel(contentRect: NSRect(origin: .zero, size: size),
                                           styleMask: NotepadPanel.windowStyle, backing: .buffered, defer: false)
         let host = NSHostingView(rootView: NotepadView(model: model, deleteNote: { _ in })
@@ -603,38 +636,68 @@ enum NotepadRegression {
                 try require(abs(document.bounds.height - CGFloat(model.noteCount * 64) - 2 * AgentMenuLayout.padding) < 1,
                             "Expected only notes and two shared menu insets, got height \(document.bounds.height)")
             }
-            let count = picker == .notes ? model.noteCount : model.filteredActions.count
-            model.moveListSelection(delta: count)
+            let focus = model.actionFocus
+            let actions = LauncherAppMenuCatalog.filteredItems(query: "", actions: .preview, windowItems: model.windowMenuItems)
+            func move(_ delta: Int) {
+                if picker == .notes { model.moveListSelection(delta: delta); return }
+                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: panel.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                    isARepeat: false, keyCode: delta < 0 ? 126 : 125)!
+                for _ in 0..<abs(delta) { focus.moveFocus(event, items: actions) }
+            }
+            func highlight(_ index: Int) {
+                if picker == .notes { model.listSelectionIndex = index } else { focus.selectedIndex = index }
+            }
+            var selected: Int { picker == .notes ? model.listSelectionIndex : focus.selectedIndex }
+            var revision: Int { picker == .notes ? Int(model.listScrollRevision) : focus.actionNavigation.revision }
+            if picker == .actions {
+                let width = AppMenuWidth.preferred(for: actions)
+                try require(actions.count == 20 && actions.last?.id == "quit" && width <= 324 && scroll.contentSize.width == width
+                            && abs(scroll.contentSize.height + LauncherActionsSearchFooter.totalHeight - 280) <= 1,
+                            "Twenty actions must fit the smallest window above the search footer")
+            }
+            move(picker == .notes ? model.noteCount : actions.count)
             try await Task.sleep(for: .milliseconds(200))
             let bottom = scroll.documentVisibleRect
             try require(bottom.minY > 0 && bottom.maxY >= document.bounds.maxY - 1,
                         "Keyboard must reveal the last \(picker) row and bottom inset: \(bottom) in \(document.bounds)")
             // Simulate highlight changes as rows pass the pointer, including the old top snap.
             for index in [1, 0, 2, 0] {
-                model.listSelectionIndex = index
+                highlight(index)
                 try await Task.sleep(for: .milliseconds(60))
                 try require(scroll.documentVisibleRect == bottom, "Hover scrolled \(picker) away from \(bottom)")
             }
-            let revision = model.listScrollRevision
-            model.moveListSelection(delta: -1)
+            let before = revision
+            move(-1)
             try await Task.sleep(for: .milliseconds(200))
-            try require(model.listSelectionIndex == 0 && model.listScrollRevision == revision &&
+            try require(selected == 0 && revision == before &&
                         scroll.documentVisibleRect == bottom, "Up at the first row must preserve the wheel position")
-            model.listSelectionIndex = 1
-            model.moveListSelection(delta: -1)
+            highlight(1)
+            move(-1)
             try await Task.sleep(for: .milliseconds(200))
-            try require(model.listSelectionIndex == 0 && scroll.documentVisibleRect.minY < 1,
+            try require(selected == 0 && scroll.documentVisibleRect.minY < 1,
                         "Moving up from the second row must reveal the first row")
             // Leave the first row partially visible, as when a wheel gesture stops near the top.
             scroll.contentView.scroll(to: NSPoint(x: 0, y: 20))
             scroll.reflectScrolledClipView(scroll.contentView)
-            model.listSelectionIndex = 1
+            highlight(1)
             try await Task.sleep(for: .milliseconds(60))
-            model.listSelectionIndex = 0
+            highlight(0)
             try await Task.sleep(for: .milliseconds(160))
             try require(abs(scroll.documentVisibleRect.minY - 20) < 1,
                         "Highlighting a partially visible first row must not snap \(picker) to the top")
         }
+        // A query with only a disabled result must leave no activatable selection.
+        let focus = model.actionFocus
+        focus.query = "⌘]"
+        try await Task.sleep(for: .milliseconds(160))
+        try require(focus.selectedIndex == -1, "No forward history on a fresh session")
+        focus.query = "community"
+        try await Task.sleep(for: .milliseconds(160))
+        try require(focus.selectedIndex == 0, "Filtering must reset to the first available row")
+        focus.query = ""
+        try await Task.sleep(for: .milliseconds(160))
+        try require(pickerScroll(in: host)?.documentVisibleRect.minY == 0, "Clearing search must reset the list")
         print("Note and action picker scrolling passed")
     }
 
@@ -1151,7 +1214,7 @@ enum NotepadRegression {
                 throw NSError(domain: "NotepadRegression", code: 9)
             }
             for query in ["", "笔"] {
-                model.searchQuery = query
+                if picker == .notes { model.searchQuery = query } else { model.actionFocus.query = query }
                 host.layoutSubtreeIfNeeded()
                 let caret = try indicator(in: fieldEditor, under: field)
                 let rect = caret.convert(caret.bounds, to: field)
@@ -1604,7 +1667,7 @@ enum NotepadRegression {
             ("image", { model.selectNote(id: imageID) }),
             ("edit", { model.selectNote(id: projectID) }),
             ("commands", { model.openActions() }),
-            ("filtered-actions", { model.openActions(); model.searchQuery = "复制" }),
+            ("filtered-actions", { model.openActions(); model.actionFocus.query = "复制" }),
             ("search", { model.openNoteList() }),
             ("list", { sample.openNoteList() }),
             ("single", { model.openNoteList(); model.searchQuery = "心理学" }),
@@ -1846,20 +1909,19 @@ enum NotepadRegression {
                                 "Notepad editor scroll view top inset must match headerInset: \(String(describing: editor.enclosingScrollView?.contentInsets.top))")
                 }
                 if mode.name == "commands" || mode.name == "filtered-actions" {
-                    let pinned = model.selectedNote?.isPinned == true
-                    let expected = NotepadView.actionsMenuFrame(in: renderSize, actions: model.filteredActions, pinned: pinned)
-                    let unfiltered = NotepadView.actionsMenuFrame(in: renderSize, actions: NotepadAction.allCases, pinned: pinned)
-                    try require(expected.width == unfiltered.width && expected.maxX <= renderSize.width &&
-                                expected.minX == NotepadLayout.headerControlInset &&
-                                expected.minY == NotepadLayout.headerControlInset,
-                                "Actions menu must anchor to the top-left button instead of centering: \(expected)")
-                    if let searchField = descendant(NSTextField.self, in: host) {
-                        let rect = searchField.convert(searchField.bounds, to: host)
-                        let topEdgeInTopDown = host.isFlipped ? rect.minY : host.bounds.height - rect.maxY
-                        try require(rect.minX >= expected.minX && rect.minX <= expected.minX + 48
-                                    && topEdgeInTopDown >= expected.minY && topEdgeInTopDown <= expected.minY + 32,
-                                    "Actions menu search field must render near the top-left anchor: \(rect)")
-                    }
+                    let all = model.windowMenuItems + LauncherAppMenuCatalog.items(actions: .preview)
+                    let items = LauncherAppMenuCatalog.filteredItems(query: model.actionFocus.query, in: all)
+                    let expected = AppMenuPlacement.topLeading.frame(anchor: CGRect(x: 8, y: 8, width: 36, height: 36),
+                        in: renderSize, listHeight: LauncherAppMenuCatalog.listHeight(for: items),
+                        preferredWidth: AppMenuWidth.preferred(for: all))
+                    try require(expected.width == AppMenuWidth.preferred(for: all) && expected.minX == 8 && expected.minY == 8
+                                && expected.maxY <= renderSize.height - 12, "Top-leading menu bounds")
+                    guard let field = descendant(NSTextField.self, in: host) else { throw CocoaError(.coderValueNotFound) }
+                    let rect = field.convert(field.bounds, to: host)
+                    let midY = host.isFlipped ? rect.midY : host.bounds.height - rect.midY
+                    try require(abs(midY - expected.maxY + SettingsSearchField.menuHeight / 2) <= 1
+                                && rect.minX >= expected.minX && rect.maxX <= expected.maxX,
+                                "Action search must stay below the list: \(rect) in \(expected)")
                 }
                 if mode.name == "long-title" {
                     func allButtons(in root: NSView) -> [NSButton] {

@@ -114,7 +114,7 @@ brew install --cask niall-young/asky/asky
 | 功能 | 快捷键与指令 |
 | --- | --- |
 | 快速搜索 | `⌥Space` 唤起，`app` 应用，`file` 文件，`menu` 菜单 |
-| 快速预览与操作 | `⌘Y` 预览选中项，`⌘K` 或右键点击结果查看可用操作，右键点击搜索栏标志打开 Asky 菜单 |
+| 快速预览与操作 | `⌘Y` 预览选中项，`⌘K` 或右键点击结果查看可用操作，右键点击搜索栏标志或点 AI 对话、记事本左上角的双横线打开 Asky 菜单 |
 | 剪贴板历史 | `⌃⇧C` 或 `cb` |
 | AI 对话 | `⌃⇧A` 打开，`⌘↵` 转向，`⌃⇧↑` / `⌃⇧↓` 调节思考强度 |
 | 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索 |
@@ -278,7 +278,7 @@ New installations bind only `⌥Space` globally to open the launcher. In **Setti
 | Feature | Shortcuts and aliases |
 | --- | --- |
 | Quick Search | `⌥Space` open, `app` apps, `file` files, `menu` menu commands |
-| Quick Preview & actions | `⌘Y` preview selected item, `⌘K` or right-click a result for available actions, right-click the search bar logo for the Asky menu |
+| Quick Preview & actions | `⌘Y` preview selected item, `⌘K` or right-click a result for available actions, open the Asky menu by right-clicking the search bar logo or clicking the two lines at the top left of AI chat or Notepad |
 | Clipboard history | `⌃⇧C` or `cb` |
 | AI chat | `⌃⇧A` open, `⌘↵` steer, `⌃⇧↑` / `⌃⇧↓` adjust reasoning effort |
 | Notepad | `⌥N` or `note` open, `nc` create, `ns` search |

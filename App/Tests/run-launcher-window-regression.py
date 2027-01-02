@@ -39,7 +39,7 @@ test_source = ("PluginLauncherRegression.swift" if "--plugins" in sys.argv else
                "LauncherFolderRegression.swift" if "--folders" in sys.argv else "LauncherWindowRegression.swift")
 if "--apps-and-wm" in sys.argv or "--search-scroll" in sys.argv:
     command += ["-j", os.environ.get("ASKY_BUILD_JOBS", "2")]
-if "--menu-scroll" in sys.argv:
+if "--menu-scroll" in sys.argv or "--app-menu-widths" in sys.argv:
     test_source = "MoreActionsScrollRegression.swift"
     command += ["-j", "2"]
 if "--deep-links" in sys.argv:
@@ -93,8 +93,9 @@ if "--quick-actions" in sys.argv:
 if "--menu-search" in sys.argv:
     test_source = "MenuSearchRegression.swift"
 test_files = [root / "App/Tests" / test_source]
-if test_source == "WindowSnapRegression.swift":
+if test_source in ("WindowSnapRegression.swift", "MoreActionsScrollRegression.swift"):
     test_files.append(root / "App/Tests/OffscreenWindowRenderer.swift")
+if test_source == "WindowSnapRegression.swift":
     test_files.append(root / "App/Tests/GlassScopeRegression.swift")
 if test_source == "LauncherWindowRegression.swift":
     test_files.append(root / "App/Tests/GlobalPreviewRegression.swift")
@@ -102,6 +103,9 @@ if test_source == "LauncherWindowRegression.swift":
 _, link_args = built_app_link_args(root, derived_data, products, sources, test_files)
 command += link_args
 artifacts = derived_data / "LauncherRegression" if "ASKY_DERIVED_DATA" in os.environ else root / "build"
+if "--app-menu-widths" in sys.argv:
+    # Localized bundles must not change the fallback language of other launcher tests.
+    artifacts = artifacts / "AppMenuWidths"
 artifacts.mkdir(parents=True, exist_ok=True)
 binary = artifacts / "launcher-window-regression"
 command += ["-lsqlite3", "-lcurl", "-lxml2", "-o", str(binary)]
@@ -130,7 +134,18 @@ if "--plugin-ui" in sys.argv:
         subprocess.run([root / "PluginSDK/bin/asky-plugin.mjs", "build", root / "examples/plugins" / example], check=True)
     shutil.copytree(products / "Asky.app/Contents/XPCServices", bundle / "XPCServices", dirs_exist_ok=True)
     subprocess.run(["codesign", "--force", "-s", "-", str(bundle.parent)], check=True)
-if ("--pin-from-clipboard" in sys.argv or "--window-shadow" in sys.argv or "--window-snap" in sys.argv or "--deep-links" in sys.argv or "--menu-scroll" in sys.argv
+if "--app-menu-widths" in sys.argv:
+    languages = ("zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "es", "pt")
+    for language in languages:
+        source = products / "Asky.app/Contents/Resources" / (language + ".lproj")
+        shutil.copytree(source, bundle / "Resources" / source.name, dirs_exist_ok=True)
+    for language in languages:
+        with tempfile.TemporaryDirectory(prefix="Asky-AppMenu-") as home:
+            environment.update(ASKY_ISOLATED_CREDENTIALS="1", HOME=home, CFFIXED_USER_HOME=home, TMPDIR=home,
+                               ASKY_MENU_LANGUAGE=language)
+            subprocess.run([str(executable), "--app-menu-widths", "-AppleLanguages", f'("{language}")'],
+                           env=environment, cwd=root, check=True, timeout=30)
+elif ("--pin-from-clipboard" in sys.argv or "--window-shadow" in sys.argv or "--window-snap" in sys.argv or "--deep-links" in sys.argv or "--menu-scroll" in sys.argv
         or "--forms" in sys.argv or "--quick-actions" in sys.argv
         or "--apps-and-wm" in sys.argv or "--search-scroll" in sys.argv
         or ("--offscreen" in sys.argv and ("--file-preview" in sys.argv or "--screenshot-annotation" in sys.argv))):

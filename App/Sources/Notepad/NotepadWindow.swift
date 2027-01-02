@@ -239,7 +239,8 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         let rootView = NotepadView(
             model: model,
             deleteNote: { [weak self] id in self?.model.performDelete(id: id) },
-            close: { [weak self] in self?.hide() }
+            close: { [weak self] in self?.hide() },
+            app: app
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
@@ -334,6 +335,11 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
 
     // MARK: - Keyboard Handling
 
+    static func isActionsShortcut(_ event: NSEvent) -> Bool {
+        event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command, .shift]
+            && event.keyCode == UInt16(kVK_ANSI_K)
+    }
+
     private func handleEscape() {
         if model.picker != nil {
             model.closePicker()
@@ -362,7 +368,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
             return true
         }
 
-        if flags == [.command, .shift], keyCode == UInt16(kVK_ANSI_K) {
+        if Self.isActionsShortcut(event) {
             if model.picker == .actions { model.closePicker() } else { model.openActions() }
             return true
         }
@@ -370,21 +376,21 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
             if action == .browse { model.toggleNoteList() } else { model.perform(action) }
             return true
         }
-        if let picker = model.picker {
-            guard flags.isEmpty else { return false }
+        if model.picker == .actions, app.preferences.shortcut(.settings).matches(event) {
+            model.flushPendingSave()
+            model.closePicker(restoreFocus: false)
+            app.openSettings()
+            return true
+        }
+        if model.picker != nil {
+            guard model.isNoteListOpen, flags.isEmpty else { return false }
             switch Int(keyCode) {
             case kVK_UpArrow, kVK_DownArrow:
                 model.moveListSelection(delta: Int(keyCode) == kVK_UpArrow ? -1 : 1)
             case kVK_Tab:
-                guard picker == .notes else { return false }
                 model.moveListSelection(delta: 1)
             case kVK_Return, kVK_ANSI_KeypadEnter:
-                if picker == .actions {
-                    let actions = model.filteredActions
-                    if actions.indices.contains(model.listSelectionIndex) { model.perform(actions[model.listSelectionIndex]) }
-                } else {
-                    model.openHighlightedListNote()
-                }
+                model.openHighlightedListNote()
             default: return false
             }
             return true

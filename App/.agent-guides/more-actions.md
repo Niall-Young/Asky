@@ -1,16 +1,18 @@
 ---
-description: Use when adding or changing action buttons, rich content controls or a “更多” (More) actions menu.
+description: Use when adding or changing action buttons, rich content controls, two-line application menus or “更多” (More) actions menus.
 ---
 
 E44 requires neutral icons and labels in menus and ordinary rows, including Delete, Remove, Clear, Reset and Unbind. Reserve warning colors for the high-risk dialog primary as described in [control appearance](control-appearance.md). Never set a destructive button role or AppKit destructive tint.
 
 For tables and other rich content blocks, use `ChatRichBlockActionBar` with Preview when useful and Copy. Hide Preview inside a preview window. A successful copy briefly shows a checkmark and the localized “复制成功” toast. Put CSV and PNG export in the preview’s More menu.
 
-Use `SearchableActionsMenu` only in the Launcher, including its secondary pages, Clipboard History and Quick Preview. Pin search below the scrolling actions and cap the menu at 350 × 280 pt within the window.
+Use `SearchableActionsMenu` for Launcher actions (including secondary pages, Clipboard History and Quick Preview) and the shared two-line application menu. Pin search below the scrolling actions. Cap contextual actions at 350 × 280 pt. Two-line application menus start at 256 pt wide and grow only to fit the full unfiltered localized list and compact keycaps. Keep them within the window and at most 280 pt tall. Check the eight languages with `python3 App/Tests/run-launcher-window-regression.py --app-menu-widths` after a Debug build.
+
+Use `LauncherAppMenuOverlay` and `LauncherMorphingAppMenu` for every two-line application menu. Launcher, Clipboard and Preview grow from the bottom left. Chat and Notepad grow from the top left and prepend their window actions to the same nine `LauncherAppMenuCatalog` items. Keep the Notepad note switcher separate. Search titles, aliases and shortcut labels, and skip disabled actions on reset and keyboard movement. Restore editor focus on cancellation only.
 
 E40 guards the shared More list. Use deterministic action IDs and `MoreActionPointer` for motion-only highlights. Only a changed, clamped keyboard target or a search reset may scroll the list. Keep vertical elasticity off and size the viewport independently of fades and indicators. Run `python3 App/Tests/run-launcher-window-regression.py --menu-scroll` after a Debug build to check partial rows, wheel motion, repeated arrows at both ends and idle offsets offscreen.
 
-Use `AgentMenuLayout.rows` for Settings and AI chat “更多操作” menus. Keep them free of search fields and use `MoreActionsList` when the actions exceed the available height. In the shared preview window, enable action search only for previews opened from the Launcher.
+Use `AgentMenuLayout.rows` for Settings and AI chat contextual “更多操作” menus. Keep them free of search fields and use `MoreActionsList` when the actions exceed the available height. In the shared preview window, enable action search only for previews opened from the Launcher.
 
 Use `SettingsRowActions` throughout Settings. Count only enabled actions, ignoring dividers. Show no control for zero actions, a direct icon button for one, and “更多操作” for two or more. In Configured Providers, keep “更多操作” even when Delete is the only action. Keep More visible at the end of the cell even when hovering a shortcut or clearing it. Use a 24 pt continuous rounded square hover surface with DSRadius.sm. Rows that need no row action (快捷指令, 系统设置, Asky 设置) pass no actions at all.
 

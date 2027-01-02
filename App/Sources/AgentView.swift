@@ -9,6 +9,7 @@ struct AgentView: View {
     let model: any AgentWindowState
     var close: () -> Void = {}
     var setPinned: (Bool) -> Void = { _ in }
+    @State var showingAppMenu = false
     @State private var composerHeight: CGFloat = AgentLayout.singleLineComposerOuterHeight
     @State private var composerCompact = ComposerCompactState()
     @State private var showingReasoningMenu = false
@@ -95,10 +96,28 @@ struct AgentView: View {
             .padding(.top, AgentLayout.avatarTopInset)
         }
         .overlay(alignment: .topLeading) {
-            AgentHeaderMenu(items: headerMenuItems)
+            LauncherAppMenuTriggerPlaceholder()
                 .measureWindowChrome("ai-menu")
                 .padding(.leading, AgentLayout.headerControlInset)
                 .padding(.top, AgentLayout.headerControlInset)
+        }
+        .overlayPreferenceValue(LauncherAppMenuAnchorKey.self) { anchor in
+            if let anchor {
+                LauncherAppMenuOverlay(
+                    anchor: anchor, isPresented: $showingAppMenu,
+                    actions: model.runtime.map { .standard(app: $0.app) } ?? .preview,
+                    onWillOpen: {
+                        showingAvatarPicker = false
+                        showingReasoningMenu = false
+                        bubblePopover.dismiss()
+                        formPickerOverlay.dismiss()
+                    },
+                    header: AppMenuHeader(identifier: "agent-header-menu", iconMeasurement: "ai-menu-icon",
+                                          items: headerMenuItems, onCancel: { window in
+                        (window as? AgentWindow)?.requestComposerFocus()
+                    })
+                )
+            }
         }
         .modifier(ReasoningEffortMenuPresentation(
             model: model,
@@ -114,6 +133,7 @@ struct AgentView: View {
             controller: formPickerOverlay,
             topInset: AgentLayout.headerHeight + 4,
             onWillOpen: {
+                showingAppMenu = false
                 if showingReasoningMenu { showingReasoningMenu = false }
                 if showingAvatarPicker { showingAvatarPicker = false }
                 if bubblePopover.target != nil { bubblePopover.dismiss() }
@@ -122,6 +142,7 @@ struct AgentView: View {
         .environment(\.formPickerOverlay, formPickerOverlay)
         .onChange(of: showingAvatarPicker) { _, shown in
             if shown {
+                showingAppMenu = false
                 showingReasoningMenu = false
                 bubblePopover.dismiss()
                 formPickerOverlay.dismiss()
@@ -129,6 +150,7 @@ struct AgentView: View {
         }
         .onChange(of: showingReasoningMenu) { _, shown in
             if shown {
+                showingAppMenu = false
                 showingAvatarPicker = false
                 bubblePopover.dismiss()
                 formPickerOverlay.dismiss()
@@ -150,6 +172,7 @@ struct AgentView: View {
         }
         .onChange(of: bubblePopover.target) { _, target in
             if target != nil {
+                showingAppMenu = false
                 showingReasoningMenu = false
                 showingAvatarPicker = false
                 formPickerOverlay.dismiss()
@@ -186,6 +209,7 @@ struct AgentView: View {
         }
         .onChange(of: model.runtime?.pendingDeleteMessage != nil) { _, presented in
             if presented {
+                showingAppMenu = false
                 showingReasoningMenu = false
                 showingAvatarPicker = false
                 bubblePopover.dismiss()
@@ -264,19 +288,24 @@ struct AgentView: View {
 
     private func togglePin() { pinned.toggle(); setPinned(pinned) }
 
-    private var headerMenuItems: [AgentHeaderMenuItem] {
+    var headerMenuItems: [LauncherAppMenuItem] {
         [
-            AgentHeaderMenuItem(id: "model", title: NSLocalizedString("模型配置", comment: ""), icon: "sparkles") {
+            LauncherAppMenuItem(id: "model", title: NSLocalizedString("模型配置", comment: ""),
+                                icon: .glyph("sparkles"), group: .window, searchKeywords: ["model", "provider", "configuration"]) {
                 model.runtime?.openModelSettings()
             },
-            AgentHeaderMenuItem(id: "persona", title: NSLocalizedString("查看人设", comment: ""), icon: "person.crop.circle") {
+            LauncherAppMenuItem(id: "persona", title: NSLocalizedString("查看人设", comment: ""),
+                                icon: .glyph("person.crop.circle"), group: .window, searchKeywords: ["persona", "soul"]) {
                 model.runtime?.openPersonaSettings()
             },
-            AgentHeaderMenuItem(id: "memory", title: NSLocalizedString("查看记忆", comment: ""), icon: "brain") {
+            LauncherAppMenuItem(id: "memory", title: NSLocalizedString("查看记忆", comment: ""),
+                                icon: .glyph("brain"), group: .window, searchKeywords: ["memory", "memories"]) {
                 model.runtime?.openMemorySettings()
             },
-            AgentHeaderMenuItem(id: "clear-history", title: NSLocalizedString("清空历史对话", comment: ""), icon: "trash",
-                                disabled: model.isRunning || model.runtime?.canClearConversationHistory == false) {
+            LauncherAppMenuItem(id: "clear-history", title: NSLocalizedString("清空历史对话", comment: ""),
+                                icon: .glyph("trash"), group: .window,
+                                disabled: model.isRunning || model.isCleaningHistory || model.runtime?.canClearConversationHistory == false,
+                                searchKeywords: ["clear", "history", "chat", "conversation"]) {
                 model.runtime?.clearConversationHistory()
             }
         ]
