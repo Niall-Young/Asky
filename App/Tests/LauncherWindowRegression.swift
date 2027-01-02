@@ -49,6 +49,7 @@ enum LauncherWindowRegression {
             return
         }
         let actionsLayoutOnly = CommandLine.arguments.contains("--actions-layout")
+        let actionHoverOnly = CommandLine.arguments.contains("--action-hover") && !actionsLayoutOnly
         let secondaryActionsOnly = CommandLine.arguments.contains("--secondary-actions")
         let unifiedClipboardOnly = CommandLine.arguments.contains("--unified-clipboard")
         let searchEdgeOnly = CommandLine.arguments.contains("--search-edge")
@@ -60,7 +61,7 @@ enum LauncherWindowRegression {
         let offscreenBookmarks = CommandLine.arguments.contains("--bookmarks") && CommandLine.arguments.contains("--offscreen")
         let offscreenPreview = CommandLine.arguments.contains("--file-preview") && CommandLine.arguments.contains("--offscreen")
         let tiling = CommandLine.arguments.contains("--apps-and-wm")
-        let offscreen = tiling || offscreenPreview || actionsLayoutOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
+        let offscreen = tiling || offscreenPreview || actionsLayoutOnly || actionHoverOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
             || lifecycleOnly || popToRootOnly || selectionOnly || offscreenRouting || offscreenBookmarks || historyOnly
         application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         Task { @MainActor in
@@ -77,8 +78,8 @@ enum LauncherWindowRegression {
                     } else if popToRootOnly {
                         try await checkPopToRoot()
                         break
-                    } else if actionsLayoutOnly {
-                        try await checkActionsLayout()
+                    } else if actionsLayoutOnly || actionHoverOnly {
+                        try await checkActionsLayout(hoverOnly: actionHoverOnly)
                     } else if secondaryActionsOnly {
                         try await checkSecondaryActions()
                         try await checkContactForm()
@@ -866,7 +867,7 @@ enum LauncherWindowRegression {
                     "keycap geometry constants must match design system")
     }
 
-    private static func checkActionsLayout() async throws {
+    private static func checkActionsLayout(hoverOnly: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-actions-layout-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
@@ -917,6 +918,7 @@ enum LauncherWindowRegression {
         try await Task.sleep(for: .milliseconds(150))
         try require(scroll.documentVisibleRect.minY < 1, "Returning to the first action must restore the top inset")
         try await checkBoundary(-1, 0)
+        try await checkClippedActionHover(model, scroll: scroll, document: document)
         // Scrolling slides rows under a resting pointer. Highlighting one of them must never scroll
         // the list back, or the menu fights the user's scroll and never settles.
         for _ in 1..<actions.count { model.move(1) }
@@ -927,6 +929,7 @@ enum LauncherWindowRegression {
         try require(scroll.documentVisibleRect == scrolledToBottom,
                     "A row the pointer highlights must not scroll the menu: \(scroll.documentVisibleRect) moved from \(scrolledToBottom)")
         try checkPointerHoverGate()
+        if hoverOnly { return }
         model.actionSearchQuery = "copy bundle"
         let filtered = model.filteredSecondaryActions
         let shortHeight = LauncherMorphingActions.menuHeight(for: filtered, availableHeight: 460)
@@ -990,6 +993,46 @@ enum LauncherWindowRegression {
         try require(abs(scroll.contentSize.height + LauncherActionsSearchFooter.totalHeight - fullMenuHeight) < 1 &&
                     document.bounds.height > scroll.contentSize.height,
                     "App menu search footer must sit below the scrolling menu list within 280 pt")
+    }
+
+    private static func checkClippedActionHover(_ model: LauncherModel, scroll: NSScrollView, document: NSView) async throws {
+        func firstRow(_ view: NSView) -> MoreActionPointer.TrackingView? {
+            if let row = view as? MoreActionPointer.TrackingView, row.row?.index == 0 { return row }
+            return view.subviews.lazy.compactMap { firstRow($0) }.first
+        }
+        model.actionSelection = 1
+        try await Task.sleep(for: .milliseconds(100))
+        let revision = model.actionNavigation.revision
+        let clip = scroll.contentView
+        guard let first = firstRow(document) else { throw CocoaError(.coderValueNotFound) }
+        var destination = clip.bounds
+        destination.origin.y = first.convert(first.bounds, to: clip).midY
+        clip.scroll(to: clip.constrainBoundsRect(destination).origin)
+        scroll.reflectScrolledClipView(clip)
+        try await Task.sleep(for: .milliseconds(100))
+        guard let row = firstRow(document), let window = row.window else { throw CocoaError(.coderValueNotFound) }
+        let offset = clip.bounds.origin
+        let visible = row.convert(clip.bounds, from: clip).intersection(row.bounds)
+        try require(visible.height > 0 && visible.height < row.bounds.height,
+                    "Expected a clipped first row, got \(visible) in \(row.bounds), clip \(clip.bounds), requested \(destination)")
+        try require(model.actionSelection == 1, "Scrolling under a stationary pointer changed the highlight")
+        guard let owner = row.trackingAreas.first(where: { $0.options.contains(.mouseMoved) })?.owner as? NSView else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        // Deliver only to the offscreen row's tracking owner. The clipped portion must ignore motion.
+        func move(to y: CGFloat) {
+            let point = row.convert(NSPoint(x: visible.midX, y: y), to: nil)
+            let event = NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 0, pressure: 0)!
+            owner.mouseMoved(with: event)
+        }
+        move(to: visible.minY > row.bounds.minY ? row.bounds.minY + 1 : row.bounds.maxY - 1)
+        try require(model.actionSelection == 1, "Clipped content must ignore pointer movement")
+        move(to: visible.midY)
+        try await Task.sleep(for: .milliseconds(150))
+        try require(model.actionSelection == 0 && model.actionNavigation.revision == revision && clip.bounds.origin == offset,
+                    "Hovering the visible part of the first action must highlight it without scrolling")
     }
 
     private static func checkPointerHoverGate() throws {

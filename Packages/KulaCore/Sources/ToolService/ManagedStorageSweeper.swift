@@ -105,24 +105,7 @@ public enum ManagedStorageSweeper {
         }
 
         let cutoff = now.addingTimeInterval(-max(graceInterval, minimumGraceInterval))
-        guard let entries = try? fm.contentsOfDirectory(
-            at: dir,
-            includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        ) else { return 0 }
-
-        var removed = 0
-        for entry in entries {
-            guard !referencedNames.contains(entry.lastPathComponent) else { continue }
-            guard let values = try? entry.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey]),
-                  values.isRegularFile == true,
-                  let modified = values.contentModificationDate,
-                  modified < cutoff else { continue }
-            if (try? fm.removeItem(at: entry)) != nil {
-                removed += 1
-            }
-        }
-        return removed
+        return removeOrphans(in: dir, keeping: referencedNames, before: cutoff)
     }
 
     /// 2) Reconciles `NotepadImages/` against `notepad_notes` (and any unmigrated `notepad.v1` setting).
@@ -152,13 +135,21 @@ public enum ManagedStorageSweeper {
                 referencedNames.insert(String(match.1))
             }
         }
-        if let legacy = store.setting(NotepadStore.storageKey), !legacy.isEmpty {
+        // A failed lookup must not be mistaken for an absent legacy payload.
+        guard let settings = try? store.db.query("SELECT value FROM settings WHERE key = ?", [NotepadStore.storageKey])
+        else { return 0 }
+        if let legacy = settings.first?.string("value"), !legacy.isEmpty {
             for match in legacy.matches(of: notepadImagePattern) {
                 referencedNames.insert(String(match.1))
             }
         }
 
         let cutoff = now.addingTimeInterval(-max(graceInterval, minimumGraceInterval))
+        return removeOrphans(in: dir, keeping: referencedNames, before: cutoff)
+    }
+
+    private static func removeOrphans(in dir: URL, keeping referencedNames: Set<String>, before cutoff: Date) -> Int {
+        let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(
             at: dir,
             includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey],
