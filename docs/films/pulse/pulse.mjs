@@ -10,7 +10,9 @@ if(pf)GlobalFonts.registerFromPath(pf,'SC')
 const weights=['Regular','Medium','Semibold','Bold','Heavy','Black']
 weights.forEach((w,i)=>GlobalFonts.registerFromPath('/Library/Fonts/SF-Pro-Display-'+w+'.otf','Face'+i))
 const icon=await loadImage('../../docs/assets/icon.png')
-const mark=new Path2D(fs.readFileSync('../../App/Branding/AskyNative.icon/Assets/Mark.svg','utf8').match(/ d="([^"]+)"/)[1])
+const markSVG=fs.readFileSync('../../App/Branding/AskyNative.icon/Assets/Mark.svg','utf8')
+const [markX,markY,markSize]=markSVG.match(/viewBox="([^"]+)"/)[1].split(/\s+/).map(Number)
+const mark=new Path2D(Array.from(markSVG.matchAll(/ d="([^"]+)"/g),m=>m[1]).join(' '))
 const film=createCanvas(1920,1080),halo=createCanvas(480,270),glass=createCanvas(1152,1152)
 const {sin,cos,PI,abs,floor,min,max}=Math,TAU=2*PI
 const paper='#f6f7f9',ink='#202124',azure='#336fcd',swatch='#C4D7F0'
@@ -56,7 +58,7 @@ function txt(str,x,y,sz,col=ink,weight=2,align='center',outline=0){
 }
 function width(str,sz,w){font(sz,w);return c.measureText(str).width}
 function symbol(x,y,size,col){
- pos(x,y,size/32,()=>{c.translate(-16,-15.25);c.fillStyle=col;c.fill(mark)})
+ pos(x,y,size/markSize,()=>{c.translate(-markX-markSize/2,-markY-markSize/2);c.fillStyle=col;c.fill(mark)})
 }
 function sculpture(x,y,size,rot=0,frame=roundFrame(b),alpha=1){
  if(alpha<=0)return

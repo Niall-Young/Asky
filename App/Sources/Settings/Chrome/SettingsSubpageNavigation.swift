@@ -270,7 +270,13 @@ struct SettingsModuleHeader: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            SettingsSidebarIcon(tab: tab, size: Self.iconSize)
+            if tab == .about {
+                Image("AskyLogo").renderingMode(.original).resizable().scaledToFit()
+                    .frame(width: Self.iconSize, height: Self.iconSize)
+                    .accessibilityHidden(true)
+            } else {
+                SettingsSidebarIcon(tab: tab, size: Self.iconSize)
+            }
             VStack(spacing: DSSpacing.xxs) {
                 DSLabel(title).dsTextStyle(.heroTitle, alignment: .center)
                     .foregroundStyle(ThemeColor.kText)

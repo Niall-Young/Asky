@@ -5,13 +5,25 @@
   "fill-specializations" : [
     {
       "value" : {
-        "solid" : "srgb:0.95000,0.95000,0.96000,1.00000"
+        "linear-gradient" : [
+          "srgb:1.00000,1.00000,1.00000,1.00000",
+          "srgb:0.94000,0.94400,0.95100,1.00000"
+        ]
       }
     },
     {
       "appearance" : "dark",
       "value" : {
-        "solid" : "display-p3:0.99474,0.98947,1.00000,1.00000"
+        "linear-gradient" : [
+          "srgb:0.19200,0.19600,0.20800,1.00000",
+          "srgb:0.06500,0.06800,0.07800,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance" : "tinted",
+      "value" : {
+        "solid" : "srgb:0.10000,0.10000,0.10000,1.00000"
       }
     }
   ],
@@ -20,32 +32,51 @@
       "layers" : [
         {
           "blend-mode" : "normal",
-          "fill" : {
-            "linear-gradient" : [
-              "display-p3:0.00597,0.01395,0.02485,1.00000",
-              "display-p3:0.12675,0.22467,0.58296,1.00000"
-            ]
-          },
           "glass" : true,
           "hidden" : false,
           "image-name" : "Mark.svg",
-          "name" : "Mark"
+          "name" : "Mark",
+          "fill-specializations" : [
+            {
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:0.11500,0.11500,0.11500,1.00000",
+                  "srgb:0.17300,0.17300,0.17300,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "linear-gradient" : [
+                  "srgb:1.00000,1.00000,1.00000,1.00000",
+                  "srgb:0.83500,0.84200,0.85600,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : {
+                "solid" : "srgb:0.97000,0.97000,0.97000,1.00000"
+              }
+            }
+          ]
         }
       ],
       "name" : "Asky",
       "refractivity" : {
         "depth" : 0,
         "enabled" : true,
-        "strength" : 0.5
+        "strength" : 0.32
       },
       "shadow" : {
         "kind" : "neutral",
-        "opacity" : 0.35
+        "opacity" : 0.23
       },
       "specular" : true,
       "translucency" : {
         "enabled" : true,
-        "value" : 0.15
+        "value" : 0.055
       }
     }
   ],
